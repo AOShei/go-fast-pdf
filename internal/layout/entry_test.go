@@ -12,6 +12,12 @@ func TestEndsEntry(t *testing.T) {
 		{"Introduction . . . . . . 12", true},
 		{"Introduction ........ 3 ", true},
 		{"Preface ........ iv", true},
+		// Of the letters of Roman numerals, only a well-formed numeral is
+		// a label (label.ParseRoman): "ivi" and "xcl" are none.
+		{"Preface ........ xlix", true},
+		{"Preface ........ cclxxiv", true},
+		{"Preface ........ ivi", false},
+		{"Preface ........ xcl", false},
 		{"PREFACE ........ IV", true},
 		{"Appendix A ........ 1a", true},
 		{"The rules ........ A-12", true},

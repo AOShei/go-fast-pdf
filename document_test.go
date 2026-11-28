@@ -717,6 +717,19 @@ func TestPageLabels(t *testing.T) {
 			t.Errorf("page %d is named %q", p.Number, p.Name)
 		}
 	}
+	// Numbers past what a label is written to, in Roman numerals and in
+	// letters, are written in digits: a label cut short would name
+	// another page. The last below the bounds is written whole.
+	d.Catalog = "/PageLabels << /Nums [0 << /S /R /St 64999 >> 2 << /S /r /St 70000 >> 3 << /S /A /St 1664 >> 5 << /S /a /St 1000000 >>] >>"
+	d.Pages = pages[:6]
+	doc = mustExtract(t, d.bytes(), nil)
+	want = []string{strings.Repeat("M", 64) + "CMXCIX", "65000", "70000", strings.Repeat("Z", 64), "1665", "1000000"}
+	for i := range doc.Parts {
+		if doc.Parts[i].Name != want[i] {
+			t.Errorf("page %d is named %q, want %q", i+1, doc.Parts[i].Name, want[i])
+		}
+	}
+	d.Pages = pages
 	// In a tree of several levels, and for a range of pages.
 	d.Catalog = "/PageLabels << /Kids [<< /Nums [0 << /S /R >>] >> << /Kids [<< /Nums [6 << /S /a >>] >>] >>] >>"
 	doc = mustExtract(t, d.bytes(), &gofastcore.Options{Parts: gofastcore.PartRange{First: 6, Last: 8}})

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **go-fast-core v0.1.27.** Its rules for spans (v0.1.26): a style or link covers no white space at its
+  ends, the no-break spaces included, and `Validate` checks it; display reasons cover what the file
+  declares, white space included, and `DisplayedText` and the renderers only take their ranges out; the
+  Markdown renderer writes one link for one link's spans with only white space between them. v0.1.27
+  makes core faster and changes no output.
+  - go-fast-pdf already keeps the first rule, and gives display reasons to whole blocks only, never to
+    spans, so taking them out cannot leave two spaces.
+  - No file of the corpora gives another document: JSON with spans, Markdown, and Markdown and text
+    without hidden and no-ink content are the same for every file.
+
 ## v0.6.5 (2026-11-29)
 
 go-fast-core v0.1.25. Page labels, the Roman numerals that end a table-of-contents entry and the spans of

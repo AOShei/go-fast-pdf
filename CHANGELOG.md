@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.6.5 (2026-11-29)
+
+go-fast-core v0.1.23. Page labels, the Roman numerals that end a table-of-contents entry and the spans of
+a block whose marker is taken out are core's to make now. Nothing of the API changes, and no file of the
+corpora gives another document.
 
 - **go-fast-core v0.1.23.** The XML scanner hands out an element's whole name at its start tag, also past
   1,024 bytes.
@@ -16,6 +20,16 @@
 - **The spans of a block whose marker is taken out of its text** (a list item, a footnote) are moved
   with core's `AppendSpansIn`.
 - **CI prints a failing fuzz input** and keeps it as a file of the run, so that it can be added as a test.
+
+### Checked before the release
+
+On the code that is tagged: the 3,186 files of the corpora (50,995 pages) read in processes of their own,
+three times, with no crash, hang or memory failure, at most 3.0 s and 740 MiB for a file (v0.6.4, read
+the same way on the same day, at most 2.7 s and 706 MiB: the peak differs from one run to the next);
+instructions per operation of the 12 benchmarks that count them between 0.2 percent fewer and 0.3
+percent more than v0.6.4's, a median change of 0.0 (`bench/v0.6.5.txt`); fuzzing of its 30 targets for
+an hour each on machines of four processors, 120 processor hours and 3.81 billion inputs, with nothing
+found.
 
 ## v0.6.4 (2026-11-28)
 

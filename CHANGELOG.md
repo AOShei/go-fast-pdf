@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.6.6 (2026-11-29)
+
+go-fast-core v0.1.27, on which core is settled. go-fast-pdf already keeps its rules for spans. Nothing of
+the API changes, and no file of the corpora gives another document.
 
 - **go-fast-core v0.1.27.** Its rules for spans (v0.1.26): a style or link covers no white space at its
   ends, the no-break spaces included, and `Validate` checks it; display reasons cover what the file
@@ -11,6 +14,16 @@
     spans, so taking them out cannot leave two spaces.
   - No file of the corpora gives another document: JSON with spans, Markdown, and Markdown and text
     without hidden and no-ink content are the same for every file.
+
+### Checked before the release
+
+On the code that is tagged: the 3,186 files of the corpora (50,995 pages) read in processes of their own,
+three times, with no crash, hang or memory failure and every result valid with spans, at most 2.5 s and
+749 MiB for a file (the peak differs from one run to the next: v0.6.4 and v0.6.5, read the same way on
+the same day, reached 585 to 740 MiB); instructions per operation of the 12 benchmarks that count them
+between none and 0.4 percent more than v0.6.5's, a median change of less than 0.1 percent
+(`bench/v0.6.6.txt`); fuzzing of its 30 targets for an hour each on machines of four processors,
+120 processor hours and 3.55 billion inputs, with nothing found.
 
 ## v0.6.5 (2026-11-29)
 

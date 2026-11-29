@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.6.5 (2026-11-29)
 
-- **go-fast-core v0.1.23.** The XML scanner hands out an element's whole name at its start tag, also past
-  1,024 bytes.
+go-fast-core v0.1.25. Page labels, the Roman numerals that end a table-of-contents entry and the spans of
+a block whose marker is taken out are core's to make now. Nothing of the API changes, and no file of the
+corpora gives another document.
+
+- **go-fast-core v0.1.25.** The XML scanner hands out an element's whole name at its start tag, also past
+  1,024 bytes (v0.1.19). What v0.1.24 and v0.1.25 change, `blocktext` and `hidden`, go-fast-pdf does not
+  use.
 - **Page labels and the labels of a table of contents are core's `label`.** go-fast-pdf wrote Roman
   numerals and letters for page labels, and recognised Roman numerals at the end of a table-of-contents
   entry, with code of its own; `label.RomanN`, `LettersN` and `ParseRoman` do it now, for every go-fast
@@ -16,6 +21,18 @@
 - **The spans of a block whose marker is taken out of its text** (a list item, a footnote) are moved
   with core's `AppendSpansIn`.
 - **CI prints a failing fuzz input** and keeps it as a file of the run, so that it can be added as a test.
+
+### Checked before the release
+
+On the code that is tagged, with core v0.1.25: the 3,186 files of the corpora (50,995 pages) read in
+processes of their own, three times, with no crash, hang or memory failure, at most 2.9 s and 713 MiB
+for a file, and the same output as v0.6.4 for every one; instructions per operation of the 12
+benchmarks that count them between 0.5 percent fewer and 0.2 percent more than v0.6.4's, a median
+change of less than 0.1 percent. With core v0.1.23, whose code that go-fast-pdf compiles is the same
+(`678a110`): the same reading, at most 3.0 s and 740 MiB for a file (v0.6.4, read the same way on the
+same day, at most 2.7 s and 706 MiB: the peak differs from one run to the next); the benchmarks of
+`bench/v0.6.5.txt`; fuzzing of its 30 targets for an hour each on machines of four processors, 120
+processor hours and 3.81 billion inputs, with nothing found.
 
 ## v0.6.4 (2026-11-28)
 

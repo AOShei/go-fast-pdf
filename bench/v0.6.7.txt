@@ -1,0 +1,132 @@
+# commit: 9d6b88e
+# date: 2026-11-29
+# go version go1.27.3-X:nodwarf5 linux/amd64
+# cpu: AMD Ryzen 9 9900X 12-Core Processor
+# count: 5
+goos: linux
+goarch: amd64
+pkg: github.com/AOShei/go-fast-pdf
+cpu: AMD Ryzen 9 9900X 12-Core Processor            
+BenchmarkExtract/pages=10/workers=1-24         	    5383	    203365 ns/op	  24.57 MB/s	    230159 cpu-ns/op	   4953753 instr/op	     20336 ns/page	  120434 B/op	     289 allocs/op
+BenchmarkExtract/pages=10/workers=1-24         	    5790	    202371 ns/op	  24.69 MB/s	    233774 cpu-ns/op	   4952529 instr/op	     20237 ns/page	  120766 B/op	     289 allocs/op
+BenchmarkExtract/pages=10/workers=1-24         	    5806	    205018 ns/op	  24.37 MB/s	    237482 cpu-ns/op	   4956269 instr/op	     20502 ns/page	  120688 B/op	     289 allocs/op
+BenchmarkExtract/pages=10/workers=1-24         	    5773	    206768 ns/op	  24.17 MB/s	    238621 cpu-ns/op	   4955585 instr/op	     20677 ns/page	  120458 B/op	     289 allocs/op
+BenchmarkExtract/pages=10/workers=1-24         	    6013	    209517 ns/op	  23.85 MB/s	    243092 cpu-ns/op	   4955961 instr/op	     20952 ns/page	  120983 B/op	     289 allocs/op
+BenchmarkExtract/pages=10/workers=8-24         	    2318	    495176 ns/op	  10.09 MB/s	   1569724 cpu-ns/op	     49518 ns/page	  533704 B/op	     635 allocs/op
+BenchmarkExtract/pages=10/workers=8-24         	    2344	    505043 ns/op	   9.89 MB/s	   1632393 cpu-ns/op	     50504 ns/page	  515845 B/op	     620 allocs/op
+BenchmarkExtract/pages=10/workers=8-24         	    2184	    494827 ns/op	  10.10 MB/s	   1604304 cpu-ns/op	     49483 ns/page	  523453 B/op	     626 allocs/op
+BenchmarkExtract/pages=10/workers=8-24         	    2415	    470851 ns/op	  10.61 MB/s	   1520256 cpu-ns/op	     47085 ns/page	  523739 B/op	     627 allocs/op
+BenchmarkExtract/pages=10/workers=8-24         	    2491	    489692 ns/op	  10.20 MB/s	   1605704 cpu-ns/op	     48969 ns/page	  520418 B/op	     624 allocs/op
+BenchmarkExtract/pages=100/workers=1-24        	     555	   2137090 ns/op	  22.02 MB/s	   2992159 cpu-ns/op	  48679534 instr/op	     21371 ns/page	 1102958 B/op	    2274 allocs/op
+BenchmarkExtract/pages=100/workers=1-24        	     561	   2171571 ns/op	  21.67 MB/s	   3032932 cpu-ns/op	  48701361 instr/op	     21716 ns/page	 1104530 B/op	    2276 allocs/op
+BenchmarkExtract/pages=100/workers=1-24        	     547	   2189179 ns/op	  21.50 MB/s	   3056523 cpu-ns/op	  48684427 instr/op	     21892 ns/page	 1101512 B/op	    2273 allocs/op
+BenchmarkExtract/pages=100/workers=1-24        	     549	   2148417 ns/op	  21.90 MB/s	   3003836 cpu-ns/op	  48717720 instr/op	     21484 ns/page	 1102632 B/op	    2275 allocs/op
+BenchmarkExtract/pages=100/workers=1-24        	     554	   2203212 ns/op	  21.36 MB/s	   3054516 cpu-ns/op	  48685119 instr/op	     22032 ns/page	 1103989 B/op	    2275 allocs/op
+BenchmarkExtract/pages=100/workers=8-24        	     747	   1547200 ns/op	  30.42 MB/s	   6077606 cpu-ns/op	     15472 ns/page	 1620562 B/op	    2814 allocs/op
+BenchmarkExtract/pages=100/workers=8-24        	     742	   1552535 ns/op	  30.31 MB/s	   6220682 cpu-ns/op	     15525 ns/page	 1615025 B/op	    2811 allocs/op
+BenchmarkExtract/pages=100/workers=8-24        	     742	   1561717 ns/op	  30.13 MB/s	   6308090 cpu-ns/op	     15617 ns/page	 1586463 B/op	    2790 allocs/op
+BenchmarkExtract/pages=100/workers=8-24        	     759	   1541623 ns/op	  30.53 MB/s	   6259831 cpu-ns/op	     15416 ns/page	 1605625 B/op	    2805 allocs/op
+BenchmarkExtract/pages=100/workers=8-24        	     777	   1544152 ns/op	  30.48 MB/s	   6229946 cpu-ns/op	     15442 ns/page	 1595511 B/op	    2797 allocs/op
+BenchmarkExtract/pages=1000/workers=1-24       	      55	  20608429 ns/op	  22.86 MB/s	  26967964 cpu-ns/op	 482202437 instr/op	     20608 ns/page	10711826 B/op	   21752 allocs/op
+BenchmarkExtract/pages=1000/workers=1-24       	      52	  20353678 ns/op	  23.15 MB/s	  26604615 cpu-ns/op	 481424848 instr/op	     20354 ns/page	10683839 B/op	   21739 allocs/op
+BenchmarkExtract/pages=1000/workers=1-24       	      60	  20311189 ns/op	  23.20 MB/s	  26810217 cpu-ns/op	 481780254 instr/op	     20311 ns/page	10692384 B/op	   21738 allocs/op
+BenchmarkExtract/pages=1000/workers=1-24       	      56	  20843290 ns/op	  22.61 MB/s	  26994393 cpu-ns/op	 481722753 instr/op	     20843 ns/page	10675243 B/op	   21728 allocs/op
+BenchmarkExtract/pages=1000/workers=1-24       	      57	  20804694 ns/op	  22.65 MB/s	  27395912 cpu-ns/op	 482215378 instr/op	     20805 ns/page	10690791 B/op	   21736 allocs/op
+BenchmarkExtract/pages=1000/workers=8-24       	     133	   8807352 ns/op	  53.50 MB/s	  34148451 cpu-ns/op	      8807 ns/page	12026771 B/op	   24347 allocs/op
+BenchmarkExtract/pages=1000/workers=8-24       	     129	   9107653 ns/op	  51.73 MB/s	  36998636 cpu-ns/op	      9108 ns/page	12060449 B/op	   24372 allocs/op
+BenchmarkExtract/pages=1000/workers=8-24       	     128	   9126313 ns/op	  51.63 MB/s	  36973938 cpu-ns/op	      9126 ns/page	12037803 B/op	   24353 allocs/op
+BenchmarkExtract/pages=1000/workers=8-24       	     128	   9274211 ns/op	  50.80 MB/s	  38042852 cpu-ns/op	      9274 ns/page	11995483 B/op	   24324 allocs/op
+BenchmarkExtract/pages=1000/workers=8-24       	     122	   9521149 ns/op	  49.49 MB/s	  37874221 cpu-ns/op	      9521 ns/page	12006899 B/op	   24335 allocs/op
+BenchmarkExtractXPS/pages=10/workers=1-24      	    2168	    555901 ns/op	  22.24 MB/s	    717514 cpu-ns/op	  14141015 instr/op	     55590 ns/page	  299860 B/op	    1953 allocs/op
+BenchmarkExtractXPS/pages=10/workers=1-24      	    2139	    554278 ns/op	  22.30 MB/s	    708300 cpu-ns/op	  14145436 instr/op	     55428 ns/page	  299836 B/op	    1953 allocs/op
+BenchmarkExtractXPS/pages=10/workers=1-24      	    2193	    580431 ns/op	  21.30 MB/s	    776281 cpu-ns/op	  14139139 instr/op	     58043 ns/page	  301500 B/op	    1954 allocs/op
+BenchmarkExtractXPS/pages=10/workers=1-24      	    1996	    595542 ns/op	  20.76 MB/s	    841690 cpu-ns/op	  14155513 instr/op	     59554 ns/page	  301310 B/op	    1954 allocs/op
+BenchmarkExtractXPS/pages=10/workers=1-24      	    1998	    586067 ns/op	  21.09 MB/s	    819135 cpu-ns/op	  14148624 instr/op	     58607 ns/page	  298840 B/op	    1953 allocs/op
+BenchmarkExtractXPS/pages=10/workers=8-24      	    1647	    743215 ns/op	  16.63 MB/s	   2619387 cpu-ns/op	     74322 ns/page	  930010 B/op	    2589 allocs/op
+BenchmarkExtractXPS/pages=10/workers=8-24      	    1542	    736783 ns/op	  16.78 MB/s	   2587115 cpu-ns/op	     73678 ns/page	  933624 B/op	    2589 allocs/op
+BenchmarkExtractXPS/pages=10/workers=8-24      	    1687	    741004 ns/op	  16.68 MB/s	   2571144 cpu-ns/op	     74100 ns/page	  926580 B/op	    2592 allocs/op
+BenchmarkExtractXPS/pages=10/workers=8-24      	    1856	    708912 ns/op	  17.44 MB/s	   2462790 cpu-ns/op	     70891 ns/page	  936656 B/op	    2590 allocs/op
+BenchmarkExtractXPS/pages=10/workers=8-24      	    1603	    654094 ns/op	  18.90 MB/s	   2249965 cpu-ns/op	     65409 ns/page	  927121 B/op	    2589 allocs/op
+BenchmarkExtractXPS/pages=100/workers=1-24     	     219	   5574350 ns/op	  19.52 MB/s	   7521315 cpu-ns/op	 140438583 instr/op	     55744 ns/page	 2448850 B/op	   16845 allocs/op
+BenchmarkExtractXPS/pages=100/workers=1-24     	     211	   5657908 ns/op	  19.23 MB/s	   7765716 cpu-ns/op	 140367062 instr/op	     56579 ns/page	 2430420 B/op	   16836 allocs/op
+BenchmarkExtractXPS/pages=100/workers=1-24     	     211	   5715005 ns/op	  19.04 MB/s	   7827028 cpu-ns/op	 140417189 instr/op	     57150 ns/page	 2450846 B/op	   16843 allocs/op
+BenchmarkExtractXPS/pages=100/workers=1-24     	     206	   5767996 ns/op	  18.86 MB/s	   7908893 cpu-ns/op	 140533202 instr/op	     57680 ns/page	 2445161 B/op	   16843 allocs/op
+BenchmarkExtractXPS/pages=100/workers=1-24     	     210	   5739746 ns/op	  18.96 MB/s	   7899795 cpu-ns/op	 140499189 instr/op	     57397 ns/page	 2435461 B/op	   16837 allocs/op
+BenchmarkExtractXPS/pages=100/workers=8-24     	     434	   2743984 ns/op	  39.65 MB/s	  13224733 cpu-ns/op	     27440 ns/page	 4193212 B/op	   17801 allocs/op
+BenchmarkExtractXPS/pages=100/workers=8-24     	     444	   2758792 ns/op	  39.44 MB/s	  13389245 cpu-ns/op	     27588 ns/page	 4191112 B/op	   17805 allocs/op
+BenchmarkExtractXPS/pages=100/workers=8-24     	     480	   2628433 ns/op	  41.40 MB/s	  12484179 cpu-ns/op	     26284 ns/page	 4182350 B/op	   17804 allocs/op
+BenchmarkExtractXPS/pages=100/workers=8-24     	     438	   2724787 ns/op	  39.93 MB/s	  13096795 cpu-ns/op	     27248 ns/page	 4238849 B/op	   17806 allocs/op
+BenchmarkExtractXPS/pages=100/workers=8-24     	     442	   2713342 ns/op	  40.10 MB/s	  13082344 cpu-ns/op	     27133 ns/page	 4199941 B/op	   17794 allocs/op
+BenchmarkExtractFiles/english/workers=1-24     	   10000	    108805 ns/op	  49.82 MB/s	    171332 cpu-ns/op	   1984917 instr/op	     36268 ns/page	   80541 B/op	     230 allocs/op
+BenchmarkExtractFiles/english/workers=1-24     	   10000	    109308 ns/op	  49.59 MB/s	    168875 cpu-ns/op	   1982598 instr/op	     36436 ns/page	   80418 B/op	     230 allocs/op
+BenchmarkExtractFiles/english/workers=1-24     	   10000	    100914 ns/op	  53.72 MB/s	    135173 cpu-ns/op	   1978542 instr/op	     33638 ns/page	   80095 B/op	     229 allocs/op
+BenchmarkExtractFiles/english/workers=1-24     	   12044	     99452 ns/op	  54.51 MB/s	    131010 cpu-ns/op	   1978464 instr/op	     33151 ns/page	   80193 B/op	     230 allocs/op
+BenchmarkExtractFiles/english/workers=1-24     	   12135	     99197 ns/op	  54.65 MB/s	    131590 cpu-ns/op	   1982130 instr/op	     33066 ns/page	   80534 B/op	     230 allocs/op
+BenchmarkExtractFiles/english/workers=8-24     	    6285	    207982 ns/op	  26.06 MB/s	    487316 cpu-ns/op	     69327 ns/page	  148203 B/op	     328 allocs/op
+BenchmarkExtractFiles/english/workers=8-24     	    4783	    232270 ns/op	  23.34 MB/s	    574607 cpu-ns/op	     77423 ns/page	  151187 B/op	     332 allocs/op
+BenchmarkExtractFiles/english/workers=8-24     	    5455	    232644 ns/op	  23.30 MB/s	    577750 cpu-ns/op	     77548 ns/page	  152832 B/op	     334 allocs/op
+BenchmarkExtractFiles/english/workers=8-24     	    5967	    204987 ns/op	  26.45 MB/s	    476654 cpu-ns/op	     68329 ns/page	  148143 B/op	     328 allocs/op
+BenchmarkExtractFiles/english/workers=8-24     	    5620	    234490 ns/op	  23.12 MB/s	    587890 cpu-ns/op	     78163 ns/page	  152628 B/op	     334 allocs/op
+BenchmarkExtractFiles/multilingual/workers=1-24         	    9967	    121455 ns/op	 239.46 MB/s	    232350 cpu-ns/op	   1745109 instr/op	    121455 ns/page	  158909 B/op	     559 allocs/op
+BenchmarkExtractFiles/multilingual/workers=1-24         	   10000	    120510 ns/op	 241.34 MB/s	    230824 cpu-ns/op	   1746179 instr/op	    120510 ns/page	  158701 B/op	     558 allocs/op
+BenchmarkExtractFiles/multilingual/workers=1-24         	    8954	    121304 ns/op	 239.76 MB/s	    230254 cpu-ns/op	   1740126 instr/op	    121304 ns/page	  158844 B/op	     559 allocs/op
+BenchmarkExtractFiles/multilingual/workers=1-24         	    9309	    111426 ns/op	 261.02 MB/s	    201798 cpu-ns/op	   1745946 instr/op	    111426 ns/page	  159380 B/op	     559 allocs/op
+BenchmarkExtractFiles/multilingual/workers=1-24         	   10000	    115299 ns/op	 252.25 MB/s	    199197 cpu-ns/op	   1753189 instr/op	    115299 ns/page	  159104 B/op	     559 allocs/op
+BenchmarkExtractFiles/multilingual/workers=8-24         	   10000	    105472 ns/op	 275.75 MB/s	    161377 cpu-ns/op	    105472 ns/page	  156247 B/op	     555 allocs/op
+BenchmarkExtractFiles/multilingual/workers=8-24         	   10000	    101745 ns/op	 285.85 MB/s	    151328 cpu-ns/op	    101745 ns/page	  156382 B/op	     555 allocs/op
+BenchmarkExtractFiles/multilingual/workers=8-24         	   10000	    112672 ns/op	 258.13 MB/s	    183402 cpu-ns/op	    112672 ns/page	  155737 B/op	     554 allocs/op
+BenchmarkExtractFiles/multilingual/workers=8-24         	    9079	    118842 ns/op	 244.73 MB/s	    197126 cpu-ns/op	    118842 ns/page	  155467 B/op	     553 allocs/op
+BenchmarkExtractFiles/multilingual/workers=8-24         	   10000	    106573 ns/op	 272.90 MB/s	    165502 cpu-ns/op	    106573 ns/page	  156108 B/op	     554 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=1-24         	      97	  12034076 ns/op	  57.46 MB/s	  15043979 cpu-ns/op	 223171062 instr/op	    164850 ns/page	 4026051 B/op	    9154 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=1-24         	      93	  11972126 ns/op	  57.76 MB/s	  14949054 cpu-ns/op	 222862702 instr/op	    164002 ns/page	 3990205 B/op	    9135 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=1-24         	      98	  12068227 ns/op	  57.30 MB/s	  14998459 cpu-ns/op	 222981850 instr/op	    165318 ns/page	 3970294 B/op	    9123 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=1-24         	     100	  12167602 ns/op	  56.83 MB/s	  15237180 cpu-ns/op	 223198516 instr/op	    166679 ns/page	 4066315 B/op	    9175 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=1-24         	     100	  11978919 ns/op	  57.73 MB/s	  15059700 cpu-ns/op	 222913989 instr/op	    164095 ns/page	 4039379 B/op	    9163 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=8-24         	     234	   5164544 ns/op	 133.90 MB/s	  28890637 cpu-ns/op	     70747 ns/page	 6185387 B/op	   11712 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=8-24         	     223	   5343871 ns/op	 129.41 MB/s	  30423049 cpu-ns/op	     73204 ns/page	 6236191 B/op	   11731 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=8-24         	     229	   5187601 ns/op	 133.30 MB/s	  29550026 cpu-ns/op	     71063 ns/page	 6250953 B/op	   11698 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=8-24         	     238	   5126317 ns/op	 134.90 MB/s	  29135634 cpu-ns/op	     70224 ns/page	 6276293 B/op	   11735 allocs/op
+BenchmarkExtractFiles/gutenprint-users-manual/workers=8-24         	     230	   5183169 ns/op	 133.42 MB/s	  29557217 cpu-ns/op	     71002 ns/page	 6229956 B/op	   11727 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=1-24               	     124	   9596079 ns/op	  34.07 MB/s	  13233282 cpu-ns/op	 160990013 instr/op	    135156 ns/page	 4575878 B/op	   13999 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=1-24               	     121	   9788472 ns/op	  33.40 MB/s	  13248818 cpu-ns/op	 161092050 instr/op	    137866 ns/page	 4589181 B/op	   14003 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=1-24               	     121	   9866665 ns/op	  33.13 MB/s	  12784529 cpu-ns/op	 161301149 instr/op	    138967 ns/page	 4606545 B/op	   14009 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=1-24               	     120	   9864085 ns/op	  33.14 MB/s	  13527433 cpu-ns/op	 161581501 instr/op	    138931 ns/page	 4604639 B/op	   14009 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=1-24               	     122	   9716198 ns/op	  33.65 MB/s	  13258623 cpu-ns/op	 160890426 instr/op	    136848 ns/page	 4564921 B/op	   13996 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=8-24               	     213	   5557139 ns/op	  58.83 MB/s	  26665056 cpu-ns/op	     78270 ns/page	 7868348 B/op	   21978 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=8-24               	     214	   5590678 ns/op	  58.47 MB/s	  26818696 cpu-ns/op	     78742 ns/page	 7853800 B/op	   21990 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=8-24               	     208	   5647290 ns/op	  57.89 MB/s	  26991716 cpu-ns/op	     79539 ns/page	 7938241 B/op	   22073 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=8-24               	     231	   5401165 ns/op	  60.53 MB/s	  25625766 cpu-ns/op	     76073 ns/page	 7897517 B/op	   22097 allocs/op
+BenchmarkExtractFiles/gutenprint-manual/workers=8-24               	     217	   5453962 ns/op	  59.94 MB/s	  25543576 cpu-ns/op	     76816 ns/page	 7865336 B/op	   22135 allocs/op
+BenchmarkExtractImages-24                                          	  108555	     11164 ns/op	 808.64 MB/s	     24175 cpu-ns/op	    118804 instr/op	     11164 ns/page	   38159 B/op	      88 allocs/op
+BenchmarkExtractImages-24                                          	   85347	     13955 ns/op	 646.93 MB/s	     36562 cpu-ns/op	    120861 instr/op	     13955 ns/page	   38257 B/op	      88 allocs/op
+BenchmarkExtractImages-24                                          	   84102	     14420 ns/op	 626.09 MB/s	     37298 cpu-ns/op	    120583 instr/op	     14420 ns/page	   38244 B/op	      88 allocs/op
+BenchmarkExtractImages-24                                          	   83043	     12240 ns/op	 737.61 MB/s	     28129 cpu-ns/op	    119123 instr/op	     12240 ns/page	   38194 B/op	      88 allocs/op
+BenchmarkExtractImages-24                                          	  114328	     12765 ns/op	 707.23 MB/s	     30598 cpu-ns/op	    119487 instr/op	     12765 ns/page	   38203 B/op	      88 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/AOShei/go-fast-pdf/internal/content
+cpu: AMD Ryzen 9 9900X 12-Core Processor            
+BenchmarkScanner-24    	     873	   1369348 ns/op	 765.84 MB/s	  37938597 instr/op	       1 B/op	       0 allocs/op
+BenchmarkScanner-24    	     876	   1345974 ns/op	 779.14 MB/s	  37938591 instr/op	       1 B/op	       0 allocs/op
+BenchmarkScanner-24    	     888	   1341342 ns/op	 781.83 MB/s	  37938595 instr/op	       1 B/op	       0 allocs/op
+BenchmarkScanner-24    	     907	   1352605 ns/op	 775.32 MB/s	  37938590 instr/op	       1 B/op	       0 allocs/op
+BenchmarkScanner-24    	     906	   1348387 ns/op	 777.75 MB/s	  37938614 instr/op	       1 B/op	       0 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/AOShei/go-fast-pdf/internal/file
+cpu: AMD Ryzen 9 9900X 12-Core Processor            
+BenchmarkResolve/classic-24         	     775	   1590015 ns/op	 174.95 MB/s	  21612051 instr/op	 3360238 B/op	    9074 allocs/op
+BenchmarkResolve/classic-24         	     742	   1545592 ns/op	 179.98 MB/s	  21670121 instr/op	 3360319 B/op	    9074 allocs/op
+BenchmarkResolve/classic-24         	     760	   1471895 ns/op	 188.99 MB/s	  21702127 instr/op	 3358409 B/op	    9074 allocs/op
+BenchmarkResolve/classic-24         	     970	   1303868 ns/op	 213.34 MB/s	  21697355 instr/op	 3356901 B/op	    9074 allocs/op
+BenchmarkResolve/classic-24         	     712	   1593821 ns/op	 174.53 MB/s	  21635002 instr/op	 3362862 B/op	    9074 allocs/op
+BenchmarkResolve/objstm-24          	     699	   1721591 ns/op	  65.92 MB/s	  20884948 instr/op	 3769037 B/op	    9085 allocs/op
+BenchmarkResolve/objstm-24          	     702	   1580736 ns/op	  71.80 MB/s	  20872512 instr/op	 3765412 B/op	    9085 allocs/op
+BenchmarkResolve/objstm-24          	     711	   1534657 ns/op	  73.95 MB/s	  20921995 instr/op	 3770014 B/op	    9085 allocs/op
+BenchmarkResolve/objstm-24          	     690	   1665470 ns/op	  68.14 MB/s	  20932407 instr/op	 3769051 B/op	    9085 allocs/op
+BenchmarkResolve/objstm-24          	     696	   1669693 ns/op	  67.97 MB/s	  21007966 instr/op	 3771360 B/op	    9085 allocs/op
+BenchmarkZlibCorpus-24              	       4	 256426176 ns/op	 675.81 MB/s	5123754070 instr/op	     11394 streams	    5292 B/op	       2 allocs/op
+BenchmarkZlibCorpus-24              	       4	 251523354 ns/op	 688.99 MB/s	5123756768 instr/op	     11394 streams	    6050 B/op	       2 allocs/op
+BenchmarkZlibCorpus-24              	       4	 253097448 ns/op	 684.70 MB/s	5123749797 instr/op	     11394 streams	    5466 B/op	       2 allocs/op
+BenchmarkZlibCorpus-24              	       4	 253131310 ns/op	 684.61 MB/s	5123753893 instr/op	     11394 streams	   11342 B/op	       4 allocs/op
+BenchmarkZlibCorpus-24              	       4	 254223255 ns/op	 681.67 MB/s	5123755118 instr/op	     11394 streams	    6138 B/op	       3 allocs/op

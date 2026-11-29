@@ -3,7 +3,6 @@ package gofastpdf
 import (
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	gofastcore "github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-pdf/internal/file"
@@ -91,19 +90,10 @@ func pageLink(f *file.File, a syntax.Value, m [6]float64, dests *destinations, l
 }
 
 // cutSpans keeps the spans of a block whose first n bytes of text were
-// taken away: the marker of a list item.
+// taken away: the marker of a list item or of a note. b.Text is what is
+// left, the tail of the text the spans were made for.
 func cutSpans(b *gofastcore.Block, n int) {
-	out := b.Spans[:0]
-	for _, s := range b.Spans {
-		s.Start, s.End = max(s.Start-n, 0), min(s.End-n, len(b.Text))
-		for s.Start < s.End && !utf8.RuneStart(b.Text[s.Start]) {
-			s.Start++
-		}
-		if s.Start < s.End {
-			out = append(out, s)
-		}
-	}
-	if b.Spans = out; len(out) == 0 {
+	if b.Spans = gofastcore.AppendSpansIn(b.Spans[:0], b.Spans, n, n+len(b.Text), b.Text); len(b.Spans) == 0 {
 		b.Spans = nil
 	}
 }

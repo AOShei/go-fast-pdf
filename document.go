@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/label"
 	"github.com/AOShei/go-fast-pdf/internal/charset"
 	"github.com/AOShei/go-fast-pdf/internal/extract"
 	"github.com/AOShei/go-fast-pdf/internal/file"
@@ -522,34 +523,38 @@ func pageLabels(f *file.File, tree syntax.Value, rm *removed) func(index int) st
 	}
 }
 
+// maxLabelThousands and maxLabelRepeats bound the page labels written
+// in Roman numerals and in letters: a label is at most 64 Ms before the
+// rest of its number, or one letter repeated 64 times. A number past
+// them, or below 1, is written in digits: a label that long is no label
+// a reader would see, and a cut one would name another page.
+const (
+	maxLabelThousands = 64
+	maxLabelRepeats   = 64
+)
+
+// roman returns the label of the Roman styles, in capitals.
 func roman(n int) string {
-	if n < 1 || n > 1<<20 {
-		return strconv.Itoa(n)
+	if s := label.RomanN(n, maxLabelThousands); s != "" {
+		return s
 	}
-	var sb strings.Builder
-	for ; n >= 1000 && sb.Len() < 64; n -= 1000 {
-		sb.WriteByte('M')
-	}
-	n %= 1000
-	for _, p := range []struct {
-		v int
-		s string
-	}{{900, "CM"}, {500, "D"}, {400, "CD"}, {100, "C"}, {90, "XC"}, {50, "L"}, {40, "XL"}, {10, "X"}, {9, "IX"}, {5, "V"}, {4, "IV"}, {1, "I"}} {
-		for n >= p.v {
-			sb.WriteString(p.s)
-			n -= p.v
-		}
-	}
-	return sb.String()
+	return strconv.Itoa(n)
 }
 
 // letters returns the label of the letter styles: A to Z, then AA to
-// ZZ, and so on.
+// ZZ, and so on, in the case of first ('A' or 'a').
 func letters(n int, first byte) string {
 	if n < 1 {
 		return ""
 	}
-	return strings.Repeat(string(first+byte((n-1)%26)), min((n-1)/26+1, 64))
+	s := label.LettersN(n, maxLabelRepeats)
+	if s == "" {
+		return strconv.Itoa(n)
+	}
+	if first == 'a' {
+		return strings.ToLower(s)
+	}
+	return s
 }
 
 // outline reads the document's bookmarks.

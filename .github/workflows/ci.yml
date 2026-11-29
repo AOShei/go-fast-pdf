@@ -130,3 +130,24 @@ jobs:
             go test -run '^$' -fuzz "^${target}\$" -fuzztime 30s "$pkg"
             echo "::endgroup::"
           done
+      # A failing input is written to testdata/fuzz on the runner, which is
+      # gone when the job ends: print it, so that it can be added to the
+      # repository as a test, and keep it as a file of the run.
+      - name: Show failing fuzz inputs
+        if: failure()
+        run: |
+          mkdir -p failing
+          git status --porcelain -uall | awk '/testdata\/fuzz/ {print $2}' | while read -r f; do
+            echo "::group::$f"
+            cat "$f"
+            echo
+            echo "::endgroup::"
+            mkdir -p "failing/$(dirname "$f")" && cp "$f" "failing/$f"
+          done
+      - name: Keep failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failing-fuzz-inputs
+          path: failing/
+          if-no-files-found: ignore

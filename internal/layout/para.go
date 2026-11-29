@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/label"
 	"github.com/AOShei/go-fast-pdf/internal/font"
 )
 
@@ -742,15 +743,11 @@ func isRoman(c byte) bool {
 	return false
 }
 
-// isNumeral reports whether s, of the letters of isRoman, is a Roman
-// numeral.
+// isNumeral reports whether s is a Roman numeral that numbers a page of
+// front matter: a well-formed numeral, in either case, of at most 399.
 func isNumeral(s string) bool {
-	for _, part := range [...]string{"c", "c", "c", "xc", "xl", "l", "x", "x", "x", "ix", "iv", "v", "i", "i", "i"} {
-		if len(s) >= len(part) && strings.EqualFold(s[:len(part)], part) {
-			s = s[len(part):]
-		}
-	}
-	return s == ""
+	n, ok := label.ParseRoman(s)
+	return ok && n <= 399
 }
 
 // leaderPoints returns how many points of a leader r is.

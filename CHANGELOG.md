@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **go-fast-core v0.1.23.** The XML scanner hands out an element's whole name at its start tag, also past
+  1,024 bytes.
+- **Page labels and the labels of a table of contents are core's `label`.** go-fast-pdf wrote Roman
+  numerals and letters for page labels, and recognised Roman numerals at the end of a table-of-contents
+  entry, with code of its own; `label.RomanN`, `LettersN` and `ParseRoman` do it now, for every go-fast
+  library.
+  - A page label in Roman numerals past 64,999, or in letters past 1,664, is written in digits. It was a
+    value cut short: 64 Ms and the rest, or one letter 64 times, which names another page.
+  - Only a well-formed Roman numeral of at most 399 ends a table-of-contents entry. Strings of the same
+    letters that are no numeral, such as "ivi" or "xcl", were taken for one.
+  - No file of the corpora gives another document.
+- **The spans of a block whose marker is taken out of its text** (a list item, a footnote) are moved
+  with core's `AppendSpansIn`.
+- **CI prints a failing fuzz input** and keeps it as a file of the run, so that it can be added as a test.
+
 ## v0.6.4 (2026-11-28)
 
 The metadata packet of a PDF and the data of an XFA form are read with go-fast-core's XML scanner, as

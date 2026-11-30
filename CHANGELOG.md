@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.6.7 (2026-11-30)
+
+go-fast-core v0.1.28. Nothing of go-fast-pdf changes but the pin: no file of the corpora gives another
+document, and nothing of the API changes.
+
+- **go-fast-core v0.1.28.** It changes core's `blocktext` only, which go-fast-pdf does not use: a hidden
+  line break keeps the white space shown before it, `Lines` joins lines made into one block, and `Append`
+  is faster beyond ASCII. go-fast-pdf gives display reasons to whole blocks only, and the blocks it makes
+  of several lines (the notes of annotations, a table written as lines) carry no spans.
+  - No file of the corpora gives another document: JSON with spans, Markdown, and Markdown and text
+    without hidden and no-ink content are the same for every file, and every result with spans is
+    valid.
+
+### Checked before the release
+
+On the code that is tagged: the 3,186 files of the corpora (50,995 pages) read in processes of their own,
+three times, with no crash, hang or memory failure and every result valid with spans, at most 2.3 s and
+652 MiB for a file; instructions per operation of the 12 benchmarks that count them between 0.3 percent
+fewer and 0.3 percent more than v0.6.6's, a median change of 0.0 (`bench/v0.6.7.txt`); fuzzing of its 30
+targets for an hour each on machines of four processors, 120 processor hours and 3.82 billion inputs, with
+nothing found.
+
 ## v0.6.6 (2026-11-29)
 
 go-fast-core v0.1.27, on which core is settled. go-fast-pdf already keeps its rules for spans. Nothing of

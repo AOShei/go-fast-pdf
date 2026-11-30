@@ -252,7 +252,7 @@ func TestDisplay(t *testing.T) {
 }
 
 // TestRenderFlags checks the flags for the renderers that every go-fast
-// command has (COMMAND_FLAGS.md in the workspace of the libraries).
+// command has (go-fast-core's README, "Commands").
 func TestRenderFlags(t *testing.T) {
 	var pages []pdftest.PageSpec
 	for n := 1; n <= 4; n++ {

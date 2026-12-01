@@ -83,7 +83,7 @@ func (p *rulePath) reset() {
 
 // pathOperator follows the operators that build a path, and those that
 // paint or end it. It reports whether op was one of them.
-func (in *interp) pathOperator(op string, args []content.Operand) bool {
+func (in *interp) pathOperator(scan *content.Scanner, op string, args []content.Operand) bool {
 	p := &in.rp
 	if in.ruleOps++; in.ruleSegs > maxRuleSegs || in.ruleOps > maxRuleOps {
 		in.followPaths = false
@@ -100,12 +100,12 @@ func (in *interp) pathOperator(op string, args []content.Operand) bool {
 	case "m":
 		if a := last(args, 2); a != nil {
 			in.endSubpath()
-			p.curX, p.curY, p.startX, p.startY = a[0].Raw, a[1].Raw, a[0].Raw, a[1].Raw
+			p.curX, p.curY, p.startX, p.startY = scan.Raw(a[0]), scan.Raw(a[1]), scan.Raw(a[0]), scan.Raw(a[1])
 			p.have, p.aligned, p.n, p.known = true, true, 0, false
 		}
 	case "l":
 		if a := last(args, 2); a != nil {
-			in.lineTo(a[0].Raw, a[1].Raw)
+			in.lineTo(scan.Raw(a[0]), scan.Raw(a[1]))
 		}
 	case "h":
 		if p.have && p.n > 0 {
@@ -119,19 +119,19 @@ func (in *interp) pathOperator(op string, args []content.Operand) bool {
 		if a := last(args, n); a != nil {
 			p.aligned, p.known = false, false
 			p.n++
-			p.curX, p.curY = a[n-2].Raw, a[n-1].Raw
+			p.curX, p.curY = scan.Raw(a[n-2]), scan.Raw(a[n-1])
 		}
 	case "re":
 		if a := last(args, 4); a != nil {
 			in.endSubpath()
 			if !p.full && len(p.rects) < maxPathRules {
-				x, y := finite(rawNumber(a[0].Raw)), finite(rawNumber(a[1].Raw))
-				w, h := finite(rawNumber(a[2].Raw)), finite(rawNumber(a[3].Raw))
+				x, y := finite(rawNumber(scan.Raw(a[0]))), finite(rawNumber(scan.Raw(a[1])))
+				w, h := finite(rawNumber(scan.Raw(a[2]))), finite(rawNumber(scan.Raw(a[3])))
 				p.rects = append(p.rects, [4]float64{min(x, x+w), min(y, y+h), max(x, x+w), max(y, y+h)})
 			} else {
 				p.full = true
 			}
-			p.curX, p.curY, p.startX, p.startY = a[0].Raw, a[1].Raw, a[0].Raw, a[1].Raw
+			p.curX, p.curY, p.startX, p.startY = scan.Raw(a[0]), scan.Raw(a[1]), scan.Raw(a[0]), scan.Raw(a[1])
 			p.have, p.aligned, p.n, p.known = true, true, 0, false
 		}
 	case "f", "F", "f*":
@@ -148,7 +148,7 @@ func (in *interp) pathOperator(op string, args []content.Operand) bool {
 		p.reset()
 	case "w":
 		if a := last(args, 1); a != nil {
-			in.gs.lineWidth = max(finite(rawNumber(a[0].Raw)), 0)
+			in.gs.lineWidth = max(finite(rawNumber(scan.Raw(a[0]))), 0)
 		}
 	default:
 		return false

@@ -346,13 +346,13 @@ func (p *lineEnd) gap() float64 {
 }
 
 // show handles one string of Tj, TJ, ' or ".
-func (in *interp) show(o content.Operand) {
+func (in *interp) show(scan *content.Scanner, o content.Operand) {
 	// The text of a pattern's cell repeats where the tiling puts it, and
 	// is not read (pattern.go).
 	if !o.IsString() || in.full || in.patternFill != nil {
 		return
 	}
-	in.str = o.AppendString(in.str[:0])
+	in.str = scan.AppendString(in.str[:0], o)
 	raw := in.str
 	if len(raw) == 0 {
 		return

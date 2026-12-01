@@ -755,8 +755,8 @@ func last(args []content.Operand, n int) []content.Operand {
 	return args[len(args)-n:]
 }
 
-func toMatrix(a []content.Operand) matrix {
-	return matrix{finite(a[0].Float()), finite(a[1].Float()), finite(a[2].Float()), finite(a[3].Float()), finite(a[4].Float()), finite(a[5].Float())}
+func toMatrix(scan *content.Scanner, a []content.Operand) matrix {
+	return matrix{finite(scan.Float(a[0])), finite(scan.Float(a[1])), finite(scan.Float(a[2])), finite(scan.Float(a[3])), finite(scan.Float(a[4])), finite(scan.Float(a[5]))}
 }
 
 func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Operand) {
@@ -783,12 +783,12 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		}
 	case "cm":
 		if a := last(args, 6); a != nil {
-			g.ctm = toMatrix(a).mul(g.ctm)
+			g.ctm = toMatrix(scan, a).mul(g.ctm)
 			in.geomValid = false
 		}
 	case "gs":
 		if a := last(args, 1); a != nil && a[0].Kind == content.Name {
-			in.extGState(a[0].Raw)
+			in.extGState(scan.Raw(a[0]))
 			in.geomValid = false
 		}
 
@@ -806,54 +806,54 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		}
 	case "Tc":
 		if a := last(args, 1); a != nil {
-			g.tc = finite(a[0].Float())
+			g.tc = finite(scan.Float(a[0]))
 		}
 	case "Tw":
 		if a := last(args, 1); a != nil {
-			g.tw = finite(a[0].Float())
+			g.tw = finite(scan.Float(a[0]))
 		}
 	case "Tz":
 		if a := last(args, 1); a != nil {
-			g.th = finite(a[0].Float()) / 100
+			g.th = finite(scan.Float(a[0])) / 100
 			in.geomValid = false
 		}
 	case "TL":
 		if a := last(args, 1); a != nil {
-			g.tl = finite(a[0].Float())
+			g.tl = finite(scan.Float(a[0]))
 		}
 	case "Ts":
 		if a := last(args, 1); a != nil {
-			g.rise = finite(a[0].Float())
+			g.rise = finite(scan.Float(a[0]))
 		}
 	case "Tr":
 		if a := last(args, 1); a != nil {
-			if mode := a[0].Float(); mode >= 0 && mode <= 7 {
+			if mode := scan.Float(a[0]); mode >= 0 && mode <= 7 {
 				g.mode = uint8(mode)
 			}
 		}
 	case "Tf":
 		if a := last(args, 2); a != nil {
 			if a[0].Kind == content.Name {
-				g.font = in.lookupFont(a[0].Raw)
+				g.font = in.lookupFont(scan.Raw(a[0]))
 				g.fontSet = true
 			}
-			g.size = finite(a[1].Float())
+			g.size = finite(scan.Float(a[1]))
 			in.geomValid = false
 		}
 
 	// --- text position ---
 	case "Td":
 		if a := last(args, 2); a != nil {
-			in.moveLine(finite(a[0].Float()), finite(a[1].Float()))
+			in.moveLine(finite(scan.Float(a[0])), finite(scan.Float(a[1])))
 		}
 	case "TD":
 		if a := last(args, 2); a != nil {
-			g.tl = -finite(a[1].Float())
-			in.moveLine(finite(a[0].Float()), finite(a[1].Float()))
+			g.tl = -finite(scan.Float(a[1]))
+			in.moveLine(finite(scan.Float(a[0])), finite(scan.Float(a[1])))
 		}
 	case "Tm":
 		if a := last(args, 6); a != nil {
-			in.tm = toMatrix(a)
+			in.tm = toMatrix(scan, a)
 			in.tlm = in.tm
 			in.geomValid = false
 		}
@@ -863,7 +863,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 	// --- text showing ---
 	case "Tj":
 		if a := last(args, 1); a != nil {
-			in.show(a[0])
+			in.show(scan, a[0])
 		}
 	case "TJ":
 		if a := last(args, 1); a != nil && a[0].Kind == content.Array {
@@ -875,7 +875,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 				back := g.tw / g.size * 1000
 				for _, e := range scan.Elems(a[0]) {
 					if e.IsNumber() {
-						if v := finite(e.Float()); v > 0.98*back && v < 1.02*back {
+						if v := finite(scan.Float(e)); v > 0.98*back && v < 1.02*back {
 							in.tabSpaces = true
 							break
 						}
@@ -886,7 +886,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 				if e.IsNumber() {
 					// Thousandths of the font size, against the
 					// direction of writing.
-					shift := -finite(e.Float()) / 1000 * g.size
+					shift := -finite(scan.Float(e)) / 1000 * g.size
 					if g.font != nil && g.font.Vertical {
 						in.advance(0, shift)
 					} else {
@@ -896,7 +896,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 						}
 					}
 				} else {
-					in.show(e)
+					in.show(scan, e)
 				}
 			}
 			in.tabSpaces = false
@@ -904,23 +904,23 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 	case "'":
 		in.moveLine(0, -g.tl)
 		if a := last(args, 1); a != nil {
-			in.show(a[0])
+			in.show(scan, a[0])
 		}
 	case "\"":
 		if a := last(args, 3); a != nil {
-			g.tw, g.tc = finite(a[0].Float()), finite(a[1].Float())
+			g.tw, g.tc = finite(scan.Float(a[0])), finite(scan.Float(a[1]))
 			in.moveLine(0, -g.tl)
-			in.show(a[2])
+			in.show(scan, a[2])
 		}
 
 	// --- marked content ---
 	case "BMC":
-		in.beginMarked(nil, content.Operand{})
+		in.beginMarked(scan, nil, content.Operand{})
 	case "BDC":
 		if a := last(args, 2); a != nil {
-			in.beginMarked(a[0].Raw, a[1])
+			in.beginMarked(scan, scan.Raw(a[0]), a[1])
 		} else {
-			in.beginMarked(nil, content.Operand{})
+			in.beginMarked(scan, nil, content.Operand{})
 		}
 	case "EMC":
 		in.endMarked()
@@ -931,18 +931,18 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 	// painted through text that clips matters (Run.ClipPainted).
 	case "m", "l", "h", "c", "v", "y", "re", "n", "w":
 		if in.followPaths {
-			in.pathOperator(string(op), args)
+			in.pathOperator(scan, string(op), args)
 		}
 		if in.gs.fillPattern != "" {
 			if op[0] == 'n' {
 				in.pathHave = false
 			} else {
-				in.trackPattern(string(op), args)
+				in.trackPattern(scan, string(op), args)
 			}
 		}
 	case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*":
 		if in.followPaths {
-			in.pathOperator(string(op), args)
+			in.pathOperator(scan, string(op), args)
 		}
 		in.painted()
 		if in.gs.fillPattern != "" {
@@ -959,7 +959,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		g.fillPattern = ""
 	case "scn":
 		if len(args) > 0 && args[len(args)-1].Kind == content.Name {
-			g.fillPattern = string(in.decodeName(args[len(args)-1].Raw))
+			g.fillPattern = string(in.decodeName(scan.Raw(args[len(args)-1])))
 		} else {
 			g.fillPattern = ""
 		}
@@ -970,7 +970,7 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		in.painted()
 	case "Do":
 		if a := last(args, 1); a != nil && a[0].Kind == content.Name {
-			in.drawXObject(a[0].Raw)
+			in.drawXObject(scan.Raw(a[0]))
 		}
 	}
 }
@@ -1101,7 +1101,7 @@ func (in *interp) lookupFont(raw []byte) *font.Font {
 
 // --- marked content and optional content ---
 
-func (in *interp) beginMarked(tag []byte, props content.Operand) {
+func (in *interp) beginMarked(scan *content.Scanner, tag []byte, props content.Operand) {
 	if len(in.mc) >= maxMarkedDepth {
 		// What the sequence declares is not read: actual text, a layer
 		// that is off, an identifier in the structure tree.
@@ -1120,15 +1120,15 @@ func (in *interp) beginMarked(tag []byte, props content.Operand) {
 		// identifiers of its own, which the structure tree refers to by
 		// the form: what a form draws is under the sequence that drew it.
 		if in.level == 0 {
-			m.mcid = mcidIn(props.Raw)
+			m.mcid = mcidIn(scan.Raw(props))
 		}
-		if bytes.Contains(props.Raw, []byte("ActualText")) {
-			in.name = append(append(append(in.name[:0], "<<"...), props.Raw...), ">>"...)
+		if bytes.Contains(scan.Raw(props), []byte("ActualText")) {
+			in.name = append(append(append(in.name[:0], "<<"...), scan.Raw(props)...), ">>"...)
 			parser := syntax.NewParser(in.name, 0, 64)
 			dict, _ = parser.Object()
 		}
 	case content.Name:
-		ref := in.named(resProps, in.propertyDict(), in.decodeName(props.Raw))
+		ref := in.named(resProps, in.propertyDict(), in.decodeName(scan.Raw(props)))
 		if string(tag) == "OC" {
 			m.off = in.contentOff(ref)
 		} else {

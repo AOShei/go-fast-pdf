@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **XPS: the clusters of a Glyphs element have their room reserved from its glyph count** (its text and
+  its indices), not grown as they are read. Measured, it makes no difference that shows: the XPS
+  benchmarks +0.0% and +0.1% instructions, the shared corpus's `ms-XPS_1_0.xps` (6.05 billion) -0.03%, its
+  small XPS files within 0.8% either way; the worker's room is kept from one element to the next, so it
+  grows only on the first long one. The output is the same.
+- **The operands of a content stream hold no pointer**: where its text is in the stream, not a slice of
+  it (`content.Operand`; the scanner gives the text, `Scanner.Raw`, `Float`, `AppendString`). The stack of
+  operands costs the garbage collector nothing to look through, and an operand is 32 bytes, not 40. The
+  text of operands read before a stream ends, for an operator in the next one, is kept by the scanner
+  for the page. Instructions (bench/compare.sh, best of 3): the scanner -10.7%, extraction -0.6% to -1.3%
+  (`gutenprint-manual` -1.3%), XPS unchanged; the output is the same.
+- **The values of form fields are placed by a search**: the last block that starts above a field's middle
+  is found among the blocks sorted by their tops, not by looking at every block for every field (up to
+  65,536 fields times the blocks of the page). A page of 60,000 fields and 1,000 blocks: 4.43 to 3.90
+  billion instructions (-12%), the same output. The notes of annotations that mark text, placed by the
+  blocks their boxes cover (above), look at no more than 16 million blocks times boxes on a page; past
+  that they go at the end of the page.
+- **What the metadata packet says beyond the document information is found without the quadratic.** A
+  value was looked for in every text said before it, which grows with each property kept: a packet of
+  64,000 values in four bags (3.5 MB) took 19.4 seconds. It is looked up so until that has cost 16 times
+  the size of the packet and of what was said, and then by an index of the packet's values and of the
+  items of their lists (Aho-Corasick, `substrings.go`), shown each text said once: the same packet 0.09
+  seconds (449.8 to 1.5 billion instructions, -99.7%); a packet of one bag of 16,000 values, 97 million
+  instructions as before. The values kept are the same: a test holds the index to the lookup on random
+  values that occur in each other often, and `FuzzSubstrings` to a search of each text (CI fuzzes it).
 - **The README has a "Not read" list for PDF**, as it had for XPS.
 - **`input.ambiguous` when a hybrid file's cross-reference table and stream disagree**: an object that
   the table of a section puts in one place and the stream it names (`/XRefStm`) in another is read

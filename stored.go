@@ -184,6 +184,11 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 	// entries of their own making in both.
 	said := []string{md.Title, md.Subject, md.Application, md.Extra["producer"]}
 	said = append(append(said, md.Authors...), md.Keywords...)
+	// idx, once it is made for the packet, knows which of its values
+	// occur in what has been said (substrings.go); saidBytes is the
+	// length of what has been said.
+	var idx *substrings
+	saidBytes := 0
 	// controls is the number of control characters removed from value.
 	variable := func(kind, name, value string, controls int64) {
 		// The name is the file's too: a property of the packet can be
@@ -197,6 +202,10 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 		}
 		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative, Attrs: attrs})
 		said = append(said, value)
+		saidBytes += len(value)
+		if idx != nil {
+			idx.show(value)
+		}
 	}
 
 	// --- scripts: those the document names, then those of its actions ---
@@ -247,13 +256,42 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 			return blocks, true
 		}
 		r.room -= pk.size
+		// Whether a value is within what has been said, as within tells
+		// it: looked up in what has been said, until that has cost more
+		// than an index of the packet's values would (substrings.go),
+		// which then answers, each text it is shown read once and not
+		// once for each value. 64,000 values in four bags took 19
+		// seconds looked up; a small packet costs less without an index.
+		saidBytes = 0
+		for _, k := range said {
+			saidBytes += len(k)
+		}
+		size := 0
+		for _, p := range pk.props {
+			for _, v := range p.values {
+				size += len(v)
+			}
+		}
+		work := 0
+		inSaid := func(v string) bool {
+			if idx == nil {
+				if work += saidBytes; work <= 16*(size+saidBytes) {
+					return within(v, said)
+				}
+				idx = indexPacket(pk.props, size)
+				for _, k := range said {
+					idx.show(k)
+				}
+			}
+			return idx.within(v)
+		}
 		for _, p := range pk.props {
 			var values []string
 			var controls int64
 			has := map[string]bool{}
 			for _, v := range p.values {
 				v, n := cleanCounted(v)
-				if v = strings.TrimSpace(v); v != "" && !has[v] && !mechanical(v) && !within(v, said) {
+				if v = strings.TrimSpace(v); v != "" && !has[v] && !mechanical(v) && !inSaid(v) {
 					values = append(values, v)
 					controls += n
 					has[v] = true
@@ -656,8 +694,48 @@ func within(v string, known []string) bool {
 	if !strings.ContainsAny(v, ",;") {
 		return false
 	}
-	for item := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == ',' || r == ';' }) {
+	for item := range strings.FieldsFuncSeq(v, listSep) {
 		if item = strings.TrimSpace(item); item != "" && !in(item) {
+			return false
+		}
+	}
+	return true
+}
+
+// indexPacket is the index whose patterns are the values of the
+// packet's properties, of size bytes in all, and the items of their
+// lists.
+func indexPacket(props []property, size int) *substrings {
+	idx := newSubstrings(size)
+	for _, p := range props {
+		for _, v := range p.values {
+			v, _ := cleanCounted(v)
+			v = strings.TrimSpace(v)
+			idx.add(v)
+			if strings.ContainsAny(v, ",;") {
+				for item := range strings.FieldsFuncSeq(v, listSep) {
+					idx.add(strings.TrimSpace(item))
+				}
+			}
+		}
+	}
+	return idx
+}
+
+// listSep tells the items of a list apart, for within.
+func listSep(r rune) bool { return r == ',' || r == ';' }
+
+// within is within(v, said), by an index that has v and the items of its
+// list among its patterns and has been shown what was said.
+func (s *substrings) within(v string) bool {
+	if s.in(v) {
+		return true
+	}
+	if !strings.ContainsAny(v, ",;") {
+		return false
+	}
+	for item := range strings.FieldsFuncSeq(v, listSep) {
+		if item = strings.TrimSpace(item); item != "" && !s.in(item) {
 			return false
 		}
 	}

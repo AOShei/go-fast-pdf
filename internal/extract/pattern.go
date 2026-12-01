@@ -27,7 +27,7 @@ const maxPatternCells = 256
 // trackPattern notes the box of the path being built, when the colour
 // of a fill is a pattern: what the path operator op with its operands
 // adds to it.
-func (in *interp) trackPattern(op string, args []content.Operand) {
+func (in *interp) trackPattern(scan *content.Scanner, op string, args []content.Operand) {
 	if in.gs.fillPattern == "" {
 		return
 	}
@@ -44,7 +44,7 @@ func (in *interp) trackPattern(op string, args []content.Operand) {
 	switch op {
 	case "m", "l":
 		if a := last(args, 2); a != nil {
-			add(a[0].Float(), a[1].Float())
+			add(scan.Float(a[0]), scan.Float(a[1]))
 		}
 	case "c", "v", "y":
 		n := 6
@@ -53,12 +53,12 @@ func (in *interp) trackPattern(op string, args []content.Operand) {
 		}
 		if a := last(args, n); a != nil {
 			for i := 0; i < n; i += 2 {
-				add(a[i].Float(), a[i+1].Float())
+				add(scan.Float(a[i]), scan.Float(a[i+1]))
 			}
 		}
 	case "re":
 		if a := last(args, 4); a != nil {
-			x, y, w, h := a[0].Float(), a[1].Float(), a[2].Float(), a[3].Float()
+			x, y, w, h := scan.Float(a[0]), scan.Float(a[1]), scan.Float(a[2]), scan.Float(a[3])
 			add(x, y)
 			add(x+w, y)
 			add(x, y+h)

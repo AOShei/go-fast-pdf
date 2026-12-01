@@ -820,6 +820,16 @@ func (w *Worker) clusters(face *font.Face) {
 	g := &w.g
 	uni, ind, size := g.uni, g.indices, g.size
 	w.items, w.text = w.items[:0], w.text[:0]
+	// Room for the clusters at once, from the glyph count: no more than
+	// one for each byte of the text and each entry of the indices (an
+	// entry takes two bytes at least), and the text, or for glyphs
+	// without text what the font reads them as.
+	if n := len(uni) + len(ind)/2 + 1; cap(w.items) < n {
+		w.items = make([]item, 0, n)
+	}
+	if n := max(len(uni), 2*len(ind)); cap(w.text) < n {
+		w.text = make([]byte, 0, n)
+	}
 	pos, ip := 0, 0
 	for pos < len(uni) || ip < len(ind) {
 		e := parseEntry(ind, &ip)

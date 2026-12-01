@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -329,8 +330,12 @@ func signatureNotes(ff formField, found []extra, text func(syntax.Value) (string
 var marking = map[string]bool{"Highlight": true, "Underline": true, "StrikeOut": true, "Squiggly": true}
 
 // maxQuads bounds the quadrilaterals of one annotation that are looked
-// at to place its note.
-const maxQuads = 1024
+// at to place its note, and maxMarkWork the blocks times boxes looked
+// at to place those of one page: the notes past it go at the end.
+const (
+	maxQuads    = 1024
+	maxMarkWork = 1 << 24
+)
 
 // quadBoxes are the boxes on the page of the quadrilaterals of
 // QuadPoints, eight numbers to each.
@@ -657,26 +662,48 @@ func (out *pageOut) addNotes(extras []extra, tagged func(structParent int64) int
 		block *gofastcore.Block
 	}
 	var fields []placed
-	notes := 0
+	// The blocks by the tops of their boxes, and of the first i of them
+	// the last in the page's order, last[i-1]: the value of a field goes
+	// after the last block that starts above its middle, found by a
+	// search, not by looking at every block for every field (a page can
+	// have 65,536 fields).
+	var byTop, last []int32
+	// work bounds what placing the notes of annotations that mark text
+	// looks at, blocks times boxes; past it they go at the end.
+	work := 0
 	for i := range extras {
 		x := &extras[i]
 		if !x.field {
-			if at, ok := markedBlock(blocks, x, tagged); ok {
-				r := x.block.Loc.BBox
-				fields = append(fields, placed{at: at + 1, y: r.Y0, x: r.X0, block: &x.block})
-				x.placed = true
-				continue
+			if work += len(blocks) * max(len(x.marks), 1); work <= maxMarkWork {
+				if at, ok := markedBlock(blocks, x, tagged); ok {
+					r := x.block.Loc.BBox
+					fields = append(fields, placed{at: at + 1, y: r.Y0, x: r.X0, block: &x.block})
+					x.placed = true
+				}
 			}
-			notes++
 			continue
+		}
+		if byTop == nil {
+			byTop = make([]int32, 0, n)
+			for k := range blocks {
+				if y := blocks[k].Loc.BBox.Y0; y == y { // a top that is not a number is above nothing
+					byTop = append(byTop, int32(k))
+				}
+			}
+			slices.SortStableFunc(byTop, func(a, b int32) int { return cmp.Compare(blocks[a].Loc.BBox.Y0, blocks[b].Loc.BBox.Y0) })
+			last = make([]int32, len(byTop))
+			for i, k := range byTop {
+				last[i] = k
+				if i > 0 {
+					last[i] = max(last[i-1], k)
+				}
+			}
 		}
 		r := x.block.Loc.BBox
 		middle := (r.Y0 + r.Y1) / 2
 		at := 0
-		for k := range blocks {
-			if blocks[k].Loc.BBox.Y0 <= middle {
-				at = k + 1
-			}
+		if j := sort.Search(len(byTop), func(i int) bool { return !(blocks[byTop[i]].Loc.BBox.Y0 <= middle) }); j > 0 {
+			at = int(last[j-1]) + 1
 		}
 		fields = append(fields, placed{at: at, y: middle, x: r.X0, block: &x.block})
 	}

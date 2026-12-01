@@ -1538,3 +1538,23 @@ func TestXPSDocumentsCutOrMissing(t *testing.T) {
 		})
 	}
 }
+
+// TestXPSScannerCuts: what a bound of the XML scanner cuts of a page's
+// markup is said on the page, in the scanner's words: here attributes
+// past the most it keeps of one tag.
+func TestXPSScannerCuts(t *testing.T) {
+	var extra strings.Builder
+	for i := range 1100 {
+		fmt.Fprintf(&extra, ` x:a%d="1"`, i)
+	}
+	body := `<Canvas xmlns:x="urn:x"` + extra.String() + `>` + xpstest.Glyphs(96, 120, 16, "The text of the page.", "") + `</Canvas>`
+	doc := xpsDoc(t, nil, body)
+	wantBlocks(t, &doc.Parts[0], "paragraph: The text of the page.")
+	w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded)
+	if !ok || !strings.HasPrefix(w.Message, "bounds of the XML scanner reached: ") || !strings.Contains(w.Message, "attributes past the most kept of one tag not read") {
+		t.Errorf("warnings %+v", doc.Parts[0].Warnings)
+	}
+	if _, ok := warning(xpsDoc(t, nil, xpstest.Glyphs(96, 120, 16, "The text of the page.", "")).Parts[0].Warnings, gofastcore.WarnLimitExceeded); ok {
+		t.Error("an ordinary page has limit.exceeded")
+	}
+}

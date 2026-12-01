@@ -987,6 +987,18 @@ var xmlScanners = sync.Pool{New: func() any { return new(xmlscan.Scanner) }}
 // out stays valid: it is of the text as it was given, or a copy.
 func (x *xmlScan) close() {
 	if x.sc != nil {
+		// What the scanner's other bounds cut, worded by it: the
+		// attributes past the bound are counted as they are met.
+		st := x.sc.Stats
+		for _, c := range []struct {
+			b *file.Bound
+			n int
+		}{{boundXMLValues, st.ValuesCut}, {boundXMLNames, st.NamesCut}, {boundXMLBindings, st.BindingsCut},
+			{boundXMLEntities, st.EntitiesCut}, {boundXMLDepth, st.Flattened}} {
+			if c.n > 0 {
+				x.cut(c.b, "", int64(c.n), 0)
+			}
+		}
 		x.sc.Release()
 		xmlScanners.Put(x.sc)
 		x.sc = nil

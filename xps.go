@@ -230,6 +230,9 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 	if invalid > 0 {
 		ws = append(ws, invalidUTF8Warning(invalid))
 	}
+	if cuts := f.x.XMLCuts(); cuts.Cuts() > 0 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, cuts.CutMessage())
+	}
 	if n := f.x.LongTargets; n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, boundAnchors.Message(n, f.x.LongTargetBytes))
 	}
@@ -444,6 +447,10 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	}
 	if n := info.InvalidUTF8; n > 0 && err == nil {
 		part.Warnings = append(part.Warnings, invalidUTF8Warning(n))
+	}
+	// What the bounds of the XML scanner cut of the page's parts.
+	if info.XMLCuts.Cuts() > 0 {
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, info.XMLCuts.CutMessage())
 	}
 	warnCuts(part, &limits)
 	for k := range part.Warnings {

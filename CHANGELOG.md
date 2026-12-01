@@ -39,6 +39,14 @@
   element or an XPS link target longer than 512 bytes was left out silently; it is still no anchor (a
   name cut short names nothing), and `limit.exceeded` now counts such names and their bytes: on the
   page for an identifier, on the document for a destination or a link target.
+- **What the bounds of go-fast-core's XML scanner cut is reported**, in its words
+  (`Stats.CutMessage`): of the metadata packet and an XFA form's data, each bound once on the document
+  (attributes past the 256th of one element were reported already; now also values, names and namespace
+  declarations cut, entity references not expanded, elements nested past 512 read as part of their
+  ancestor); of an XPS document, on the page for the parts of a page (its markup, resource
+  dictionaries, story fragments) and on the document for the others (the sequence, the documents, the
+  properties, the outline, the signature definitions). Before, only the attributes of a packet were
+  counted.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

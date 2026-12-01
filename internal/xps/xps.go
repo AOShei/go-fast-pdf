@@ -118,8 +118,10 @@ type Document struct {
 	// imageBytes is what was read of the images to find their sizes.
 	imageBytes int64
 	// charRefs counts the character references to no character read in
-	// the parts that belong to no page.
+	// the parts that belong to no page, and xmlCuts what the bounds of
+	// the XML scanner cut of them.
 	charRefs, invalidUTF8 int
+	xmlCuts               xmlscan.Stats
 
 	// What the signature definitions say, read once: by page.
 	intentsOnce    sync.Once
@@ -271,6 +273,7 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 		return nil, partError(d.pkg.Label(name), err)
 	}
 	defer closer.Close()
+	defer d.noteCuts(s)
 	var out []string
 	for {
 		k := s.Next()
@@ -313,6 +316,7 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 		return partError(d.pkg.Label(name), err)
 	}
 	defer closer.Close()
+	defer d.noteCuts(s)
 	page := int32(-1) // the page whose PageContent is open
 	for {
 		k := s.Next()
@@ -507,6 +511,7 @@ type released struct {
 func (r released) Close() error {
 	r.info.CharRefs += r.s.Stats.CharRefsReplaced
 	r.info.InvalidUTF8 += r.s.Stats.InvalidUTF8
+	addCuts(&r.info.XMLCuts, &r.s.Stats)
 	r.s.Release()
 	return r.Closer.Close()
 }
@@ -539,6 +544,35 @@ func (d *Document) noteRefs(s *xmlscan.Scanner) {
 		d.invalidUTF8 += invalid
 		d.mu.Unlock()
 	}
+	d.noteCuts(s)
+}
+
+// noteCuts counts what the bounds of the scanner cut of a part that
+// belongs to no page.
+func (d *Document) noteCuts(s *xmlscan.Scanner) {
+	if s.Stats.Cuts() > 0 {
+		d.mu.Lock()
+		addCuts(&d.xmlCuts, &s.Stats)
+		d.mu.Unlock()
+	}
+}
+
+// XMLCuts returns what the bounds of the XML scanner cut of the parts
+// that belong to no page and have been read so far.
+func (d *Document) XMLCuts() xmlscan.Stats {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.xmlCuts
+}
+
+// addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts).
+func addCuts(dst, src *xmlscan.Stats) {
+	dst.AttrsCut += src.AttrsCut
+	dst.ValuesCut += src.ValuesCut
+	dst.NamesCut += src.NamesCut
+	dst.BindingsCut += src.BindingsCut
+	dst.EntitiesCut += src.EntitiesCut
+	dst.Flattened += src.Flattened
 }
 
 // Unmapped returns how many character references to no character, and

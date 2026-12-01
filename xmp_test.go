@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	gofastcore "github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-pdf/internal/pdftest"
 )
 
@@ -116,5 +117,26 @@ func TestXMPLeavesPages(t *testing.T) {
 	with := mustExtract(t, xmpDoc(`<d:creator><rdf:Seq><rdf:li>A</rdf:li></rdf:Seq></d:creator>`, "").bytes(), nil)
 	if len(with.Parts) != 1 || len(with.Parts[0].Blocks) != 1 || with.Parts[0].Blocks[0].Text != "A page." {
 		t.Errorf("%+v", with.Parts)
+	}
+}
+
+// TestXMPScannerCuts: what a bound of the XML scanner cuts of the packet
+// is said, in the scanner's words, once: here elements nested deeper
+// than it reads apart.
+func TestXMPScannerCuts(t *testing.T) {
+	body := `<d:title><rdf:Alt><rdf:li>A title</rdf:li></rdf:Alt></d:title>` +
+		strings.Repeat("<pdf:x>", 600) + "deep" + strings.Repeat("</pdf:x>", 600)
+	doc := mustExtract(t, xmpDoc(body, "").bytes(), nil)
+	if doc.Metadata.Title != "A title" {
+		t.Errorf("title %q", doc.Metadata.Title)
+	}
+	var got []string
+	for _, w := range doc.Warnings {
+		if w.Code == gofastcore.WarnLimitExceeded {
+			got = append(got, w.Message)
+		}
+	}
+	if len(got) != 1 || got[0] != "bounds of the XML scanner reached: 91 elements nested too deep read as part of their ancestor" {
+		t.Errorf("limit.exceeded: %q", got)
 	}
 }

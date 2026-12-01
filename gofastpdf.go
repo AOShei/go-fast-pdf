@@ -387,6 +387,21 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	out.lines, out.styles = lay.Lines, lay.Styles
 	out.decoded, out.stats = res.Decoded, lay.Stats
 	streamPlaces(&out.external, p.Number, res.External)
+	// The files associated (/AF) with the page, with what it draws and
+	// with the structure elements of its content: attached files of the
+	// page, given once each by the document.
+	associated(f, p.Dict().Get("AF"), &out)
+	assoc := res.Associated
+	if ordered != nil {
+		assoc = append(assoc, ordered.w.associated...)
+	}
+	for _, fs := range assoc {
+		if len(out.attachments) >= maxAttachments {
+			cutDoc(f, boundAttachments, 1, 0)
+			break
+		}
+		out.attachments = append(out.attachments, attachment{spec: fs})
+	}
 	out.actualDiffers, out.actualLonger, out.longGlyph = res.ActualDiffers, res.ActualLonger, res.LongGlyphText
 	tables.fill(lay.Blocks, &lay)
 	part.Blocks = lay.Blocks

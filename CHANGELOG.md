@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Associated files (`/AF`) are attached files**: those of the catalog, of a page, of an annotation, of
+  an XObject a page draws and of a structure element of its content (PDF 2.0, PDF/A-3) are handed to the
+  `Child` extractor like the files of `EmbeddedFiles`, each once (by its object) however many of these
+  name it. Only `EmbeddedFiles` and file attachment annotations were read; a file associated with a page
+  or a part of it, and not also embedded by name, was neither extracted nor listed.
 - **A form field's tooltip (`/TU`) is read**: its alternate name, what a screen reader says for it and
   often its only label, as an `attribute` note (`attribute` "TU") with the field's name, before its value,
   once for the field however many widgets show it, as go-fast-html gives `title`. The field of a widget

@@ -518,6 +518,11 @@
 //
 //   - Child: the extractor for attached files. Without one they are
 //     listed with their names and sizes, and nothing of them is decoded.
+//     The attached files are those of the document's EmbeddedFiles, of
+//     file attachment annotations, and the files associated (/AF, PDF
+//     2.0 and PDF/A-3) with the document, a page, an annotation, an
+//     XObject the page draws or a structure element of its content:
+//     each once, however many of these name it.
 //
 //   - Spans: gives the text blocks spans of bold and italic, by the
 //     fonts of their words, and of links. A link is a link annotation of

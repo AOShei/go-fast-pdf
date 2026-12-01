@@ -275,8 +275,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   read like any other note
 - **Outline, page labels, document information, attached files** - the metadata packet (XMP) gives the
   lists of authors and keywords as the file declares them, and what the document information leaves out;
-  attached files are handed to a child
-  extractor that you supply
+  attached files, and the files associated (`/AF`) with the document, its pages, annotations, XObjects or
+  structure elements (a Factur-X invoice's XML), are handed to a child extractor that you supply, each once
 - **What a file stores and shows nowhere** - scripts, the metadata packet, entries of the file's own making
   in the document information, form fields on no page, the filled-in data of an XFA form, text after the
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are

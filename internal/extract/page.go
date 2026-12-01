@@ -156,6 +156,10 @@ type Result struct {
 	// outside the file, each once: a content stream or an XObject whose
 	// data is in another file, or a reference XObject.
 	External []ExternalStream
+	// Associated are the files that the XObjects the page draws name as
+	// associated with them (/AF, ISO 32000-2, 14.13): the file
+	// specifications, each XObject's once.
+	Associated []syntax.Value
 	// Two facts that are counted for measurement and reported nowhere.
 	// ActualDiffers is the number of /ActualText sequences whose text is
 	// not the text of the glyphs they replace, letters and digits
@@ -249,6 +253,9 @@ type interp struct {
 	// being built while a pattern is the colour of a fill, the box an
 	// image of a cell being read is placed at, and the images of each
 	// cell read, by the pattern's object number.
+	// withAF are the XObjects whose associated files were noted.
+	withAF map[uint32]bool
+
 	pathBox     [4]float64
 	pathHave    bool
 	patternFill *matrix
@@ -572,6 +579,7 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.f, in.opts, in.res = f, opts, res
 	in.qOver, in.mcOver = 0, 0
 	in.pathHave, in.patternFill = false, nil
+	clear(in.withAF)
 	clear(in.patternImgs)
 	in.cuts.Reset()
 	clear(in.cutFonts)
@@ -1281,6 +1289,9 @@ func (in *interp) drawXObject(rawName []byte) {
 	if !xobj.IsDict() {
 		return
 	}
+	if xobj.Has("AF") {
+		in.associated(xobj)
+	}
 	switch subtype := in.f.Resolve(xobj.Get("Subtype")); {
 	case subtype.IsName("Image"):
 		img := Image{Name: "/" + string(name), Obj: int64(xobj.Obj)}
@@ -1299,6 +1310,30 @@ func (in *interp) drawXObject(rawName []byte) {
 			in.outside(xobj, xobj.Has("Ref"))
 		}
 		in.drawForm(xobj)
+	}
+}
+
+// maxAssociated bounds the associated files taken from the XObjects of
+// one page.
+const maxAssociated = 4096
+
+// associated notes the files that XObject xobj names as associated with
+// it, once for the XObject however often it is drawn.
+func (in *interp) associated(xobj syntax.Value) {
+	if xobj.Obj != 0 {
+		if in.withAF[xobj.Obj] {
+			return
+		}
+		if in.withAF == nil {
+			in.withAF = map[uint32]bool{}
+		}
+		in.withAF[xobj.Obj] = true
+	}
+	for _, fs := range in.f.Resolve(xobj.Get("AF")).Elems() {
+		if len(in.res.Associated) >= maxAssociated {
+			return
+		}
+		in.res.Associated = append(in.res.Associated, fs)
 	}
 }
 

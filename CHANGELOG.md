@@ -2,10 +2,33 @@
 
 ## Unreleased
 
+- **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
+  the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
+  ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or
+  form:
+  - "audio or video clip": a sound or a movie annotation; a screen annotation that a rendition action
+    plays in (by the action's `/AN`, once however many actions play in it; a rendition that names no
+    screen counts as itself); a sound that a sound action holds. The name is go-fast-ooxml's and
+    go-fast-msbin's for a sound or a video on a slide. A screen annotation that plays nothing, and an
+    action that only stops a clip or runs a script, hold no clip and are not counted.
+  - "RichMedia annotation"; "3D model", for a 3D annotation.
+  - "XFA form template (dynamic form text not read)": the template of a dynamic XFA form, one whose
+    catalog says `NeedsRendering true` and whose form has a template. Its pages show what a viewer
+    without XFA shows, and its text is in the template, which is not read (its filled-in data is, in the
+    stored part, as before). A static form draws its text on its pages, where it is read, and is not
+    counted.
+  An annotation listed on several pages, or twice on one, counts once; what is on a page that is not
+  extracted is not looked at, as for scripts. The note of such an annotation (`/Contents`) is read as
+  before. XPS and OpenXPS have no audio, video or model of their own: an XPS document raises none.
+  Over the public corpus's tuning set (1,089 files) and the shared corpus's dev PDF and XPS files (4
+  Factur-X, 11 XPS), 22 files gain the warning and nothing else in their JSON changes: 21 PDFium and
+  PDF.js XFA tests "1 XFA form template (dynamic form text not read)", and PDF.js's
+  `multimedia_annotations.pdf` "3 audio or video clips, 2 RichMedia annotations"; no file of the
+  shared corpus has any. No other file's JSON changes.
 - **go-fast-core v0.1.34**, in place of v0.1.33. No file of the corpora gives another document; what
   reaches go-fast-pdf of it:
-  - `UnreadContentMessage`, the one wording of `input.unread_content`: go-fast-pdf raises no
-    `input.unread_content`, so there is nothing to word.
+  - `UnreadContentMessage`, the one wording of `input.unread_content`, which go-fast-pdf now raises
+    (below) and words with it.
   - Code pages 437 and 850, and GB18030's two-byte table now the Encoding Standard's (20 pairs
     corrected). go-fast-pdf reads the legacy Chinese, Japanese and Korean encodings of a PDF by the CMaps
     built into it (Adobe's), not by core's `charset`, and reads a PDF's metadata packet and XFA data as

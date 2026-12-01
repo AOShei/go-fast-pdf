@@ -260,7 +260,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Forms and annotations** - what a filled form field, a stamp or a note on the page displays is read as
   text of the page; what is written in a comment is a `note` block with its author and date; the value
   of a field that displays nothing is a block with the field's name; the options of a list or combo box
-  are a `choices` note
+  are a `choices` note. What a sound, movie, RichMedia or 3D annotation writes as its note (`/Contents`) is
+  read like any other note
 - **Outline, page labels, document information, attached files** - the metadata packet (XMP) gives the
   lists of authors and keywords as the file declares them, and what the document information leaves out;
   attached files are handed to a child
@@ -270,6 +271,14 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are
   on the page; the rest is in a last part of kind `stored`. The renderers leave both out unless asked
   (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`)
+- **What is not read is counted** - the document's warning `input.unread_content`, worded by go-fast-core's
+  `UnreadContentMessage` ("2 audio or video clips, 1 3D model"), counts what it holds of kinds that are not
+  read: a sound or movie annotation, a screen annotation that plays a rendition, a sound that an action
+  plays (each an "audio or video clip", as go-fast-ooxml and go-fast-msbin name one); a RichMedia
+  annotation; a 3D annotation ("3D model"); the template of a dynamic XFA form ("XFA form template
+  (dynamic form text not read)"). Each annotation counts once however often pages list it, and a screen
+  once however many renditions play in it. As for scripts, the pages that are extracted, the catalog
+  and the form fields are looked at
 - **Lines and words** - `Page.Lines` gives every line with its font and size and the box of each word
 
 ## XPS and OpenXPS
@@ -298,7 +307,8 @@ command take one as they take a PDF file. What a file is, is told by its content
   keeps what stands before the break; text in a font the package lacks is still read
   (`xps.font_unreadable`); an encrypted package (rights management) is refused with what it is
 - **Not read** - print tickets and thumbnails (printer settings, and a picture of a page); the signer,
-  date and place of a signature definition; digital signatures; `.dwfx` and OpenXPS 3D
+  date and place of a signature definition; digital signatures; `.dwfx` and OpenXPS 3D. Neither XPS nor
+  OpenXPS has audio, video or a model of its own, so an XPS document raises no `input.unread_content`
 
 The package, its XML and the encrypted envelope are read by go-fast-core's `opc`, `xmlscan` and `cfb`,
 which every go-fast library that reads packages shares.
@@ -440,6 +450,12 @@ file can be read from many goroutines, and the result is the same for any number
   blocks it decides, so a text box that a word processor puts in the tree where it is anchored is still
   read where it stands. The tree's nesting of lists is not used: their levels are found by indent
 - **No OCR** - a scan without a text layer gives its images and the warning `part.image_only`
+- **Media and dynamic XFA forms** - sounds, movies, renditions, RichMedia and 3D models are not read,
+  only counted (`input.unread_content`). Of an XFA form, the filled-in data is read (stored part); its
+  template is not. A static form draws its captions and text on its pages, where they are read; a dynamic
+  form, one whose catalog says `NeedsRendering true`, has pages that show only what a viewer without XFA
+  shows, and its text is in the template: it is counted. A dynamic form whose catalog does not say so is
+  read as a static one and not counted
 - **XPS and OpenXPS** - an entry of the outline has its page but not its place on it. The content of a
   visual brush is read once, where the brush paints, however often it repeats; a visual brush that is a
   named resource is read where its resource dictionary stands. Glyphs set sideways are placed along

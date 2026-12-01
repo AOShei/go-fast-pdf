@@ -70,11 +70,13 @@ type File struct {
 	fixedOutlineMany, fixedStructureDamaged bool
 
 	// What the pages read through this handle have shown so far: that
-	// they hold things meant to run, and their places that point outside
-	// the file (under externalMu).
+	// they hold things meant to run, their places that point outside the
+	// file, and those that hold content of a kind that is not read (both
+	// under externalMu).
 	active     atomic.Bool
 	externalMu sync.Mutex
 	external   places
+	unread     unreads
 	closed     atomic.Bool
 }
 
@@ -253,16 +255,17 @@ func (f *File) Outline() []gofastcore.OutlineItem {
 
 // Warnings returns what concerns the file as a whole, as the warnings
 // of a Document do: that it was read through repair, that it holds
-// scripts, that it points outside itself. What is known without reading
-// a page is there from the start; a page that is read can add
-// input.active_content or input.external_reference, so the value is
+// scripts, that it points outside itself, that it holds content of a
+// kind that is not read. What is known without reading a page is there
+// from the start; a page that is read can add input.active_content,
+// input.external_reference or input.unread_content, so the value is
 // final only when every part has been produced.
 func (f *File) Warnings() []gofastcore.Warning {
 	d := f.describe()
 	f.externalMu.Lock()
-	external := maps.Clone(f.external)
+	external, unread := maps.Clone(f.external), maps.Clone(f.unread)
 	f.externalMu.Unlock()
-	ws := f.warnings(d.active || f.active.Load(), d.external, external)
+	ws := f.warnings(d.active || f.active.Load(), []places{d.external, external}, []unreads{d.unread, unread})
 	if d.outlineCut {
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
 			Message: fmt.Sprintf("the titles of the outline are more than the limit on text of %d bytes; the outline ends after %d entries", f.textLimit, len(d.outline))})
@@ -273,9 +276,10 @@ func (f *File) Warnings() []gofastcore.Warning {
 // warnings returns the warnings of the file itself, in an order that
 // does not depend on which worker found what.
 //
-// external are the places that point outside the file, in sets that may
-// share some: each counts once.
-func (f *File) warnings(active bool, external ...places) []gofastcore.Warning {
+// external are the places that point outside the file, and unread those
+// that hold content of a kind that is not read, in sets that may share
+// some: each counts once.
+func (f *File) warnings(active bool, external []places, unread []unreads) []gofastcore.Warning {
 	if f.x != nil {
 		return f.fixedWarnings(external...)
 	}
@@ -295,6 +299,9 @@ func (f *File) warnings(active bool, external ...places) []gofastcore.Warning {
 	}
 	if msg, ok := externalMessage(external...); ok {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputExternalReference, msg)
+	}
+	if msg := unreadMessage(unread...); msg != "" {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputUnreadContent, msg)
 	}
 	if how := f.f.Decrypted(); how != "" {
 		add(gofastcore.SeverityInfo, gofastcore.WarnInputDecrypted, "the file was decrypted: "+how)
@@ -526,9 +533,10 @@ func (f *File) note(out *pageOut) {
 	if out.active {
 		f.active.Store(true)
 	}
-	if len(out.external) > 0 {
+	if len(out.external) > 0 || len(out.unread) > 0 {
 		f.externalMu.Lock()
 		f.external.addAll(out.external)
+		f.unread.addAll(out.unread)
 		f.externalMu.Unlock()
 	}
 }
@@ -831,6 +839,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	var attachments []attachment
 	active, spent := false, false
 	var external places
+	var unread unreads
 	last, cut := 0, 0
 	// Each page is compared with the pages around it before it is put
 	// in the document (furniture.go).
@@ -853,6 +862,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		last = out.part.Number
 		active = active || out.active
 		external.addAll(out.external)
+		unread.addAll(out.unread)
 		attachments = append(attachments, out.attachments...)
 		return win.push(out, emit)
 	})
@@ -876,7 +886,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		return nil, err
 	}
 
-	doc.Warnings = append(f.warnings(d.active || active, d.external, external), doc.Warnings...)
+	doc.Warnings = append(f.warnings(d.active || active, []places{d.external, external}, []unreads{d.unread, unread}), doc.Warnings...)
 	if f.tooMany {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("%d pages were asked for and the limit is %d; the pages after it are not read", f.asked, f.hi-f.lo))

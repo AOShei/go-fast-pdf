@@ -233,6 +233,17 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document lists %d addressable names more than are kept; links to them lead nowhere", n))
 	}
+	if n := f.x.DocsCut; n > 0 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			fmt.Sprintf("the document sequence names %d documents more than the %d that are read; their pages are not read", n, len(f.x.Docs)))
+	}
+	if n := f.x.DocsMissing; n == 1 {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			"the document sequence names a document that the package does not have; its pages are not read")
+	} else if n > 1 {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			fmt.Sprintf("the document sequence names %d documents that the package does not have; their pages are not read", n))
+	}
 	if n := f.x.PagesCut; n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document names %d pages more than the %d that are read", n, len(f.x.Pages)))

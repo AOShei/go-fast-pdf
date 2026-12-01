@@ -24,6 +24,10 @@
   document decodes to more than the limit of N bytes" and "the text and the blocks of the document are
   more than the limit on text of N bytes"; the error that `File.Parts` ends with says the same. The
   limits on one stream (`Extractor.MaxStreamBytes`) keep their own wording.
+- **XPS: documents of the sequence past the 65,536th, and documents the package does not have, are
+  said.** The first were dropped with their pages and no warning; they give `limit.exceeded` with their
+  number. A document that the sequence names and the package does not have gives
+  `input.stream_damaged` (warning), with how many. No XPS file of the shared corpus has either.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

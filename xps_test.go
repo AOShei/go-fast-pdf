@@ -1468,3 +1468,42 @@ func TestXPSDeclaredEncoding(t *testing.T) {
 		}
 	}
 }
+
+// TestXPSDocumentsCutOrMissing: a document of the sequence past the
+// bound on documents, and one that the package does not have, are each
+// said: limit.exceeded for the first, input.stream_damaged for the second.
+func TestXPSDocumentsCutOrMissing(t *testing.T) {
+	seq := func(missing int) []byte {
+		var b strings.Builder
+		fmt.Fprintf(&b, `<FixedDocumentSequence xmlns="%s"><DocumentReference Source="/Documents/1/FixedDoc.fdoc"/>`, xpstest.XPS)
+		for i := 0; i < missing; i++ {
+			fmt.Fprintf(&b, `<DocumentReference Source="/Documents/gone/%d.fdoc"/>`, i)
+		}
+		b.WriteString(`</FixedDocumentSequence>`)
+		return []byte(b.String())
+	}
+	page := xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "The text of the page.", ""))
+	for _, c := range []struct {
+		name          string
+		missing       int
+		damaged, over string
+	}{
+		{"one missing", 1, "the document sequence names a document that the package does not have; its pages are not read", ""},
+		{"two missing", 2, "the document sequence names 2 documents that the package does not have; their pages are not read", ""},
+		{"past the bound", 1 << 16, "the document sequence names 65535 documents that the package does not have; their pages are not read",
+			"the document sequence names 1 documents more than the 65536 that are read; their pages are not read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			data := xpstest.Document(xpstest.XPS, page).Add("FixedDocSeq.fdseq", seq(c.missing)).Bytes()
+			doc := xpsExtract(t, nil, data)
+			wantBlocks(t, &doc.Parts[0], "paragraph: The text of the page.")
+			if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != c.damaged || w.Severity != gofastcore.SeverityWarning {
+				t.Errorf("damaged: %q", w.Message)
+			}
+			w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded)
+			if ok != (c.over != "") || ok && (w.Message != c.over || w.Severity != gofastcore.SeverityError) {
+				t.Errorf("limit: %v %q", ok, w.Message)
+			}
+		})
+	}
+}

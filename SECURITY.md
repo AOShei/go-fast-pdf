@@ -164,7 +164,8 @@ file holds for one, with these particulars.
   ends at the same page for any number of workers. The parts that belong to no page (the table of
   content types, relationships, the lists of documents and pages, the outline) are bounded by the same
   number, counted by the package.
-- **Further bounds**: 1,048,576 members of the archive and as many pages; 262,144 addressable names;
+- **Further bounds**: 1,048,576 members of the archive and as many pages; 65,536 documents of the
+  sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
   a font program of 32 MiB, 4,096 fonts and 256 MiB of them together; 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
   visual brushes nested 256 deep; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB

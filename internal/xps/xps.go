@@ -91,6 +91,10 @@ type Document struct {
 	Pages []Page
 	// PagesCut is the number of pages past maxPages, which are not read.
 	PagesCut int
+	// DocsCut is the number of fixed documents of the sequence past
+	// maxDocuments, whose pages are not read; DocsMissing the number of
+	// those it names that the package does not have.
+	DocsCut, DocsMissing int
 	// Core is the name of the core properties part, "" for none.
 	Core string
 	// limit is the number of bytes that may be decompressed for the
@@ -209,14 +213,15 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, fmt.Errorf("%w: the package names %q as its document and has no such part", gofastcore.ErrMalformed, pkg.Label(start))
 	}
 	var s xmlscan.Scanner
-	docs, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, nil)
+	docs, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
 	if err != nil {
 		return nil, err
 	}
 	for i, doc := range docs {
 		d.Docs = append(d.Docs, Doc{Part: doc})
 		if !pkg.Has(doc) {
-			continue // a document that is not there has no pages
+			d.DocsMissing++ // a document that is not there has no pages
+			continue
 		}
 		if err := d.document(&s, i); err != nil {
 			return nil, err

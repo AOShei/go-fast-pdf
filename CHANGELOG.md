@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **go-fast-core v0.1.34**, in place of v0.1.33. No file of the corpora gives another document; what
+  reaches go-fast-pdf of it:
+  - `UnreadContentMessage`, the one wording of `input.unread_content`: go-fast-pdf raises no
+    `input.unread_content`, so there is nothing to word.
+  - Code pages 437 and 850, and GB18030's two-byte table now the Encoding Standard's (20 pairs
+    corrected). go-fast-pdf reads the legacy Chinese, Japanese and Korean encodings of a PDF by the CMaps
+    built into it (Adobe's), not by core's `charset`, and reads a PDF's metadata packet and XFA data as
+    UTF-8, or UTF-16 by its mark, whatever their XML declaration says: neither changes. A part of an XPS
+    document is read in the encoding its XML declaration names (though XPS allows only UTF-8 and
+    UTF-16): a page that declares code page 437 or 850 (`ibm437`, `cp850` and their aliases) failed as an
+    encoding core did not know, and is now read; one in GB18030 has the corrected characters (0xA3A0 an
+    ideographic space, not a character of the Private Use Area). No XPS file of the shared corpus
+    declares anything but UTF-8.
+  - Package `order` is for the drawn pages of Office files; go-fast-pdf does not use it.
+  - Over the public corpus's tuning set (1,089 files) and the shared corpus's XPS and Factur-X files (15),
+    JSON and Markdown are the same as before for every file.
 - **A table found by how its text lines up is one table however many rows it has.** A region of rows
   ended after 4,096 rows and the rows after it started a new one (`maxTableRows` in
   `internal/layout/aligned.go`), so a longer table came out as several table blocks: a cut by count,

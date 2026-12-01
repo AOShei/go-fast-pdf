@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The images of a tiling pattern are listed**, each at the box of every area the pattern fills (the
+  path filled while the pattern is the fill colour, `/Pattern cs /P1 scn`), with the ID, size and data of
+  the image as any other. They were not listed at all, though "a block for every image" was said. The
+  cell is read once per pattern on a page (at most 256), for its images only: the text of a cell repeats
+  where the tiling puts it and is not read, nor its paths. Listing costs little: paths are followed for
+  their box only while a pattern is the fill colour.
 - **The command has `-spans`**, as every go-fast command does: bold, italic and links as spans, and the
   names of destinations as anchors (`Options.Spans`).
 - **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs

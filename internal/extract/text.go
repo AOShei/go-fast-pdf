@@ -347,7 +347,9 @@ func (p *lineEnd) gap() float64 {
 
 // show handles one string of Tj, TJ, ' or ".
 func (in *interp) show(o content.Operand) {
-	if !o.IsString() || in.full {
+	// The text of a pattern's cell repeats where the tiling puts it, and
+	// is not read (pattern.go).
+	if !o.IsString() || in.full || in.patternFill != nil {
 		return
 	}
 	in.str = o.AppendString(in.str[:0])

@@ -433,7 +433,9 @@
 //
 //   - Images: with ImagesMeta, which is what options mean that name no
 //     mode, an image block stands where each image
-//     is, with its size in pixels; its ID is "obj-" and the number of
+//     is, with its size in pixels (an image in the cell of a tiling
+//     pattern at the box of each area the pattern fills; the cell's text
+//     is not read); its ID is "obj-" and the number of
 //     the image's object, or, for an image inside a content stream,
 //     "inline-", the number of its page, a hyphen and its count on that
 //     page. With ImagesData the first block of each image also has its

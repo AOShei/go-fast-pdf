@@ -259,7 +259,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   certificate, with the private key (`Options.Keys`)
 - **Damaged files** - broken cross-reference data is rebuilt; a page that cannot be read is reported in
   its place and the rest is returned
-- **Images** - a block for every image, where it stands among the text, with its position and size; on
+- **Images** - a block for every image, where it stands among the text, with its position and size (an image
+  in the cell of a tiling pattern at the box of each area the pattern fills); on
   request JPEG and JPEG 2000 data as it is in the file, and as PNG: samples of any depth in gray, RGB,
   CMYK, Lab or indexed colours, CCITT fax images and stencil masks, with soft masks and masks as alpha
 - **Forms and annotations** - what a filled form field, a stamp or a note on the page displays is read as

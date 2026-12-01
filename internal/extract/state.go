@@ -90,6 +90,10 @@ type gstate struct {
 
 	// lineWidth is the width of stroked lines, for rules (rules.go).
 	lineWidth float64
+
+	// fillPattern is the name of the pattern that fills, "" when the
+	// colour of a fill is not a pattern (pattern.go).
+	fillPattern string
 }
 
 func initialState() gstate {

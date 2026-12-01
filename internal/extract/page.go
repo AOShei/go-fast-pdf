@@ -245,6 +245,15 @@ type ExternalStream struct {
 }
 
 type interp struct {
+	// What fills with a tiling pattern (pattern.go): the box of the path
+	// being built while a pattern is the colour of a fill, the box an
+	// image of a cell being read is placed at, and the images of each
+	// cell read, by the pattern's object number.
+	pathBox     [4]float64
+	pathHave    bool
+	patternFill *matrix
+	patternImgs map[uint32][]Image
+
 	f    *file.File
 	opts Options
 	res  *Result
@@ -562,6 +571,8 @@ func (in *interp) trim() {
 func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.f, in.opts, in.res = f, opts, res
 	in.qOver, in.mcOver = 0, 0
+	in.pathHave, in.patternFill = false, nil
+	clear(in.patternImgs)
 	in.cuts.Reset()
 	clear(in.cutFonts)
 	clear(in.external)
@@ -911,11 +922,36 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		if in.followPaths {
 			in.pathOperator(string(op), args)
 		}
+		if in.gs.fillPattern != "" {
+			if op[0] == 'n' {
+				in.pathHave = false
+			} else {
+				in.trackPattern(string(op), args)
+			}
+		}
 	case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*":
 		if in.followPaths {
 			in.pathOperator(string(op), args)
 		}
 		in.painted()
+		if in.gs.fillPattern != "" {
+			if op[0] == 'S' || op[0] == 's' {
+				in.pathHave = false // a stroke fills no area
+			} else {
+				in.fillPattern()
+			}
+		}
+	// --- colour: only what says that a fill is a pattern (pattern.go) ---
+	case "cs":
+		g.fillPattern = "" // a colour space sets its initial colour
+	case "sc", "g", "rg", "k":
+		g.fillPattern = ""
+	case "scn":
+		if len(args) > 0 && args[len(args)-1].Kind == content.Name {
+			g.fillPattern = string(in.decodeName(args[len(args)-1].Raw))
+		} else {
+			g.fillPattern = ""
+		}
 	case "sh":
 		in.painted()
 	case "BI":
@@ -1197,11 +1233,6 @@ func letters(b []byte) []byte {
 
 // --- images and forms ---
 
-func (in *interp) imageRect() [4]float64 {
-	c := in.gs.ctm
-	return [4]float64{c[4], c[5], hypot(c[0], c[1]), hypot(c[2], c[3])}
-}
-
 // pixels bounds the stated width or height of an image to what a count
 // of pixels can be.
 func pixels(v float64) float64 {
@@ -1229,10 +1260,14 @@ func (in *interp) addImage(img Image) {
 	}
 	// A size in pixels is a count. A file can state any number.
 	img.Width, img.Height = pixels(img.Width), pixels(img.Height)
-	img.Rect = in.imageRect()
 	// An image fills the unit square of the coordinate system it is
-	// drawn in.
-	img.Quad = in.gs.ctm.quad([4]float64{0, 0, 1, 1})
+	// drawn in; one of a pattern's cell, the box the pattern fills.
+	c := in.gs.ctm
+	if in.patternFill != nil {
+		c = *in.patternFill
+	}
+	img.Rect = [4]float64{c[4], c[5], hypot(c[0], c[1]), hypot(c[2], c[3])}
+	img.Quad = c.quad([4]float64{0, 0, 1, 1})
 	img.MCID = in.mcid
 	in.images = append(in.images, img)
 }

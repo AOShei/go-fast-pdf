@@ -381,3 +381,33 @@ func TestImageHref(t *testing.T) {
 		t.Errorf("tagged: %q", got)
 	}
 }
+
+// TestTilingPatternImages: an image drawn in the cell of a tiling pattern
+// is listed at the box of each area the pattern fills; the text of the
+// cell is not read.
+func TestTilingPatternImages(t *testing.T) {
+	cell := pdftest.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << /XObject << /Im1 1 0 R >> /Font << /F1 5 0 R >> >>",
+		"q 20 0 0 20 0 0 cm /Im1 Do Q BT /F1 8 Tf 0 0 Td (cell text) Tj ET")
+	image := pdftest.Stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x00\x40\x80\xff")
+	content := "BT /F1 12 Tf 72 700 Td (Above the patterned boxes.) Tj ET\n" +
+		"/Pattern cs /P1 scn 100 400 200 100 re f\n" + // an area
+		"0 g 72 300 50 50 re f\n" + // plain grey: no image
+		"/Pattern cs /P1 scn 350 100 100 50 re f\n" // another area
+	doc := mustExtract(t, synthDoc{Objects: []string{image, cell}, Pages: []synthPage{{Content: content,
+		Resources: "/Pattern << /P1 2 0 R >>"}}}.bytes(), nil)
+	var boxes []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindImage {
+			r := b.Loc.BBox
+			boxes = append(boxes, fmt.Sprintf("%g %g %g %g", r.X0, r.Y0, r.X1, r.Y1))
+		}
+		if strings.Contains(b.Text, "cell text") {
+			t.Errorf("the text of the cell: %q", b.Text)
+		}
+	}
+	// The page is 792 high; boxes are from the top.
+	want := []string{"100 292 300 392", "350 642 450 692"}
+	if strings.Join(boxes, ", ") != strings.Join(want, ", ") {
+		t.Errorf("images at %q, want %q", boxes, want)
+	}
+}

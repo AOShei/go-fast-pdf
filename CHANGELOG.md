@@ -2,6 +2,61 @@
 
 ## Unreleased
 
+- **The README has a "Not read" list for PDF**, as it had for XPS.
+- **`input.ambiguous` when a hybrid file's cross-reference table and stream disagree**: an object that
+  the table of a section puts in one place and the stream it names (`/XRefStm`) in another is read
+  differently by a program that knows only tables and one that reads the stream. The message counts
+  such objects; the table's place is read, as before. A free entry of the table for an object the stream
+  places is how such files are written, and is not counted.
+- **Associated files (`/AF`) are attached files**: those of the catalog, of a page, of an annotation, of
+  an XObject a page draws and of a structure element of its content (PDF 2.0, PDF/A-3) are handed to the
+  `Child` extractor like the files of `EmbeddedFiles`, each once (by its object) however many of these
+  name it. Only `EmbeddedFiles` and file attachment annotations were read; a file associated with a page
+  or a part of it, and not also embedded by name, was neither extracted nor listed.
+- **A form field's tooltip (`/TU`) is read**: its alternate name, what a screen reader says for it and
+  often its only label, as an `attribute` note (`attribute` "TU") with the field's name, before its value,
+  once for the field however many widgets show it (each radio button of a group can have its own, each
+  said once), as go-fast-html gives `title`. The field of a widget
+  is read once for all of what is taken from it (it was read up to three times).
+- **What a signature says of itself is read**: its `/Name`, `/Reason`, `/Location` and `/ContactInfo`,
+  each an `attribute` note at the signature field, with the field's name (`field`) and the entry
+  (`attribute`), as go-fast-ooxml gives a signature line's. The signature itself is not read.
+- **The images of a tiling pattern are listed**, once on a page, at the box of the largest area the
+  pattern fills there (the paths filled while it is the fill colour, `/Pattern cs /P1 scn`), with the ID,
+  size and data of the image as any other. They were not listed at all, though "a block for every image"
+  was said. Once a page, not once an area: patterns are textures more often than pictures, and one that
+  fills the 50 bars of a chart or the 150 rules of a table would be 50 or 150 image blocks; and not at a
+  box around all its areas, which put a table drawn with such rules under a picture and lost it. An image
+  that several patterns of a page tile (a chart gives each bar a pattern of its own, of one image) is
+  listed once. Over the tuning set, 38 images in 16 files: 2 a page in the charts of PDF.js's tracemonkey
+  paper and its variants, one a page in a table of `govdocs1-000/000012.pdf`. The cell is read once per
+  pattern on a page (at most 256), for its images only: the text of a cell repeats where the tiling puts
+  it and is not read, nor its paths. Listing costs little: paths are followed for their box only while a
+  pattern is the fill colour.
+- **The command has `-spans`**, as every go-fast command does: bold, italic and links as spans, and the
+  names of destinations as anchors (`Options.Spans`).
+- **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs
+  to the image, as its ID does). In a tagged PDF, the link annotation that the `Link` element holding the
+  image's `Figure` refers to (OBJR); otherwise a link annotation that covers the image by the rule that
+  makes a word the text of a link, of several the one that covers the most of it. In an XPS document, a
+  path or canvas with a `NavigateUri` around the image. The links of a page are now read without spans
+  too, for this.
+- **The comment of a highlight, an underline, a strikeout or a squiggly line goes after the text it
+  marks**, as go-fast-ooxml puts a comment after the paragraph it is on (rule 9: only notes at a point of
+  the page go to its end). In a tagged PDF, after the content that comes before the annotation's `Annot`
+  element in the order of the structure tree; otherwise after the block that its `/QuadPoints` cover
+  most. One without either, sticky notes and stamps stay at the end of the page.
+- **What a link (or another annotation that is not markup) writes in its `/Contents` is an `attribute`
+  note at its place**, with `Attrs["attribute"]` "Contents", as go-fast-html gives `aria-label` and
+  `title`. It was a reviewer's `comment` at the end of the page: TCPDF writes its address in every link's
+  Contents, and Word's accessible exports describe each link there. The markup annotations (ISO 32000-1,
+  12.5.6.2: sticky notes, highlights, stamps, ink) stay comments. Not markup: Link, Screen, Movie, 3D,
+  RichMedia, PrinterMark, TrapNet, Watermark.
+- **XPS: text after the end of the archive is kept**, in the stored part as `after_end`, as go-fast-ooxml
+  keeps it and as a PDF's text after its last `%%EOF` is; the stored part has `input.trailing_data`.
+  Only the number of bytes was said. **`input.trailing_data` is a warning**, for a PDF and an XPS
+  document, as go-fast-ooxml gives it; it was info. Bytes that are not text are left out of the output,
+  and content left out is never info (core v0.2.0).
 - **go-fast-core v0.2.0 (schema 0.3)**, in place of v0.1.34. The JSON says `"schema_version": "0.3"`.
   - An attached file past `Limits.MaxDepth` is a cut like any other: core gives its stub
     `limit.exceeded` (error), no longer `child.not_extracted`.

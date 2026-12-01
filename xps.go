@@ -102,6 +102,20 @@ func (f *File) describeFixed() {
 			*d = described{}
 		}
 	}()
+	// What follows the end of the archive: its text, when it is text, in
+	// the stored part, as go-fast-ooxml keeps it (input.trailing_data).
+	if data, total := f.x.Package().Trailing(); total > 0 {
+		text, n, _ := afterEnd(data)
+		// The package reads what follows the end whole: it finds the end
+		// in the last 64 KiB and some, and reads up to opc.MaxTrailing.
+		if n > 0 {
+			d.afterEnd = total
+		}
+		if text != "" {
+			d.stored = []gofastcore.Block{{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
+				Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredAfterEnd}}}
+		}
+	}
 	// The outline: the entries of the structure of each fixed document.
 	entries, cut, many, damaged := f.x.Outline(f.textLimit)
 	for _, e := range entries {
@@ -219,9 +233,10 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 				"the signature definitions of the document say more than is read of what their signatures are to mean")
 		}
 	}
-	if _, total := pkg.Trailing(); total > 0 {
-		add(gofastcore.SeverityInfo, gofastcore.WarnInputTrailingData,
-			fmt.Sprintf("%d bytes follow the end of the archive", total))
+	// Data after the end of the archive is told where its text is, in
+	// the stored part, and here when there is no such part to tell it.
+	if w, ok := f.trailingData(); ok && !f.storedComes() {
+		ws = append(ws, w)
 	}
 	refs, invalid := f.x.Unmapped()
 	if refs > 0 {
@@ -307,11 +322,22 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				Worker: &ws.lay, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
 				Spans: opts.Spans, OnPage: e.NoOffPageText,
 			}
-			// The links of the page, where they are as it is displayed.
+			// The links of the page, where they are as it is displayed:
+			// for spans when they are asked for, and for an image that is
+			// a link (Image.Href) whatever Options.Spans says.
+			// An address is cleaned where it is used.
+			var links []layout.Link
 			for i := range info.Links {
 				l := &info.Links[i]
-				lopts.Links = append(lopts.Links, layout.Link{Href: cleanText(l.Href, &controls),
+				links = append(links, layout.Link{Href: l.Href,
 					Boxes: []gofastcore.Rect{{X0: l.Box[0], Y0: info.Height - l.Box[3], X1: l.Box[2], Y1: info.Height - l.Box[1]}}})
+			}
+			if opts.Spans {
+				lopts.Links = make([]layout.Link, len(links))
+				for i, l := range links {
+					l.Href = cleanText(l.Href, &controls)
+					lopts.Links[i] = l
+				}
 			}
 			// What the story fragments of the page declare of its
 			// elements, used as the structure tree of a tagged PDF is.
@@ -355,17 +381,25 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				if alt := c.Images[i].Alt; alt != "" {
 					lay.Blocks[k].Text = strings.TrimSpace(fixedText(alt, &controls))
 				}
+				if img := lay.Blocks[k].Image; img != nil {
+					if href := imageLink(lay.Blocks[k].Loc.BBox, links); href != "" {
+						img.Href = cleanText(href, &controls)
+					}
+				}
 				out.images = append(out.images, imageRef{block: int32(k), part: c.Images[i].Name})
 			}
-		}}, &res, &ws.xps, &info, opts.Spans)
+		}}, &res, &ws.xps, &info, true)
 	for _, p := range info.External {
 		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
 	}
 	out.fonts = info.Fonts
 	// The names the document lists as addressable on the page, each
-	// once, where they are as the page is displayed.
+	// once, where they are as the page is displayed, with spans.
 	var seen map[string]bool
 	for i := range info.Anchors {
+		if !opts.Spans {
+			break
+		}
 		a := &info.Anchors[i]
 		name := cleanText(a.Name, &controls)
 		if len(name) > maxAnchorBytes {
@@ -423,7 +457,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}})
 			}
 		}
-		out.addNotes(extras)
+		out.addNotes(extras, nil)
 	}
 	switch {
 	case err != nil:

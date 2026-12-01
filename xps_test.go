@@ -1418,12 +1418,30 @@ func TestXPSOpenXPSStructure(t *testing.T) {
 // TestXPSTrailingData: bytes after the end of the archive are reported.
 func TestXPSTrailingData(t *testing.T) {
 	data := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "The page.", ""))).Bytes()
-	doc := xpsExtract(t, nil, append(data, []byte("what was appended to the file")...))
+	// Text after the end: in the stored part, which says how many bytes,
+	// as go-fast-ooxml gives it.
+	doc := xpsExtract(t, nil, append(append([]byte{}, data...), []byte("what was appended to the file")...))
 	wantBlocks(t, &doc.Parts[0], "paragraph: The page.")
-	if !xpsWarned(doc.Warnings, gofastcore.WarnInputTrailingData) {
-		t.Errorf("warnings: %v", doc.Warnings)
+	if len(doc.Parts) != 2 || doc.Parts[1].Kind != gofastcore.PartStored || len(doc.Parts[1].Blocks) != 1 ||
+		doc.Parts[1].Blocks[0].Text != "what was appended to the file" || doc.Parts[1].Blocks[0].Attrs[gofastcore.AttrStored] != gofastcore.StoredAfterEnd {
+		t.Fatalf("parts: %+v", doc.Parts)
 	}
-	if doc = xpsExtract(t, nil, data); len(doc.Warnings) != 0 {
+	if w, ok := warning(doc.Parts[1].Warnings, gofastcore.WarnInputTrailingData); !ok || w.Severity != gofastcore.SeverityWarning || w.Message != "29 bytes follow the end of the archive" {
+		t.Errorf("stored part: %+v", doc.Parts[1].Warnings)
+	}
+	if xpsWarned(doc.Warnings, gofastcore.WarnInputTrailingData) {
+		t.Errorf("said twice: %v", doc.Warnings)
+	}
+	// Bytes that are not text: the document says how many.
+	doc = xpsExtract(t, nil, append(append([]byte{}, data...), 0x01, 0x02, 0xFF, 0x00, 0x7F))
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputTrailingData); !ok || w.Severity != gofastcore.SeverityWarning || len(doc.Parts) != 1 {
+		t.Errorf("not text: %v, %d parts", doc.Warnings, len(doc.Parts))
+	}
+	// Padding after the end is no data.
+	if doc = xpsExtract(t, nil, append(append([]byte{}, data...), "\r\n  \x00"...)); len(doc.Warnings) != 0 || len(doc.Parts) != 1 {
+		t.Errorf("padding: %v", doc.Warnings)
+	}
+	if doc = xpsExtract(t, nil, data); len(doc.Warnings) != 0 || len(doc.Parts) != 1 {
 		t.Errorf("warnings of a file with nothing after it: %v", doc.Warnings)
 	}
 }
@@ -1556,5 +1574,26 @@ func TestXPSScannerCuts(t *testing.T) {
 	}
 	if _, ok := warning(xpsDoc(t, nil, xpstest.Glyphs(96, 120, 16, "The text of the page.", "")).Parts[0].Warnings, gofastcore.WarnLimitExceeded); ok {
 		t.Error("an ordinary page has limit.exceeded")
+	}
+}
+
+// TestXPSImageHref: an image drawn by a path that is a link has its
+// address in Image.Href, whatever Options.Spans says.
+func TestXPSImageHref(t *testing.T) {
+	img := `<Path Data="M 96,100 L 296,100 L 296,200 L 96,200 Z" FixedPage.NavigateUri="https://example.com/picture"><Path.Fill><ImageBrush ImageSource="/Resources/a.png" Viewbox="0,0,1,1" Viewport="0,0,1,1"/></Path.Fill></Path>` +
+		xpstest.Glyphs(96, 300, 16, "Text below the picture.", "")
+	pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, img))
+	pkg.Add("Resources/a.png", xpsPNG(t, 4, 4))
+	for _, spans := range []bool{false, true} {
+		doc := xpsExtract(t, &gofastcore.Options{Spans: spans}, pkg.Bytes())
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Image != nil {
+				got = append(got, b.Image.Href)
+			}
+		}
+		if len(got) != 1 || got[0] != "https://example.com/picture" {
+			t.Errorf("spans %v: %q", spans, got)
+		}
 	}
 }

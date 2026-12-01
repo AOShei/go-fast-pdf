@@ -266,6 +266,7 @@ func (f *File) rebuild() error {
 	// place, the objects inside object streams.
 	f.xref = nil
 	f.rebuilt = true
+	f.disagree = 0 // the cross-reference data is not what is read
 	for _, o := range objects {
 		if o.num > 0 && o.num < int64(len(f.xref)) && f.xref[o.num].kind != entryMissing {
 			f.redefined++ // the later definition is the one read
@@ -316,6 +317,12 @@ func (f *File) rebuild() error {
 // the last in the file is read, as it is the newest when a file was
 // saved in steps.
 func (f *File) Rebuilt() (rebuilt bool, redefined int) { return f.rebuilt, f.redefined }
+
+// Disagree returns the number of objects that the cross-reference table
+// of a hybrid section and its cross-reference stream (XRefStm) put in
+// two places: a program that reads only tables and one that reads the
+// stream read different objects. The table's place is the one read.
+func (f *File) Disagree() int { return f.disagree }
 
 // putEntry sets the entry of object num, replacing any earlier one.
 func (f *File) putEntry(num int64, e entry) {

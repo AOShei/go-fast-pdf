@@ -562,3 +562,39 @@ func TestAmbiguousInput(t *testing.T) {
 		t.Errorf("a file saved in two steps: warnings %+v, text %q", doc.Warnings, doc.Parts[0].Text())
 	}
 }
+
+// TestAssociatedFiles: files associated (/AF, PDF 2.0, PDF/A-3) with
+// the document, a page, an annotation, an XObject or a structure element
+// are attached files of the document, each once however many of these
+// name it: a Factur-X invoice's XML is both an embedded file and the
+// catalog's associated file.
+func TestAssociatedFiles(t *testing.T) {
+	names := []string{"invoice.xml", "page.csv", "form.json", "note.txt", "table.xlsx"}
+	var objects []string
+	for _, n := range names { // 1 to 5: the data
+		objects = append(objects, pdftest.Stream("/Type /EmbeddedFile /Subtype /text#2Fplain", "data of "+n))
+	}
+	for i, n := range names { // 6 to 10: the file specifications
+		objects = append(objects, fmt.Sprintf("<< /Type /Filespec /F (%s) /UF (%s) /AFRelationship /Data /EF << /F %d 0 R >> >>", n, n, i+1))
+	}
+	objects = append(objects,
+		"<< /Type /StructTreeRoot /K 12 0 R /ParentTree 13 0 R >>",                        // 11
+		"<< /Type /StructElem /S /Table /P 11 0 R /K 0 /AF [10 0 R] >>",                   // 12: table.xlsx
+		"<< /Nums [0 [12 0 R]] >>",                                                        // 13
+		pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10] /AF [8 0 R]", ""), // 14: form.json
+	)
+	content := visibleLines + "/Table << /MCID 0 >> BDC BT /F1 12 Tf 72 400 Td (Cell) Tj ET EMC /Fm1 Do /Fm1 Do"
+	doc := synthDoc{Objects: objects,
+		Catalog: "/Names << /EmbeddedFiles << /Names [(invoice.xml) 6 0 R] >> >> /AF [6 0 R] /StructTreeRoot 11 0 R /MarkInfo << /Marked true >>",
+		Pages: []synthPage{{Content: content, Resources: "/XObject << /Fm1 14 0 R >>",
+			Extra: "/AF [7 0 R] /StructParents 0 /Annots [<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /Contents (See) /AF [9 0 R 6 0 R] >>]"}}}
+	got := mustExtract(t, doc.bytes(), nil)
+	var children []string
+	for _, c := range got.Children {
+		children = append(children, c.Source.Name)
+	}
+	want := []string{"invoice.xml", "page.csv", "form.json", "table.xlsx", "note.txt"}
+	if !reflect.DeepEqual(children, want) {
+		t.Errorf("children %q, want %q", children, want)
+	}
+}

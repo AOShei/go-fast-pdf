@@ -103,6 +103,9 @@ gofastpdf --exclude-display=hidden --format text document.pdf
 # Text that is wholly outside the visible box of its page left out, of JSON too
 gofastpdf --exclude-off-page document.pdf
 
+# Bold, italic and links as spans, and the names of destinations as anchors
+gofastpdf --spans document.pdf
+
 # Text with the running headers and footers, the scripts and the stored part,
 # and a line before each page saying which it is
 gofastpdf --furniture --stored --part-markers --format text document.pdf
@@ -245,7 +248,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   PDF, the items of the lists of its structure tree, with their labels as markers, also where the bullet
   is drawn and not written
 - **Bold, italic and links** - with `Options.Spans`: spans by the fonts of the words, and links to web
-  addresses or to pages of the document (`#page=N`)
+  addresses or to pages of the document (`#page=N`). An image that is a link has its address in
+  `Image.Href` with spans or without: by a tagged PDF's Link element around its figure, or by the link
+  that covers it
 - **Anchors** - the identifiers of the elements of a tagged PDF, and with `Options.Spans` the names of
   its destinations, on the blocks they name (`Loc.Anchor`)
 - **What the file declares** - text that the file switches off or draws with no ink keeps its reason
@@ -254,18 +259,24 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   certificate, with the private key (`Options.Keys`)
 - **Damaged files** - broken cross-reference data is rebuilt; a page that cannot be read is reported in
   its place and the rest is returned
-- **Images** - a block for every image, where it stands among the text, with its position and size; on
+- **Images** - a block for every image, where it stands among the text, with its position and size (an image
+  in the cell of a tiling pattern once on a page, at the box of the largest area the pattern fills there); on
   request JPEG and JPEG 2000 data as it is in the file, and as PNG: samples of any depth in gray, RGB,
   CMYK, Lab or indexed colours, CCITT fax images and stencil masks, with soft masks and masks as alpha
 - **Forms and annotations** - what a filled form field, a stamp or a note on the page displays is read as
-  text of the page; what is written in a comment is a `note` block with its author and date; the value
-  of a field that displays nothing is a block with the field's name; the options of a list or combo box
+  text of the page; what is written in a comment is a `note` block with its author and date, after the text a
+  highlight, underline or strikeout marks (where a tagged PDF's tree puts it) and at the end of the page for
+  a sticky note; what a link or
+  another annotation that is not markup writes in its `/Contents` is an `attribute` note at its place; the value
+  of a field that displays nothing is a block with the field's name; who signed a signature, why, where and
+  how to reach them are `attribute` notes at its field, and so is a field's tooltip (`/TU`, what a screen
+  reader says for it); the options of a list or combo box
   are a `choices` note. What a sound, movie, RichMedia or 3D annotation writes as its note (`/Contents`) is
   read like any other note
 - **Outline, page labels, document information, attached files** - the metadata packet (XMP) gives the
   lists of authors and keywords as the file declares them, and what the document information leaves out;
-  attached files are handed to a child
-  extractor that you supply
+  attached files, and the files associated (`/AF`) with the document, its pages, annotations, XObjects or
+  structure elements (a Factur-X invoice's XML), are handed to a child extractor that you supply, each once
 - **What a file stores and shows nowhere** - scripts, the metadata packet, entries of the file's own making
   in the document information, form fields on no page, the filled-in data of an XFA form, text after the
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are
@@ -280,6 +291,13 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   once however many renditions play in it. As for scripts, the pages that are extracted, the catalog
   and the form fields are looked at
 - **Lines and words** - `Page.Lines` gives every line with its font and size and the box of each word
+- **Not read** - the template of an XFA form (its filled-in data is read; a dynamic form's template is
+  counted in `input.unread_content`); sounds, movies, renditions, RichMedia and 3D models (counted, their
+  `/Contents` read); scripts are read as text and never run; of a signature, its bytes, certificates and
+  validity (who signed, why, where and how to reach them are read); the data of JBIG2 images (listed
+  without it); the text and paths of a tiling pattern's cell (its images are listed); the appearances of
+  an annotation other than its normal one (rollover, down); page thumbnails, article threads and
+  page-piece data
 
 ## XPS and OpenXPS
 
@@ -303,6 +321,8 @@ command take one as they take a PDF file. What a file is, is told by its content
   signature definition says its signature is to mean, as a `note`; the core properties as metadata
 - **What the file declares of display** - text with no fill, a fully transparent fill or an opacity of 0
   is `no_ink`; nothing else is looked at
+- **Text after the end of the archive** - kept in the stored part (`after_end`), with
+  `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
   keeps what stands before the break; text in a font the package lacks is still read
   (`xps.font_unreadable`); an encrypted package (rights management) is refused with what it is

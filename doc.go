@@ -108,7 +108,9 @@
 // text, on a path or on the Canvas around them) makes the words it
 // covers a link, to the address as written or, for a place of the
 // document, to "#page=N"; and a name the document lists as addressable
-// is the Loc.Anchor of the block that begins there.
+// is the Loc.Anchor of the block that begins there. An image that such
+// an element covers has the address in Image.Href, with spans or
+// without.
 //
 // The story fragments of a page are used as the structure tree of a
 // tagged PDF is. Lines the fragments declare to be one paragraph are
@@ -301,18 +303,34 @@
 // other. Two more things an annotation holds are text, and are blocks
 // of their own:
 //
-//   - What is written in an annotation, which a viewer shows in a
-//     window beside the page or in a list: a block of kind note, of type
-//     comment, with its author and date where the file has them, after
-//     the other blocks of its page.
+//   - What is written in a markup annotation (a sticky note, a
+//     highlight, a stamp: ISO 32000-1, 12.5.6.2), which a viewer shows in
+//     a window beside the page or in a list: a block of kind note, of
+//     type comment, with its author and date where the file has them.
+//     The note of one that marks text (a highlight, an underline, a
+//     strikeout, a squiggly line) goes after the block it marks: in a
+//     tagged PDF, after the content that comes before its Annot element
+//     in the order of the tree; otherwise after the block its
+//     QuadPoints cover most. The others (a sticky note, a stamp) stand
+//     at a point of the page, and go after its other blocks.
+//   - What an annotation that is not markup (a link, a screen, a 3D
+//     model) writes in its Contents, which describes it for a reader who
+//     cannot see it: a note of type attribute (gofastcore.NoteAttribute)
+//     with Attrs["attribute"] "Contents", at the place of the
+//     annotation, as the value of a field is.
 //   - The value of a form field whose appearance shows nothing, which a
 //     viewer would draw by itself: a paragraph at the place of the
 //     field, after the text that starts above it, with the full name of
 //     the field under the key "field" (gofastcore.AttrField). A choice gives the
 //     text of the option as it is displayed, a check box or radio
 //     button that is on the name of its state. A push button has no
-//     value, a signature is not text, and the value of a password field
-//     is not read.
+//     value, and the value of a password field is not read. A signature
+//     is not text; what it says of itself in words (Name, Reason,
+//     Location, ContactInfo) is a note of type attribute each, at the
+//     field, with the field's name and the entry in Attrs["attribute"].
+//   - A field's alternate name (TU), what a screen reader says for it and
+//     often its label: a note of type attribute, Attrs["attribute"] "TU",
+//     with the field's name, before its value, once for the field.
 //   - The options of a choice field, a list box or a combo box: a note of
 //     type choices (gofastcore.NoteChoices), one option per line as it
 //     is displayed, in the order of the file, with the field's name,
@@ -420,7 +438,9 @@
 //
 //   - Images: with ImagesMeta, which is what options mean that name no
 //     mode, an image block stands where each image
-//     is, with its size in pixels; its ID is "obj-" and the number of
+//     is, with its size in pixels (an image in the cell of a tiling
+//     pattern once on a page, at the box of the largest area the
+//     pattern fills there; the cell's text is not read); its ID is "obj-" and the number of
 //     the image's object, or, for an image inside a content stream,
 //     "inline-", the number of its page, a hyphen and its count on that
 //     page. With ImagesData the first block of each image also has its
@@ -498,6 +518,11 @@
 //
 //   - Child: the extractor for attached files. Without one they are
 //     listed with their names and sizes, and nothing of them is decoded.
+//     The attached files are those of the document's EmbeddedFiles, of
+//     file attachment annotations, and the files associated (/AF, PDF
+//     2.0 and PDF/A-3) with the document, a page, an annotation, an
+//     XObject the page draws or a structure element of its content:
+//     each once, however many of these name it.
 //
 //   - Spans: gives the text blocks spans of bold and italic, by the
 //     fonts of their words, and of links. A link is a link annotation of
@@ -511,6 +536,14 @@
 //     tenth more time on pages of text, up to a third on short
 //     documents. With Spans, the names of the destinations of the
 //     document are also anchors: see "Anchors".
+//
+//     An image that is a link has its address in Image.Href whatever
+//     Spans says, as the image's own: the link that a tagged PDF's Link
+//     element holds with the image's figure, else a link annotation
+//     that covers the image by the rule that makes a word its text (of
+//     several, the one that covers the most of it). An XPS image is a
+//     link when the path that draws it, or what is around it, names an
+//     address.
 //
 // # Text
 //
@@ -670,7 +703,12 @@
 //	input.ambiguous           the file had to be read by scanning and
 //	                          defines an object more than once. The last
 //	                          definition is read, as it is the newest in
-//	                          a file that was saved in steps
+//	                          a file that was saved in steps. Or the
+//	                          cross-reference table of a hybrid section
+//	                          and its cross-reference stream (XRefStm)
+//	                          put an object in two places: a reader of
+//	                          tables only and one of streams read
+//	                          different objects; the table's is read
 //	input.active_content      JavaScript (in the name tree, on opening
 //	                          or closing, on a page, a link or a form
 //	                          field) or an action that starts a program.
@@ -711,11 +749,14 @@
 //	                          annotation (its Contents) is read as of any
 //	                          other. An XPS document has no such content
 //	input.trailing_data       bytes other than padding follow the last
-//	                          %%EOF of the file; the message says how
-//	                          many. Their text, where they are text, is
-//	                          in the stored part (Attrs["stored"] is
-//	                          after_end), which then has the warning;
-//	                          otherwise the document has it
+//	                          %%EOF of the file, or the end of the
+//	                          archive of an XPS document; the message
+//	                          says how many. Their text, where they are
+//	                          text, is in the stored part
+//	                          (Attrs["stored"] is after_end), which then
+//	                          has the warning; otherwise the document
+//	                          has it. A warning, as go-fast-ooxml gives
+//	                          it: bytes that are not text are left out
 //	input.decrypted           the file was decrypted, and
 //	                          Metadata.Encrypted is set. The message
 //	                          names the security handler, its revision

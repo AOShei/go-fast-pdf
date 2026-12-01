@@ -3,6 +3,7 @@ package gofastpdf
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -49,9 +50,20 @@ const (
 // with what is needed to put it among those that do.
 type extra struct {
 	block gofastcore.Block
-	// field is set for the value of a form field, which is put where
-	// its widget is. A note goes after everything else.
+	// field is set for what is put where its annotation is: the value
+	// of a form field, where its widget is, and text an annotation keeps
+	// for assistive technology (an attribute note). A comment goes after
+	// everything else.
 	field bool
+	// marks are the boxes on the page of the text that a highlight, an
+	// underline, a strikeout or a squiggly line marks (its QuadPoints),
+	// and structParent its key in the structure tree's parent tree, -1
+	// for none: its note goes after the text it marks (addNotes).
+	marking      bool
+	marks        []gofastcore.Rect
+	structParent int64
+	// placed is set once addNotes has put it among the page's blocks.
+	placed bool
 	// controls is the number of control characters removed from the
 	// names of the block, counted when it is kept. Those of its text are
 	// counted as it is read (reader.text).
@@ -75,13 +87,17 @@ type pageAnnots struct {
 	// what is left of its room goes back to the page (merge).
 	notes     reader
 	choicesOf map[string]bool
+	tipOf     map[string]bool // the fields whose alternate name was taken
 	extras    []extra
 	notesCut  bool
-	// The links, when spans are asked for, and what bounds cut of them.
-	spans bool
+	// The links, for spans and for images that are links, and what
+	// bounds cut of them.
 	dests *destinations
 	cuts  file.Cuts
 	links []layout.Link
+	// linkObjs is the object number of each link's annotation, 0 for one
+	// written in the page's list.
+	linkObjs []int64
 	// The files attached to the page and the actions of its annotations,
 	// which the page takes after its own (merge).
 	acts pageOut
@@ -89,11 +105,11 @@ type pageAnnots struct {
 
 // newPageAnnots is the pageAnnots of page p, or nil when p has no
 // annotations: a page without them pays nothing for them.
-func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, spans bool, dests *destinations) *pageAnnots {
+func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, dests *destinations) *pageAnnots {
 	if len(f.Resolve(p.Dict().Get("Annots")).Elems()) == 0 {
 		return nil
 	}
-	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, spans: spans, dests: dests}
+	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, dests: dests}
 }
 
 // merge gives the page what was taken from its annotations: their
@@ -113,6 +129,43 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 }
 
 // linksOf, extrasOf: what pa took, none when there is no pa.
+// imageHref returns where an image at box links to: the link annotation
+// that a tagged PDF's Link element holds with the image's figure (objs,
+// the annotations the element refers to), else a link whose box covers
+// the image by the rule that makes a word the text of a link (the most
+// of it, of several); "" for none.
+func (pa *pageAnnots) imageHref(box gofastcore.Rect, objs []int64) string {
+	if pa == nil {
+		return ""
+	}
+	for _, obj := range objs {
+		for i, o := range pa.linkObjs {
+			if o == obj && obj != 0 {
+				return pa.links[i].Href
+			}
+		}
+	}
+	return imageLink(box, pa.links)
+}
+
+// imageLink returns the address of the link whose box covers an image at
+// box by the rule that makes a word the text of a link, the one that
+// covers the most of it of several; "" for none.
+func imageLink(box gofastcore.Rect, links []layout.Link) string {
+	href, most := "", 0.0
+	for _, l := range links {
+		for _, r := range l.Boxes {
+			if !layout.Linked(box, r) {
+				continue
+			}
+			if area := (min(box.X1, r.X1) - max(box.X0, r.X0)) * (min(box.Y1, r.Y1) - max(box.Y0, r.Y0)); area > most {
+				href, most = l.Href, area
+			}
+		}
+	}
+	return href
+}
+
 func (pa *pageAnnots) linksOf() []layout.Link {
 	if pa == nil {
 		return nil
@@ -131,10 +184,11 @@ func (pa *pageAnnots) extrasOf() ([]extra, bool) {
 // (0 for one written in the page's list), whose appearance showed text
 // when shown is set.
 func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
-	if pa.spans {
-		if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
-			pa.links = append(pa.links, l)
-		}
+	// The links: for spans, and for an image that is a link, whatever
+	// Options.Spans says.
+	if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
+		pa.links = append(pa.links, l)
+		pa.linkObjs = append(pa.linkObjs, obj)
 	}
 	if !pa.notesCut {
 		pa.note(a, shown)
@@ -160,21 +214,25 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		return
 	}
 	visible := shown
-	var found [2]extra
+	found := make([]extra, 1, 2)
 	ok := true
 	switch sub := f.Resolve(a.Get("Subtype")); {
 	case sub.IsName("Popup"):
 		return // the window of another annotation, whose text is that one's
 	case sub.IsName("Widget"):
+		// What the widget's field says of itself, read once here.
+		ff := fieldOf(f, a)
 		if !visible {
-			found[0], ok = fieldValue(f, a, pa.notes.text)
+			found[0], ok = fieldValueOf(f, a, ff, pa.notes.text)
 		}
 		// The options of a choice field, once for the field,
 		// however many widgets show it.
 		if ok {
-			if name := fieldOf(f, a).name; !pa.choicesOf[name] {
-				found[1], ok = fieldChoices(f, a, pa.notes.text)
-				if found[1].block.Text != "" && name != "" {
+			if name := ff.name; !pa.choicesOf[name] {
+				var x extra
+				x, ok = fieldChoicesOf(f, ff, pa.notes.text)
+				found = append(found, x)
+				if x.block.Text != "" && name != "" {
 					if pa.choicesOf == nil {
 						pa.choicesOf = map[string]bool{}
 					}
@@ -182,14 +240,43 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 				}
 			}
 		}
+		// What a signature says of itself, at its field.
+		if ok {
+			found, ok = signatureNotes(ff, found, pa.notes.text)
+		}
+		// The field's alternate name (TU), which a reader who cannot see
+		// it hears for it, often its label: before its value, once for
+		// the field however many widgets show it (a widget of a group of
+		// radio buttons can have one of its own: each is said once).
+		if tip := f.Resolve(ff.tip); ok && tip.Kind == syntax.String && !pa.tipOf[ff.name+"\x00"+string(tip.Data)] {
+			if pa.tipOf == nil {
+				pa.tipOf = map[string]bool{}
+			}
+			pa.tipOf[ff.name+"\x00"+string(tip.Data)] = true
+			var x extra
+			if x, ok = attributeNote(tip, "TU", pa.notes.text); ok && x.block.Text != "" {
+				x.block.Attrs[gofastcore.AttrField] = ff.name
+				found = append([]extra{x}, found...)
+			}
+		}
 	case sub.IsName("FreeText") && visible:
 		return // its text is what it shows
+	case nonMarkup[sub.NameString()]:
+		found[0], ok = attributeNote(a.Get("Contents"), "Contents", pa.notes.text)
 	default:
 		found[0], ok = note(f, a, pa.notes.text)
 	}
 	if !ok {
 		pa.notesCut = true
 		return
+	}
+	if marking[f.Resolve(a.Get("Subtype")).NameString()] && found[0].block.Text != "" {
+		found[0].marking = true
+		found[0].marks = quadBoxes(f, a.Get("QuadPoints"), pa.m)
+		found[0].structParent = -1
+		if k, ok := f.Resolve(a.Get("StructParent")).Integer(); ok {
+			found[0].structParent = k
+		}
 	}
 	for _, x := range found {
 		if x.block.Text == "" {
@@ -206,6 +293,124 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		pa.extras = append(pa.extras, x)
 		pa.notes.rm.add(int(x.controls))
 	}
+}
+
+// signatureKeys are the entries of a signature that say, in words, who
+// signed, why, where and how to reach them (ISO 32000-1, table 252).
+var signatureKeys = []string{"Name", "Reason", "Location", "ContactInfo"}
+
+// signatureNotes appends to found what the signature that a signature
+// field's widget holds says of itself: an attribute note for each of
+// signatureKeys it has, named by the entry. The signature itself (its
+// bytes, its certificates) is not read.
+func signatureNotes(ff formField, found []extra, text func(syntax.Value) (string, bool)) ([]extra, bool) {
+	if !ff.kind.IsName("Sig") || !ff.value.IsDict() {
+		return found, true
+	}
+	controls := ff.controls // of the field's name, counted once
+	for _, key := range signatureKeys {
+		x, ok := attributeNote(ff.value.Get(key), key, text)
+		if !ok {
+			return found, false
+		}
+		if x.block.Text != "" {
+			x.block.Attrs[gofastcore.AttrField] = ff.name
+			x.controls, controls = controls, 0
+			found = append(found, x)
+		}
+	}
+	return found, true
+}
+
+// marking are the markup annotations that mark text of the page: their
+// note goes after the text they mark, as a comment on a passage of a
+// word processor does, not at the end of the page with the notes that
+// stand at a point of it (sticky notes, stamps).
+var marking = map[string]bool{"Highlight": true, "Underline": true, "StrikeOut": true, "Squiggly": true}
+
+// maxQuads bounds the quadrilaterals of one annotation that are looked
+// at to place its note.
+const maxQuads = 1024
+
+// quadBoxes are the boxes on the page of the quadrilaterals of
+// QuadPoints, eight numbers to each.
+func quadBoxes(f *file.File, v syntax.Value, m [6]float64) []gofastcore.Rect {
+	q := f.Resolve(v).Elems()
+	var out []gofastcore.Rect
+	for i := 0; i+8 <= len(q) && len(out) < maxQuads; i += 8 {
+		x0, y0, x1, y1 := 1e9, 1e9, -1e9, -1e9
+		for k := 0; k < 8; k += 2 {
+			x, y := f.Resolve(q[i+k]).Number(), f.Resolve(q[i+k+1]).Number()
+			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		}
+		box := rectOnPage(f, syntax.Value{Kind: syntax.Array, List: []syntax.Value{num(x0), num(y0), num(x1), num(y1)}}, m)
+		if box.X1 > box.X0 && box.Y1 > box.Y0 {
+			out = append(out, box)
+		}
+	}
+	return out
+}
+
+// markedBlock returns the block of the page that the note x of an
+// annotation that marks text goes after: by the order of the structure
+// tree where it places the annotation, else the block that its boxes
+// cover most. ok is false when there is none, or x marks no text.
+func markedBlock(blocks []gofastcore.Block, x *extra, tagged func(int64) int) (at int, ok bool) {
+	if !x.marking {
+		return 0, false
+	}
+	if tagged != nil && x.structParent >= 0 {
+		if k := tagged(x.structParent); k >= 0 && k < len(blocks) {
+			return k, true
+		}
+	}
+	best, most := -1, 0.0
+	for k := range blocks {
+		b := blocks[k].Loc.BBox
+		area := 0.0
+		for _, q := range x.marks {
+			w, h := min(b.X1, q.X1)-max(b.X0, q.X0), min(b.Y1, q.Y1)-max(b.Y0, q.Y0)
+			if w > 0 && h > 0 {
+				area += w * h
+			}
+		}
+		if area > most {
+			best, most = k, area
+		}
+	}
+	return best, best >= 0
+}
+
+// num is a number as a value of the file.
+func num(x float64) syntax.Value {
+	return syntax.Value{Kind: syntax.Real, N: int64(math.Float64bits(x))}
+}
+
+// nonMarkup are the kinds of annotation that are not markup (ISO
+// 32000-1, 12.5.6.2): what one writes in its Contents is not a comment of
+// a reviewer but a description of it, for a reader who cannot see it
+// (as a link's, which Word's accessible exports write). A Popup is the
+// window of another annotation and a Widget a field: neither comes here.
+var nonMarkup = map[string]bool{
+	"Link": true, "Screen": true, "Movie": true, "3D": true, "RichMedia": true,
+	"PrinterMark": true, "TrapNet": true, "Watermark": true,
+}
+
+// attrAttribute names the attribute that an attribute note is the text
+// of (core's NoteAttribute).
+const attrAttribute = "attribute"
+
+// attributeNote is the text that an annotation or a field keeps in its
+// entry key for a reader who cannot see it, as a note of type attribute
+// put where the annotation is.
+func attributeNote(v syntax.Value, key string, text func(syntax.Value) (string, bool)) (extra, bool) {
+	s, ok := text(v)
+	if !ok || strings.TrimSpace(s) == "" {
+		return extra{}, ok
+	}
+	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: s}
+	b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: key}
+	return extra{block: b, field: true}, true
 }
 
 // note is the text of an annotation: what its author wrote in it.
@@ -240,6 +445,7 @@ func note(f *file.File, a syntax.Value, text func(syntax.Value) (string, bool)) 
 type formField struct {
 	name                 string // the full name, the names from the top joined by full stops
 	kind, value, options syntax.Value
+	tip                  syntax.Value // its alternate name (TU), what a screen reader says of it
 	flags                int64
 	controls             int64 // control characters removed from name
 }
@@ -266,6 +472,9 @@ func fieldOf(f *file.File, widget syntax.Value) formField {
 		}
 		if ff.options.IsNull() {
 			ff.options = f.Resolve(node.Get("Opt"))
+		}
+		if ff.tip.IsNull() {
+			ff.tip = node.Get("TU")
 		}
 		if !haveFlags {
 			if v := f.Resolve(node.Get("Ff")); !v.IsNull() {
@@ -298,7 +507,11 @@ const maxChoices = 4096
 // displayed. A reader who opens the list sees them, so the note is not
 // flagged for that.
 func fieldChoices(f *file.File, widget syntax.Value, text func(syntax.Value) (string, bool)) (extra, bool) {
-	ff := fieldOf(f, widget)
+	return fieldChoicesOf(f, fieldOf(f, widget), text)
+}
+
+// fieldChoicesOf is fieldChoices of the field ff, read already.
+func fieldChoicesOf(f *file.File, ff formField, text func(syntax.Value) (string, bool)) (extra, bool) {
 	if !ff.kind.IsName("Ch") {
 		return extra{}, true
 	}
@@ -331,7 +544,11 @@ func fieldChoices(f *file.File, widget syntax.Value, text func(syntax.Value) (st
 }
 
 func fieldValue(f *file.File, widget syntax.Value, text func(syntax.Value) (string, bool)) (extra, bool) {
-	ff := fieldOf(f, widget)
+	return fieldValueOf(f, widget, fieldOf(f, widget), text)
+}
+
+// fieldValueOf is fieldValue of a widget whose field ff is read already.
+func fieldValueOf(f *file.File, widget syntax.Value, ff formField, text func(syntax.Value) (string, bool)) (extra, bool) {
 	kind, value, options, flags := ff.kind, ff.value, ff.options, ff.flags
 
 	var out string
@@ -422,10 +639,13 @@ func rectOnPage(f *file.File, v syntax.Value, m [6]float64) (r gofastcore.Rect) 
 // addNotes puts the blocks that do not come from the page's content
 // among those that do: the value of a field after the last block that
 // starts above the middle of its widget, which for a form is the label
-// before it; the notes after everything, in the order of the file. It
-// keeps what refers to blocks by their place pointing at the same
-// blocks.
-func (out *pageOut) addNotes(extras []extra) {
+// before it; the note of an annotation that marks text after the block
+// it marks (tagged gives, for one the structure tree places, the block
+// before it in the tree's order, -1 for none; otherwise the block its
+// boxes cover most); the other notes after everything, in the order of
+// the file. It keeps what refers to blocks by their place pointing at
+// the same blocks.
+func (out *pageOut) addNotes(extras []extra, tagged func(structParent int64) int) {
 	if len(extras) == 0 {
 		return
 	}
@@ -441,6 +661,12 @@ func (out *pageOut) addNotes(extras []extra) {
 	for i := range extras {
 		x := &extras[i]
 		if !x.field {
+			if at, ok := markedBlock(blocks, x, tagged); ok {
+				r := x.block.Loc.BBox
+				fields = append(fields, placed{at: at + 1, y: r.Y0, x: r.X0, block: &x.block})
+				x.placed = true
+				continue
+			}
 			notes++
 			continue
 		}
@@ -476,7 +702,7 @@ func (out *pageOut) addNotes(extras []extra) {
 		}
 	}
 	for i := range extras {
-		if !extras[i].field {
+		if !extras[i].field && !extras[i].placed {
 			merged = append(merged, extras[i].block)
 		}
 	}

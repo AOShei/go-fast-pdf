@@ -290,6 +290,10 @@ func (f *File) warnings(active []actives, external []places, unread []unreads) [
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: message})
 	}
+	if n := f.f.Disagree(); n > 0 {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
+			fmt.Sprintf("the cross-reference table and the cross-reference stream of a hybrid section put %d objects in two places; where the table puts each was read", n))
+	}
 	if rebuilt, redefined := f.f.Rebuilt(); rebuilt && redefined > 0 {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
 			fmt.Sprintf("the cross-reference data is unusable and %d objects are defined more than once; the last definition of each was read", redefined))
@@ -319,13 +323,20 @@ func (f *File) warnings(active []actives, external []places, unread []unreads) [
 
 // trailingData returns the warning that data follows the last %%EOF of
 // the file, if it does.
+//
+// It is a warning, as go-fast-ooxml gives it: bytes that are not text
+// are not in the output, and content left out is never info.
 func (f *File) trailingData() (gofastcore.Warning, bool) {
-	n := f.describe().afterEnd
+	d := f.describe()
+	n := d.afterEnd
 	if n == 0 {
 		return gofastcore.Warning{}, false
 	}
-	return gofastcore.Warning{Code: gofastcore.WarnInputTrailingData, Severity: gofastcore.SeverityInfo,
-		Message: fmt.Sprintf("%d bytes follow the last %%%%EOF of the file", n)}, true
+	msg := fmt.Sprintf("%d bytes follow the last %%%%EOF of the file", n)
+	if f.x != nil {
+		msg = fmt.Sprintf("%d bytes follow the end of the archive", n)
+	}
+	return gofastcore.Warning{Code: gofastcore.WarnInputTrailingData, Severity: gofastcore.SeverityWarning, Message: msg}, true
 }
 
 // storedComes reports whether the document has a stored part with the
@@ -559,9 +570,10 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 // ctx if that ended it.
 func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) error {
 	pages := f.hi - f.lo
-	if f.opts.Spans {
-		w.dests = f.describe().dests
-	}
+	// The links of the pages go where the destinations say: for spans,
+	// and for an image that is a link (Image.Href), which is given
+	// whatever Options.Spans says.
+	w.dests = f.describe().dests
 	w.structure = f.describe().structure
 	workers := f.opts.Workers
 	if workers <= 0 {
@@ -783,9 +795,10 @@ func (p *Page) read(w want) (pageOut, error) {
 	if f.closed.Load() {
 		return pageOut{}, ErrClosed
 	}
-	if f.opts.Spans {
-		w.dests = f.describe().dests
-	}
+	// The links of the pages go where the destinations say: for spans,
+	// and for an image that is a link (Image.Href), which is given
+	// whatever Options.Spans says.
+	w.dests = f.describe().dests
 	w.structure = f.describe().structure
 	out := f.readPage(p.n-1, w, nil)
 	st := f.newState()

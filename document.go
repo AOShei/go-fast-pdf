@@ -67,8 +67,9 @@ type described struct {
 	stored    []gofastcore.Block
 	storedCut bool
 	// afterEnd is the number of bytes that follow the last %%EOF of the
-	// file, padding aside: 0 when nothing does.
-	afterEnd int
+	// file, or the end of the archive of an XPS document, padding aside:
+	// 0 when nothing does.
+	afterEnd int64
 }
 
 // describe reads what the document says about itself: its information,
@@ -168,9 +169,16 @@ func (f *File) describe() *described {
 			return true
 		})
 
+		// The files associated with the document as a whole (/AF): a
+		// file attached and also associated is given once.
+		var assoc pageOut
+		associated(in, catalog.Get("AF"), &assoc)
+		d.attachments = append(d.attachments, assoc.attachments...)
+
 		// --- what the file holds and shows nowhere ---
 		d.stored, d.storedCut = stored(in, catalog, md, facts.scripts, pk, &f.storedControls)
-		_, d.afterEnd, _ = afterEnd(in.AfterEnd())
+		_, tail, _ := afterEnd(in.AfterEnd())
+		d.afterEnd = int64(tail)
 
 	})
 	return &f.desc
@@ -728,6 +736,8 @@ func annotActions(f *file.File, a syntax.Value, out *pageOut, at *actionHost) {
 	if !a.IsDict() {
 		return
 	}
+	// The files associated with the annotation (/AF).
+	associated(f, a.Get("AF"), out)
 	if f.Resolve(a.Get("Subtype")).IsName("FileAttachment") {
 		if len(out.attachments) < maxAttachments {
 			out.attachments = append(out.attachments, attachment{spec: a.Get("FS")})
@@ -741,6 +751,20 @@ func annotActions(f *file.File, a syntax.Value, out *pageOut, at *actionHost) {
 	}
 	if aa := a.Get("AA"); !aa.IsNull() {
 		scanActions(f, aa, out, at)
+	}
+}
+
+// associated adds the files of an array of associated files (/AF, ISO
+// 32000-2, 14.13: the data a part of the document is made from, as a
+// Factur-X invoice's XML) to the files attached to a page or the
+// document. The document gives each file once (state.attach).
+func associated(f *file.File, af syntax.Value, out *pageOut) {
+	for _, fs := range f.Resolve(af).Elems() {
+		if len(out.attachments) >= maxAttachments {
+			cutDoc(f, boundAttachments, 1, 0)
+			return
+		}
+		out.attachments = append(out.attachments, attachment{spec: fs})
 	}
 }
 

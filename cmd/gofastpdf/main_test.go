@@ -445,3 +445,26 @@ func TestCancelled(t *testing.T) {
 		t.Errorf("status %d, output %.40q, %q", status, out.String(), errs.String())
 	}
 }
+
+func TestSpans(t *testing.T) {
+	b := pdftest.New()
+	pdftest.Doc(pdftest.DocOptions{Base: b}, pdftest.PageSpec{
+		Content:   "BT /F1 12 Tf 72 720 Td (a link here) Tj ET",
+		Resources: "/Font << /F1 4 0 R >>",
+		Extra:     "/Annots [<< /Type /Annot /Subtype /Link /Rect [70 715 200 735] /A << /S /URI /URI (https://example.com/) >> >>]",
+	})
+	path := write(t, "spans.pdf", b.Bytes())
+	for _, spans := range []bool{false, true} {
+		args := []string{path}
+		if spans {
+			args = append([]string{"-spans"}, args...)
+		}
+		stdout, stderr, status := command(t, args...)
+		if status != 0 {
+			t.Fatalf("status %d, %s", status, stderr)
+		}
+		if strings.Contains(stdout, `"href": "https://example.com/"`) != spans {
+			t.Errorf("-spans %v:\n%s", spans, stdout)
+		}
+	}
+}

@@ -231,6 +231,9 @@ type walker struct {
 	limits *file.Cuts
 	memo   map[int64]reach
 	paths  []int32
+	// associated are the files that the elements reached name as
+	// associated with them (/AF), each element's once.
+	associated []syntax.Value
 }
 
 func (w *walker) reach(ref syntax.Value, depth int) reach {
@@ -251,6 +254,13 @@ func (w *walker) reach(ref syntax.Value, depth int) reach {
 	}
 	r := w.reach(el.Get("P"), depth+1)
 	r.pathed, r.placed, r.at, r.n = false, false, 0, 0 // found by path, when asked for
+	if el.Has("AF") && n != 0 {
+		for _, fs := range f.Resolve(el.Get("AF")).Elems() {
+			if len(w.associated) < maxAttachments {
+				w.associated = append(w.associated, fs)
+			}
+		}
+	}
 	switch t := w.s.role(f.Resolve(el.Get("S")).NameString()); {
 	case len(t) == 2 && t[0] == 'H' && t[1] >= '1' && t[1] <= '6':
 		r.heading, r.h = t[1]-'0', false
@@ -392,4 +402,35 @@ func clipText(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// linkAnnots returns the annotations that the nearest Link element above
+// el (el included) refers to, by their object numbers (its kids that are
+// object references, OBJR): the links that the content of el is the
+// text or the picture of. None when no Link element is above it.
+func (s *structure) linkAnnots(el syntax.Value) []int64 {
+	if s == nil {
+		return nil
+	}
+	f := s.f
+	for hops := 0; hops < maxStructHops; hops++ {
+		e := f.Resolve(el)
+		if !e.IsDict() || f.Resolve(e.Get("Type")).IsName("StructTreeRoot") {
+			return nil
+		}
+		if s.role(f.Resolve(e.Get("S")).NameString()) == "Link" {
+			var objs []int64
+			var one [1]syntax.Value
+			for _, k := range s.kList(e, &one) {
+				if kid := f.Resolve(k); kid.IsDict() && f.Resolve(kid.Get("Type")).IsName("OBJR") {
+					if n := file.RefNumber(kid.Get("Obj")); n != 0 {
+						objs = append(objs, n)
+					}
+				}
+			}
+			return objs
+		}
+		el = e.Get("P")
+	}
+	return nil
 }

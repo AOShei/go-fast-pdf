@@ -326,3 +326,90 @@ func TestColourFunctionBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestImageHref: an image that is a link has its address in Image.Href,
+// whatever Options.Spans says: the link whose box covers it, by the rule
+// that makes a word the text of a link, or in a tagged PDF the link that
+// the Link element holding its figure refers to.
+func TestImageHref(t *testing.T) {
+	img := "q 50 0 0 50 300 500 cm BI /W 1 /H 1 /CS /G /BPC 8 ID x EI Q\n"
+	text := "BT /F1 12 Tf 72 700 Td (A line of text above the picture.) Tj ET\n"
+	link := func(rect, action string) string {
+		return "<< /Type /Annot /Subtype /Link /Rect [" + rect + "] /A " + action + " >>"
+	}
+	href := func(doc *gofastcore.Document) (out []string) {
+		for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+			if b.Kind == gofastcore.KindImage && b.Image != nil {
+				out = append(out, b.Image.Href)
+			}
+		}
+		return out
+	}
+	over := link("300 500 350 550", "<< /S /URI /URI (https://example.com/picture) >>")
+	beside := link("72 300 120 320", "<< /S /URI /URI (https://example.com/elsewhere) >>")
+	toPage := link("295 495 355 555", "<< /S /GoTo /D [5 0 R /Fit] >>")
+	for _, c := range []struct {
+		name string
+		doc  synthDoc
+		want string
+	}{
+		{"a link over the image", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + beside + over + "]"}}}, "https://example.com/picture"},
+		{"a link elsewhere", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + beside + "]"}}}, ""},
+		{"a link to a page", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + toPage + "]"}}}, "#page=1"},
+	} {
+		for _, spans := range []bool{false, true} {
+			doc := mustExtract(t, c.doc.bytes(), &gofastcore.Options{Spans: spans})
+			if got := href(doc); len(got) != 1 || got[0] != c.want {
+				t.Errorf("%s, spans %v: %q, want %q", c.name, spans, got, c.want)
+			}
+		}
+	}
+
+	// Tagged: the Link element holds the figure and refers to an
+	// annotation whose box is not over the image.
+	objects := []string{
+		"<< /Type /StructTreeRoot /K 2 0 R /ParentTree 3 0 R >>",
+		"<< /Type /StructElem /S /Document /P 1 0 R /K [4 0 R] >>",
+		"<< /Nums [0 [6 0 R]] >>",
+		"<< /Type /StructElem /S /Link /P 2 0 R /K [6 0 R << /Type /OBJR /Obj 5 0 R >>] >>",
+		strings.Replace(beside, "/Type /Annot", "/Type /Annot /StructParent 1", 1),
+		"<< /Type /StructElem /S /Figure /P 4 0 R /K 0 >>",
+	}
+	doc := mustExtract(t, synthDoc{Objects: objects, Catalog: "/StructTreeRoot 1 0 R /MarkInfo << /Marked true >>",
+		Pages: []synthPage{{Content: text + "/Figure << /MCID 0 >> BDC " + img + "EMC\n", Extra: "/StructParents 0 /Annots [5 0 R]"}}}.bytes(), nil)
+	if got := href(doc); len(got) != 1 || got[0] != "https://example.com/elsewhere" {
+		t.Errorf("tagged: %q", got)
+	}
+}
+
+// TestTilingPatternImages: an image drawn in the cell of a tiling pattern
+// is listed once on the page, at the box of the largest area the pattern
+// fills there (a texture of a chart's bars is one image, not one a bar);
+// the text of the cell is not read.
+func TestTilingPatternImages(t *testing.T) {
+	cell := pdftest.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << /XObject << /Im1 1 0 R >> /Font << /F1 5 0 R >> >>",
+		"q 20 0 0 20 0 0 cm /Im1 Do Q BT /F1 8 Tf 0 0 Td (cell text) Tj ET")
+	image := pdftest.Stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x00\x40\x80\xff")
+	content := "BT /F1 12 Tf 72 700 Td (Above the patterned boxes.) Tj ET\n" +
+		"/Pattern cs /P1 scn 100 400 200 100 re f\n" + // an area
+		"0 g 72 300 50 50 re f\n" + // plain grey: no image
+		"/Pattern cs /P1 scn 350 100 100 50 re f\n" // another area
+	doc := mustExtract(t, synthDoc{Objects: []string{image, cell}, Pages: []synthPage{{Content: content,
+		Resources: "/Pattern << /P1 2 0 R >>"}}}.bytes(), nil)
+	var boxes []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindImage {
+			r := b.Loc.BBox
+			boxes = append(boxes, fmt.Sprintf("%g %g %g %g", r.X0, r.Y0, r.X1, r.Y1))
+		}
+		if strings.Contains(b.Text, "cell text") {
+			t.Errorf("the text of the cell: %q", b.Text)
+		}
+	}
+	// The page is 792 high; boxes are from the top. One image, at the
+	// larger area.
+	want := []string{"100 292 300 392"}
+	if strings.Join(boxes, ", ") != strings.Join(want, ", ") {
+		t.Errorf("images at %q, want %q", boxes, want)
+	}
+}

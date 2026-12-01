@@ -41,6 +41,15 @@ type treePage struct {
 	page  int64
 	tags  []tag
 	done  bool
+	// keys are the paths of the placed content written as bytes, and
+	// order the content in the order of the tree, by its keys.
+	keys  []byte
+	order []keyedContent
+}
+
+// keyedContent is an MCID with its path, keys[k0:k1].
+type keyedContent struct {
+	k0, k1, mcid int32
 }
 
 // rank returns one more than the place of the content under an MCID in
@@ -48,7 +57,7 @@ type treePage struct {
 func (t *treePage) rank(mcid int32) int32 {
 	if !t.done {
 		t.done = true
-		t.w.ranks(t.elems, t.page, t.tags)
+		t.keys, t.order = t.w.ranks(t.elems, t.page, t.tags)
 	}
 	if mcid >= 0 && int(mcid) < len(t.tags) {
 		return t.tags[mcid].rank
@@ -56,11 +65,36 @@ func (t *treePage) rank(mcid int32) int32 {
 	return 0
 }
 
+// before returns the rank of the last content of the page that comes
+// before the element ref in the order of the tree (an Annot element,
+// which holds an annotation and no content), 0 for none or when the
+// tree does not place the element.
+func (t *treePage) before(ref syntax.Value) int32 {
+	if t == nil {
+		return 0
+	}
+	t.rank(-1)
+	r := t.w.path(ref, 0)
+	if !r.placed {
+		return 0
+	}
+	key := make([]byte, 0, 4*r.n)
+	for _, v := range t.w.paths[r.at : r.at+r.n] {
+		key = binary.BigEndian.AppendUint32(key, uint32(v))
+	}
+	// The content inside the element, or after it, has a key that the
+	// element's begins, or a greater one.
+	i, _ := slices.BinarySearchFunc(t.order, key, func(c keyedContent, k []byte) int {
+		return bytes.Compare(t.keys[c.k0:c.k1], k)
+	})
+	return int32(i)
+}
+
 // ranks gives each MCID of a page its place in the order of the tree,
 // in tags[mcid].rank, from elems, the element of each MCID, whose paths
 // the walker has found. Most pages give their content in the order of
 // the tree, and are only checked to be in it.
-func (w *walker) ranks(elems []syntax.Value, page int64, tags []tag) {
+func (w *walker) ranks(elems []syntax.Value, page int64, tags []tag) ([]byte, []keyedContent) {
 	// The place of each MCID: the path of its element, and where it
 	// stands among the element's kids.
 	type placed struct {
@@ -87,31 +121,29 @@ func (w *walker) ranks(elems []syntax.Value, page int64, tags []tag) {
 	// paths do: item by item, a path before the paths it begins.
 	p := w.paths
 	keys := make([]byte, 0, 4*(len(all)+len(p)))
-	type keyed struct {
-		k0, k1, mcid int32
-	}
 	sorted := true
-	order := make([]keyed, len(all))
+	order := make([]keyedContent, len(all))
 	for i, x := range all {
 		k0 := int32(len(keys))
 		for _, v := range p[x.off : x.off+x.n] {
 			keys = binary.BigEndian.AppendUint32(keys, uint32(v))
 		}
 		keys = binary.BigEndian.AppendUint32(keys, uint32(x.at))
-		order[i] = keyed{k0, int32(len(keys)), x.mcid}
+		order[i] = keyedContent{k0, int32(len(keys)), x.mcid}
 		if i > 0 && sorted {
 			prev := order[i-1]
 			sorted = bytes.Compare(keys[prev.k0:prev.k1], keys[k0:]) <= 0
 		}
 	}
 	if !sorted {
-		slices.SortStableFunc(order, func(x, y keyed) int {
+		slices.SortStableFunc(order, func(x, y keyedContent) int {
 			return bytes.Compare(keys[x.k0:x.k1], keys[y.k0:y.k1])
 		})
 	}
 	for k, x := range order {
 		tags[x.mcid].rank = int32(k + 1)
 	}
+	return keys, order
 }
 
 // path returns what the walker knows of an element, with its path

@@ -302,7 +302,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// form fields, the text of which notes takes; the files attached and
 	// the actions, after those of the page itself.
 	notes := reader{f: f, room: maxPageNoteBytes, rm: &controls}
-	pa := newPageAnnots(f, p, m, notes, opts.Spans, w.dests)
+	pa := newPageAnnots(f, p, m, notes, w.dests)
 	var annot func(int, int64, syntax.Value, bool)
 	if pa != nil {
 		annot = pa.annot
@@ -342,10 +342,16 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
 		Use: func(c *extract.Content) {
+			// The links of the page's annotations, read by now, make
+			// spans only when they are asked for.
+			var links []layout.Link
+			if opts.Spans {
+				links = pa.linksOf()
+			}
 			// Made here, where nothing outside holds it: it stays off the heap.
 			lopts := layout.Options{
 				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
-				Spans: opts.Spans, Links: pa.linksOf(), Heading: headingOf, Item: itemOf, Rank: rankOf,
+				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
 				OnPage: e.NoOffPageText,
 			}
 			tables.options(tags, &lopts)
@@ -365,6 +371,14 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 					if tags != nil {
 						lay.Styles[k].Marked = c.Images[i].MCID + 1
 					}
+					// An image that is a link (Image.Href).
+					if img := lay.Blocks[k].Image; img != nil {
+						var objs []int64
+						if mc := c.Images[i].MCID; ordered != nil && mc >= 0 && int(mc) < len(ordered.elems) {
+							objs = w.structure.linkAnnots(ordered.elems[mc])
+						}
+						img.Href = pa.imageHref(lay.Blocks[k].Loc.BBox, objs)
+					}
 					out.images = append(out.images, imageRef{block: int32(k), obj: c.Images[i].Obj, inline: c.Images[i].Inline,
 						dict: c.Images[i].Dict, data: c.Images[i].Data})
 				}
@@ -373,6 +387,21 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	out.lines, out.styles = lay.Lines, lay.Styles
 	out.decoded, out.stats = res.Decoded, lay.Stats
 	streamPlaces(&out.external, p.Number, res.External)
+	// The files associated (/AF) with the page, with what it draws and
+	// with the structure elements of its content: attached files of the
+	// page, given once each by the document.
+	associated(f, p.Dict().Get("AF"), &out)
+	assoc := res.Associated
+	if ordered != nil {
+		assoc = append(assoc, ordered.w.associated...)
+	}
+	for _, fs := range assoc {
+		if len(out.attachments) >= maxAttachments {
+			cutDoc(f, boundAttachments, 1, 0)
+			break
+		}
+		out.attachments = append(out.attachments, attachment{spec: fs})
+	}
 	out.actualDiffers, out.actualLonger, out.longGlyph = res.ActualDiffers, res.ActualLonger, res.LongGlyphText
 	tables.fill(lay.Blocks, &lay)
 	part.Blocks = lay.Blocks
@@ -409,7 +438,25 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// annotations and the values of its form fields.
 	extras, notesCut := pa.extrasOf()
 	pa.merge(&out, &limits, &notes)
-	out.addNotes(extras)
+	// A note of an annotation that marks text goes after the block that
+	// comes before the annotation in the order of the structure tree,
+	// where the tree places it (by the first content of each block).
+	tagged := func(sp int64) int {
+		if ordered == nil {
+			return -1
+		}
+		before := ordered.before(findNumber(f, w.structure.parentTree, sp))
+		best, rank := -1, int32(0)
+		for k := range min(len(part.Blocks), len(out.styles)) {
+			if mc := out.styles[k].Marked - 1; mc >= 0 {
+				if r := ordered.rank(mc); r > 0 && r <= before && r > rank {
+					best, rank = k, r
+				}
+			}
+		}
+		return best
+	}
+	out.addNotes(extras, tagged)
 	if notesCut {
 		noteWarning(part)
 	}

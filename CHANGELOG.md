@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **go-fast-core v0.2.0 (schema 0.3)**, in place of v0.1.34. The JSON says `"schema_version": "0.3"`.
+  - An attached file past `Limits.MaxDepth` is a cut like any other: core gives its stub
+    `limit.exceeded` (error), no longer `child.not_extracted`.
+  - `Validate` rejects a block marked `Continued` after a block of its kind in its own part. A
+    paragraph went on from the page before as the first paragraph *in view* of its page, so a page
+    whose text without ink came first (laid out apart, before the rest) had the mark on its second
+    paragraph: one file of the tuning set (`govdocs1-000/000282.pdf`, 23 pages). A block now continues
+    one of the page before only as the first block of its kind on its page; such a page loses the mark.
+  - `part.no_text` was already info; go-fast-pdf wrote no `generator`.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

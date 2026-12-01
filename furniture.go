@@ -313,6 +313,18 @@ func (w *furnitureWindow) next(emit func(*pageOut) bool) bool {
 			part.Blocks[first].Continued = true
 		}
 	}
+	// A block continues one of the page before only as the first of its
+	// kind on its page (core's Validate): a page whose text without ink,
+	// laid out apart, comes before the paragraph that goes on, or a
+	// tagged table split twice on one page, does not mark it.
+	var seen [256]bool
+	for i := range part.Blocks {
+		b := &part.Blocks[i]
+		if b.Continued && seen[uint8(b.Kind)] {
+			b.Continued = false
+		}
+		seen[uint8(b.Kind)] = true
+	}
 	w.last = lastBody{}
 	if last >= 0 {
 		w.last.open = !sentenceEnds(part.Blocks[last].Text)

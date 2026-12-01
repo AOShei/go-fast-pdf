@@ -262,7 +262,8 @@ func TestAttachments(t *testing.T) {
 			t.Error("the child extractor was called at the depth limit")
 		}
 		for _, ch := range doc.Children {
-			if w, ok := warning(ch.Warnings, gofastcore.WarnChildNotExtracted); !ok || w.Severity != gofastcore.SeverityWarning {
+			// A cut like any other (core v0.2.0): limit.exceeded, an error.
+			if w, ok := warning(ch.Warnings, gofastcore.WarnLimitExceeded); !ok || w.Severity != gofastcore.SeverityError {
 				t.Errorf("%s: %+v", ch.Source.Name, ch.Warnings)
 			}
 		}

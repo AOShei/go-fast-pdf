@@ -317,7 +317,7 @@ which every go-fast library that reads packages shares.
 
 ```json
 {
-  "schema_version": "0.2",
+  "schema_version": "0.3",
   "source": {"format": "pdf", "name": "manual.pdf", "mime": "application/pdf", "size": 48213},
   "metadata": {"title": "Technical Manual", "authors": ["A. Writer"], "extra": {"producer": "..."}},
   "outline": [{"title": "Introduction", "level": 1, "part": 1, "y": 72}],

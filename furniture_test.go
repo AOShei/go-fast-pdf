@@ -198,3 +198,35 @@ func TestParagraphsAcrossPages(t *testing.T) {
 		}
 	}
 }
+
+// TestContinuedFirstOfItsKind: a block continues one of the page before
+// only as the first block of its kind on its page, as core's Validate
+// asks. Text without ink, laid out apart and put before the paragraph
+// that goes on, takes the mark from it.
+func TestContinuedFirstOfItsKind(t *testing.T) {
+	noInk := "q BT 3 Tr /F1 10 Tf 72 700 Td (Invisible words of a scan) Tj ET Q\n"
+	page := func(extra, first, last string) synthPage {
+		return synthPage{Content: extra + line(72, 650, first) + line(72, 400, last)}
+	}
+	doc := mustExtract(t, synthDoc{Font: fontCourier, Pages: []synthPage{
+		page("", "A first paragraph that ends.", "and here a sentence that goes on to the"),
+		page(noInk, "next page where it ends.", "This one ends with a full stop."),
+		page("", "So this one is not continued.", "Nor is the next, which ends with one."),
+		page("", "But starts with a capital letter.", "A last line."),
+	}}.bytes(), nil)
+	if err := doc.Validate(); err != nil {
+		t.Error(err)
+	}
+	// The case is the one meant: the text without ink is the first
+	// paragraph of page 2, and the next one would continue page 1.
+	want := []string{`2 paragraph "Invisible words of a scan"`, `2 paragraph "next page where it ends."`}
+	var got []string
+	for _, s := range kinds(doc) {
+		if strings.HasPrefix(s, "2 paragraph") {
+			got = append(got, s)
+		}
+	}
+	if len(got) < 2 || !reflect.DeepEqual(got[:2], want) {
+		t.Errorf("page 2: %q", got)
+	}
+}

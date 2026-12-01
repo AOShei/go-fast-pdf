@@ -424,8 +424,12 @@ file can be read from many goroutines, and the result is the same for any number
   programs are read, and the legacy Chinese, Japanese and Korean encodings are built in. What no table
   says cannot be read: Type 3 fonts, TrueType subsets without cmap and post tables, CID-keyed CFF fonts
   of no collection. Their glyphs are read by their codes where those are ASCII, or reported as unmapped
+- **Vertical writing** - glyphs set down the page all advance by the font's default (`/DW2`); the
+  advance of each glyph (`/W2`) is not read
+- **Passwords** - for AES-256 (revisions 5 and 6) a password is used as UTF-8 as given, without the
+  SASLprep normalisation the standard specifies; a password already in that form is unaffected
 - **Images** - JBIG2 images are listed without their data, as are images that cannot be made PNG:
-  samples of other than 1, 2, 4, 8 or 16 bits, a Pattern colour space, inks whose function cannot be
+  samples of other than 1, 2, 4, 8 or 16 bits, samples of 1, 2 or 4 bits under the TIFF predictor, a Pattern colour space, inks whose function cannot be
   read or would take too long, damaged data; the warning `image.unsupported_encoding` says why. CMYK is made RGB without a colour profile,
   and CalRGB is read as RGB, so their colours are near but not as a profile would make them. JPEG and JPEG 2000 are handed on without their masks
 - **Tagged PDF** - of the structure tree, headings, tables, lists and the descriptions of figures are

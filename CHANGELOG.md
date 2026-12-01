@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **README, Limitations:** an inferred table (one without tags) on one page is read up to 4,096 rows per
+  region; a longer run of rows ends the region and the rows after it start a new one (`maxTableRows` in
+  `internal/layout/aligned.go`), so such a table is given as more than one table block. A bound on the
+  work of inferring a table, kept as it is and now stated. No code changes.
 - **go-fast-core v0.1.33**, in place of v0.1.31. Of what core changed since, `ExternalReferenceMessage`
   reaches go-fast-pdf (below). The rest needs nothing new: `fieldcode` reads Word fields; rules 8 and 9 were
   met (v0.6.7); `Image.Href` is for a picture that is itself a link, and a PDF link is an area of the page,

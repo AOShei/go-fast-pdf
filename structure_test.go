@@ -376,6 +376,58 @@ func TestExternalReferenceCount(t *testing.T) {
 	}
 }
 
+// TestActiveContentCount: input.active_content counts what is meant to
+// run, worded by core's ActiveContentMessage: each script once however
+// often it is named (stored as text), each Launch action once (not text).
+// The same with one worker and several, and through a handle.
+func TestActiveContentCount(t *testing.T) {
+	link := func(action string) string {
+		return "<< /Type /Annot /Subtype /Link /Rect [72 700 200 730] /A " + action + " >>"
+	}
+	js := "<< /S /JavaScript /JS (app.alert\\(1\\)) >>"
+	launch := "<< /S /Launch /F (calc.exe) >>"
+	script := func(n int) string {
+		return gofastcore.ActiveContentMessage([]gofastcore.Active{{N: n, One: "script", Many: "scripts", Stored: true}})
+	}
+	for _, c := range []struct {
+		name string
+		doc  synthDoc
+		want string
+	}{
+		{"one script", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(js) + "]"}}}, script(1)},
+		{"two scripts", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(js) + link(js) + "]"}}}, script(2)},
+		{"one script named by two links", synthDoc{Objects: []string{js},
+			Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link("1 0 R") + link("1 0 R") + "]"}}}, script(1)},
+		{"one script on two pages", synthDoc{Objects: []string{link(js)},
+			Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [1 0 R]"}, {Content: visibleLines, Extra: "/Annots [1 0 R]"}}}, script(1)},
+		{"scripts of the name tree", synthDoc{Objects: []string{js},
+			Catalog: "/Names << /JavaScript << /Names [(a) 1 0 R (b) " + js + "] >> >> /OpenAction 1 0 R",
+			Pages:   []synthPage{{Content: visibleLines}}}, script(2)},
+		{"a script and two programs", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(js) + link(launch) + link(launch) + "]"}}},
+			"2 actions that start a program or open a file, 1 script (read as text into the stored part); none of it is run"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			data := c.doc.bytes()
+			for _, workers := range []int{1, 4} {
+				doc := mustExtract(t, data, &gofastcore.Options{Workers: workers})
+				if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != c.want || w.Severity != gofastcore.SeverityInfo {
+					t.Errorf("workers %d: %q (%s), want %q", workers, w.Message, w.Severity, c.want)
+				}
+			}
+			f, err := gofastpdf.OpenBytes(data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			collect(t, f)
+			collect(t, f)
+			if w, ok := warning(f.Warnings(), gofastcore.WarnInputActiveContent); !ok || w.Message != c.want {
+				t.Errorf("handle: %q, want %q", w.Message, c.want)
+			}
+		})
+	}
+}
+
 // TestActiveContentAndExternalReferences: a document says when it holds
 // something meant to run, or points outside itself other than by a
 // link. Nothing is run or fetched, and no script is read.

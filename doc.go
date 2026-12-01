@@ -672,7 +672,12 @@
 //	                          a file that was saved in steps
 //	input.active_content      JavaScript (in the name tree, on opening
 //	                          or closing, on a page, a link or a form
-//	                          field) or an action that starts a program
+//	                          field) or an action that starts a program.
+//	                          The message, worded by go-fast-core's
+//	                          ActiveContentMessage, counts the scripts
+//	                          (read as text into the stored part, or on
+//	                          their page) and the Launch actions, each
+//	                          once however often it is named
 //	input.external_reference  a stream or an image whose data is in
 //	                          another file, a page of another document
 //	                          shown in this one, an action that goes to

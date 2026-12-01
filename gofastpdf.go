@@ -190,10 +190,10 @@ type pageOut struct {
 	styles []layout.Style
 	// lines are the lines of the page, when they were asked for.
 	lines []layout.Line
-	// What the page contributes to the document's warnings: whether it
-	// holds things meant to run, its places that point outside the file,
+	// What the page contributes to the document's warnings: its places
+	// that hold things meant to run, those that point outside the file,
 	// and those that hold content of a kind that is not read.
-	active   bool
+	active   actives
 	external places
 	unread   unreads
 	// fonts are the font programs the page uses, for a page of an XPS

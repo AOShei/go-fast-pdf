@@ -11,6 +11,12 @@
     paragraph: one file of the tuning set (`govdocs1-000/000282.pdf`, 23 pages). A block now continues
     one of the page before only as the first block of its kind on its page; such a page loses the mark.
   - `part.no_text` was already info; go-fast-pdf wrote no `generator`.
+- **`input.active_content` counts what is meant to run, worded by core's `ActiveContentMessage`**
+  ("2 scripts (read as text into the stored part), 1 action that starts a program or opens a file; none of
+  it is run"). It said "the document has scripts or actions that start a program; none was read or
+  run", though every script is read as text, stored, on its page or in the stored part. Each script
+  (a JavaScript action, or a script of the name tree) and each Launch action counts once however often
+  it is named, as places count for `input.external_reference`.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

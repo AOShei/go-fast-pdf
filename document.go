@@ -48,11 +48,11 @@ type described struct {
 	// label gives the label of the page with an index from 0, nil when
 	// the file has no page labels.
 	label func(index int) string
-	// active says that the catalog or the form fields hold things that
-	// are meant to run, external the places in them that point outside
-	// the file, unread those that hold content of a kind that is not
-	// read: a clip that their actions play, a dynamic XFA form.
-	active   bool
+	// active are the places of the catalog and the form fields that hold
+	// things meant to run, external those that point outside the file,
+	// unread those that hold content of a kind that is not read: a clip
+	// that their actions play, a dynamic XFA form.
+	active   actives
 	external places
 	unread   unreads
 	// attachments are the files attached to the document.
@@ -139,9 +139,19 @@ func (f *File) describe() *described {
 		}
 		scanActions(in, catalog.Get("AA"), &facts, at)
 		names := in.Resolve(catalog.Get("Names"))
-		if js := in.Resolve(names.Get("JavaScript")); js.IsDict() && (len(in.Resolve(js.Get("Names")).Elems()) > 0 || len(in.Resolve(js.Get("Kids")).Elems()) > 0) {
-			facts.active = true
-		}
+		// Each script the document names (stored.go reads them).
+		n := int64(0)
+		walkTree(in, names.Get("JavaScript"), "Names", func(_, val syntax.Value) bool {
+			if in.Resolve(val).IsDict() {
+				p := place{host: hostNames, at: n}
+				if obj := file.RefNumber(val); obj != 0 {
+					p = place{obj: obj}
+				}
+				facts.active.add(p, activeScript)
+			}
+			n++
+			return true
+		})
 		scanFields(in, in.Resolve(catalog.Get("AcroForm")).Get("Fields"), &facts)
 		if dynamicXFA(in, catalog) {
 			facts.unread.add(place{host: hostXFA}, unreadXFA)
@@ -779,6 +789,7 @@ const (
 	hostField                  // a form field written in its parent's Kids (at: its order in the walk)
 	hostStream                 // a stream that is no object, on a page (at: the page's number)
 	hostXFA                    // the XFA form of the catalog's AcroForm
+	hostNames                  // a script of the JavaScript name tree written in it (at: its order)
 )
 
 // placeKind is what a place points to, for the message.
@@ -855,6 +866,47 @@ func externalMessage(sets ...places) (msg string, ok bool) {
 		}
 	}
 	return gofastcore.ExternalReferenceMessage(len(all), strings.Join(detail, ", ")), true
+}
+
+// activeKind is a kind of thing meant to run, for input.active_content.
+type activeKind uint8
+
+const (
+	activeScript activeKind = iota // a JavaScript action, or a script the document names
+	activeLaunch                   // a Launch action: it starts a program or opens a file
+	activeKinds
+)
+
+// activeNames name each kind. A script is read as text into the stored
+// part (or onto its page, stored there); a launch is not text.
+var activeNames = [activeKinds]gofastcore.Active{
+	activeScript: {One: "script", Many: "scripts", Stored: true},
+	activeLaunch: {One: "action that starts a program or opens a file", Many: "actions that start a program or open a file"},
+}
+
+// actives are the places of a document that hold things meant to run,
+// each once however often it is named.
+type actives = placeSet[activeKind]
+
+// activeMessage is the message of input.active_content for the places of
+// all the sets, each counted once, worded by core's ActiveContentMessage;
+// "" when there are none.
+func activeMessage(sets ...actives) string {
+	var all actives
+	for _, as := range sets {
+		all.addAll(as)
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	items := make([]gofastcore.Active, activeKinds)
+	for k := range items {
+		items[k] = activeNames[k]
+	}
+	for _, k := range all {
+		items[k].N++
+	}
+	return gofastcore.ActiveContentMessage(items)
 }
 
 // unreadKind is a kind of content that the document holds and that is
@@ -993,14 +1045,14 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 	outside := func(k placeKind) { out.external.add(self(), k) }
 	switch f.Resolve(act.Get("S")).NameString() {
 	case "JavaScript":
-		out.active = true
+		out.active.add(self(), activeScript)
 		if len(out.scripts) < maxScripts {
 			out.scripts = append(out.scripts, script{js: act.Get("JS")})
 		} else {
 			cutDoc(f, boundScripts, 1, 0)
 		}
 	case "Launch":
-		out.active = true
+		out.active.add(self(), activeLaunch)
 		if act.Has("F") || act.Has("Win") || act.Has("Mac") || act.Has("Unix") {
 			outside(placeGo)
 		}

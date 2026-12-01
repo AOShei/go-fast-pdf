@@ -69,12 +69,12 @@ type File struct {
 	// What reading the structure of an XPS document found (xps.go).
 	fixedOutlineMany, fixedStructureDamaged bool
 
-	// What the pages read through this handle have shown so far: that
-	// they hold things meant to run, their places that point outside the
-	// file, and those that hold content of a kind that is not read (both
+	// What the pages read through this handle have shown so far: their
+	// places that hold things meant to run, those that point outside the
+	// file, and those that hold content of a kind that is not read (all
 	// under externalMu).
-	active     atomic.Bool
 	externalMu sync.Mutex
+	active     actives
 	external   places
 	unread     unreads
 	closed     atomic.Bool
@@ -263,9 +263,9 @@ func (f *File) Outline() []gofastcore.OutlineItem {
 func (f *File) Warnings() []gofastcore.Warning {
 	d := f.describe()
 	f.externalMu.Lock()
-	external, unread := maps.Clone(f.external), maps.Clone(f.unread)
+	active, external, unread := maps.Clone(f.active), maps.Clone(f.external), maps.Clone(f.unread)
 	f.externalMu.Unlock()
-	ws := f.warnings(d.active || f.active.Load(), []places{d.external, external}, []unreads{d.unread, unread})
+	ws := f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread})
 	if d.outlineCut {
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
 			Message: fmt.Sprintf("the titles of the outline are more than the limit on text of %d bytes; the outline ends after %d entries", f.textLimit, len(d.outline))})
@@ -279,7 +279,7 @@ func (f *File) Warnings() []gofastcore.Warning {
 // external are the places that point outside the file, and unread those
 // that hold content of a kind that is not read, in sets that may share
 // some: each counts once.
-func (f *File) warnings(active bool, external []places, unread []unreads) []gofastcore.Warning {
+func (f *File) warnings(active []actives, external []places, unread []unreads) []gofastcore.Warning {
 	if f.x != nil {
 		return f.fixedWarnings(external...)
 	}
@@ -294,8 +294,8 @@ func (f *File) warnings(active bool, external []places, unread []unreads) []gofa
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
 			fmt.Sprintf("the cross-reference data is unusable and %d objects are defined more than once; the last definition of each was read", redefined))
 	}
-	if active {
-		add(gofastcore.SeverityInfo, gofastcore.WarnInputActiveContent, "the document has scripts or actions that start a program; none was read or run")
+	if msg := activeMessage(active...); msg != "" {
+		add(gofastcore.SeverityInfo, gofastcore.WarnInputActiveContent, msg)
 	}
 	if msg, ok := externalMessage(external...); ok {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputExternalReference, msg)
@@ -530,11 +530,9 @@ func (st *state) finish(out *pageOut) {
 
 // note keeps what a page that was read says about the file.
 func (f *File) note(out *pageOut) {
-	if out.active {
-		f.active.Store(true)
-	}
-	if len(out.external) > 0 || len(out.unread) > 0 {
+	if len(out.active) > 0 || len(out.external) > 0 || len(out.unread) > 0 {
 		f.externalMu.Lock()
+		f.active.addAll(out.active)
 		f.external.addAll(out.external)
 		f.unread.addAll(out.unread)
 		f.externalMu.Unlock()
@@ -837,7 +835,8 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	ctx, st := f.begin(ctx)
 	defer st.end()
 	var attachments []attachment
-	active, spent := false, false
+	spent := false
+	var active actives
 	var external places
 	var unread unreads
 	last, cut := 0, 0
@@ -860,7 +859,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		st.finish(out)
 		f.note(out)
 		last = out.part.Number
-		active = active || out.active
+		active.addAll(out.active)
 		external.addAll(out.external)
 		unread.addAll(out.unread)
 		attachments = append(attachments, out.attachments...)
@@ -886,7 +885,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		return nil, err
 	}
 
-	doc.Warnings = append(f.warnings(d.active || active, []places{d.external, external}, []unreads{d.unread, unread}), doc.Warnings...)
+	doc.Warnings = append(f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread}), doc.Warnings...)
 	if f.tooMany {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("%d pages were asked for and the limit is %d; the pages after it are not read", f.asked, f.hi-f.lo))

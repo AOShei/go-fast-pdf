@@ -2,10 +2,20 @@
 
 ## Unreleased
 
-- **README, Limitations:** an inferred table (one without tags) on one page is read up to 4,096 rows per
-  region; a longer run of rows ends the region and the rows after it start a new one (`maxTableRows` in
-  `internal/layout/aligned.go`), so such a table is given as more than one table block. A bound on the
-  work of inferring a table, kept as it is and now stated. No code changes.
+- **A table found by how its text lines up is one table however many rows it has.** A region of rows
+  ended after 4,096 rows and the rows after it started a new one (`maxTableRows` in
+  `internal/layout/aligned.go`), so a longer table came out as several table blocks: a cut by count,
+  which no go-fast library makes (core's README: not a text splitter). The bound is gone. It bounded no
+  work either: the regions of a page follow one another, and each row is looked at once, so the rows of
+  a page cost the same whether they make one region or several. Measured on pages of 1,000 to 64,000
+  rows (instructions of one extraction, one worker), the cost per row stays the same: a grid of 4
+  columns 40,000 to 43,000 instructions a row with the bound and without it, 30 columns 326,000 to
+  350,000, a column of short lines 10,000 to 11,000, rows with a gap that moves from row to row 19,000
+  to 21,000. What bounds such a table is what bounds the page: the text budget and the 16 MiB or
+  524,288 pieces of text of one page, with `limit.exceeded`. The README's limitation from the last
+  change goes, and the README says this with the tables. No file of the public corpus's tuning set (1,089
+  files) or of the shared corpus's XPS and Factur-X files (15) gives another document, as JSON or as
+  Markdown.
 - **go-fast-core v0.1.33**, in place of v0.1.31. Of what core changed since, `ExternalReferenceMessage`
   reaches go-fast-pdf (below). The rest needs nothing new: `fieldcode` reads Word fields; rules 8 and 9 were
   met (v0.6.7); `Image.Href` is for a picture that is itself a link, and a PDF link is an area of the page,

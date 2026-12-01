@@ -369,3 +369,39 @@ func TestTabByWordSpacing(t *testing.T) {
 		}
 	}
 }
+
+// A table is one table however many rows it has: a region is not ended
+// by a count of its rows, and the page's text budget is what bounds it.
+// Two pages of 9,000 rows each, read with one worker and with eight.
+func TestAlignedTableManyRows(t *testing.T) {
+	const n = 9000
+	page := func(p int) synthPage {
+		var sb strings.Builder
+		sb.WriteString("BT /F1 10 Tf\n")
+		for i := 0; i < n; i++ {
+			cells := []string{fmt.Sprintf("Item %d-%d", p, i), fmt.Sprintf("%d.5", i%97), fmt.Sprint(i % 1000)}
+			for k, c := range cells {
+				fmt.Fprintf(&sb, "1 0 0 1 %d %d Tm (%s) Tj\n", 72+k*110, 72+(n-i)*12, c)
+			}
+		}
+		sb.WriteString("ET")
+		return synthPage{Content: sb.String(), MediaBox: fmt.Sprintf("[0 0 612 %d]", 144+n*12)}
+	}
+	data := synthDoc{Font: fontCourier, Pages: []synthPage{page(1), page(2)}}.bytes()
+	one := mustExtract(t, data, &gofastcore.Options{Workers: 1})
+	for p, part := range one.Parts {
+		if len(part.Blocks) != 1 || part.Blocks[0].Table == nil {
+			t.Fatalf("page %d: %d blocks, want one table", p+1, len(part.Blocks))
+		}
+		rows := part.Blocks[0].Table.Rows
+		if len(rows) != n || rows[0][0] != fmt.Sprintf("Item %d-0", p+1) || rows[n-1][0] != fmt.Sprintf("Item %d-%d", p+1, n-1) {
+			t.Errorf("page %d: %d rows, from %q to %q", p+1, len(rows), rows[0], rows[len(rows)-1])
+		}
+		if len(part.Warnings) != 0 {
+			t.Errorf("page %d: warnings %v", p+1, part.Warnings)
+		}
+	}
+	if diff := sameDocument(one, mustExtract(t, data, &gofastcore.Options{Workers: 8})); diff != "" {
+		t.Errorf("one worker and eight: %s", diff)
+	}
+}

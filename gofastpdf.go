@@ -190,8 +190,11 @@ type pageOut struct {
 	styles []layout.Style
 	// lines are the lines of the page, when they were asked for.
 	lines []layout.Line
-	// What the page contributes to the document's warnings.
-	active, external bool
+	// What the page contributes to the document's warnings: whether it
+	// holds things meant to run, and its places that point outside the
+	// file.
+	active   bool
+	external places
 	// fonts are the font programs the page uses, for a page of an XPS
 	// document: each is counted against the limit on decoded bytes once,
 	// with the first page that uses it (state.newFonts).
@@ -299,11 +302,15 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// the actions, after those of the page itself.
 	notes := reader{f: f, room: maxPageNoteBytes, rm: &controls}
 	pa := newPageAnnots(f, p, m, notes, opts.Spans, w.dests)
-	var annot func(int, syntax.Value, bool)
+	var annot func(int, int64, syntax.Value, bool)
 	if pa != nil {
 		annot = pa.annot
 	}
-	scanActions(f, p.Dict().Get("AA"), &out)
+	at := &actionHost{host: p.Obj}
+	if p.Obj == 0 {
+		at.host, at.at = hostPage, int64(p.Number)
+	}
+	scanActions(f, p.Dict().Get("AA"), &out, at)
 	// What the structure tree of a tagged PDF says of the page.
 	tags, ordered := w.structure.pageTags(p, &limits)
 	var headingOf func(int32) uint8
@@ -363,7 +370,8 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			}
 		}})
 	out.lines, out.styles = lay.Lines, lay.Styles
-	out.decoded, out.external, out.stats = res.Decoded, res.External, lay.Stats
+	out.decoded, out.stats = res.Decoded, lay.Stats
+	streamPlaces(&out.external, p.Number, res.External)
 	out.actualDiffers, out.actualLonger, out.longGlyph = res.ActualDiffers, res.ActualLonger, res.LongGlyphText
 	tables.fill(lay.Blocks, &lay)
 	part.Blocks = lay.Blocks

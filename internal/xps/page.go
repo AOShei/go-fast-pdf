@@ -69,9 +69,10 @@ type PageInfo struct {
 	// Spent is set when the limit on decompressed bytes was reached
 	// while the page was read.
 	Spent bool
-	// External is set when the page names a resource outside the
-	// package: a resource dictionary or an image. Nothing is fetched.
-	External bool
+	// External are the elements of the page that name a resource
+	// outside the package, a resource dictionary or an image, each once.
+	// Nothing is fetched.
+	External []Place
 	// Links are the links of the page and Anchors the places on it that
 	// the document lists as addressable, when they are asked for.
 	Links   []Link
@@ -197,7 +198,33 @@ type reader struct {
 	// visual of the brush of another.
 	pathLevel int
 
-	fontMissing, invalid, tooDeep, external, resourcesCut, damaged bool
+	fontMissing, invalid, tooDeep, resourcesCut, damaged bool
+
+	// external is what goes to PageInfo.External, and seen its places.
+	external []Place
+	seen     map[Place]bool
+}
+
+// Place is an element of a part of the package: the part's name and the
+// offset of the element's start tag in it. An element read for several
+// pages, in a part they share, is one place.
+type Place struct {
+	Part   string
+	Offset int64
+}
+
+// outside notes the element whose start tag is at offset at in the part
+// being read, which names a resource outside the package.
+func (r *reader) outside(at int64) {
+	p := Place{Part: r.name, Offset: at}
+	if r.seen[p] {
+		return
+	}
+	if r.seen == nil {
+		r.seen = map[Place]bool{}
+	}
+	r.seen[p] = true
+	r.external = append(r.external, p)
 }
 
 // ReadPage reads page i of the document into a page of positioned

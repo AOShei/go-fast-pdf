@@ -149,7 +149,7 @@ func TestImages(t *testing.T) {
 	if len(c.fills) != 0 {
 		t.Errorf("fills: %s", boxes(c.fills))
 	}
-	if !c.info.External {
+	if len(c.info.External) != 1 {
 		t.Error("an image outside the package is not noted")
 	}
 }
@@ -182,7 +182,7 @@ func TestResources(t *testing.T) {
 	if got, want := boxes(c.rules), "75.0,566.2,300.0,567.0 75.0,641.2,300.0,642.0"; got != want {
 		t.Errorf("rules: %s\nwant:  %s", got, want)
 	}
-	if c.info.External || len(c.res.Warnings) != 0 {
+	if len(c.info.External) != 0 || len(c.res.Warnings) != 0 {
 		t.Errorf("external %v, warnings %v", c.info.External, c.res.Warnings)
 	}
 
@@ -214,7 +214,7 @@ func TestResources(t *testing.T) {
 
 	// A dictionary outside the package is not fetched, and is noted.
 	c = read(t, page(`<FixedPage.Resources><ResourceDictionary Source="http://example.com/shared.dict"/></FixedPage.Resources>`+g(100, "Text.", "")))
-	if !c.info.External || c.text != "Text." {
+	if len(c.info.External) != 1 || c.text != "Text." {
 		t.Errorf("external %v, text %q", c.info.External, c.text)
 	}
 

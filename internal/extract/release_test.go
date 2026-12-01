@@ -65,7 +65,7 @@ func TestAnnotGivenEachOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	res := Page(f, &f.Pages()[0], Options{Annot: func(i int, a syntax.Value, s bool) {
+	res := Page(f, &f.Pages()[0], Options{Annot: func(i int, _ int64, a syntax.Value, s bool) {
 		got = append(got, fmt.Sprintf("%d %v %s %v", i, a.IsDict(), f.Resolve(a.Get("Subtype")).NameString(), s))
 	}})
 	want := []string{"0 true Widget true", "1 false  false", "2 true Text false", "3 true Popup false"}

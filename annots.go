@@ -69,6 +69,8 @@ type extra struct {
 type pageAnnots struct {
 	f *file.File
 	m [6]float64
+	// page is the number of the page, from 1.
+	page int
 	// The notes: they take text from notes, until it has no room left;
 	// what is left of its room goes back to the page (merge).
 	notes     reader
@@ -91,7 +93,7 @@ func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, spans
 	if len(f.Resolve(p.Dict().Get("Annots")).Elems()) == 0 {
 		return nil
 	}
-	return &pageAnnots{f: f, m: m, notes: notes, spans: spans, dests: dests}
+	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, spans: spans, dests: dests}
 }
 
 // merge gives the page what was taken from its annotations: their
@@ -105,7 +107,7 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 	out.attachments = append(out.attachments, pa.acts.attachments...)
 	out.scripts = append(out.scripts, pa.acts.scripts...)
 	out.active = out.active || pa.acts.active
-	out.external = out.external || pa.acts.external
+	out.external.addAll(pa.acts.external)
 	limits.AddAll(&pa.cuts)
 }
 
@@ -124,9 +126,10 @@ func (pa *pageAnnots) extrasOf() ([]extra, bool) {
 	return pa.extras, pa.notesCut
 }
 
-// annot takes what the page has of annotation i, a, whose appearance
-// showed text when shown is set.
-func (pa *pageAnnots) annot(i int, a syntax.Value, shown bool) {
+// annot takes what the page has of annotation i, a, object number obj
+// (0 for one written in the page's list), whose appearance showed text
+// when shown is set.
+func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
 	if pa.spans {
 		if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
 			pa.links = append(pa.links, l)
@@ -135,7 +138,11 @@ func (pa *pageAnnots) annot(i int, a syntax.Value, shown bool) {
 	if !pa.notesCut {
 		pa.note(a, shown)
 	}
-	annotActions(pa.f, a, &pa.acts)
+	at := &actionHost{host: obj}
+	if obj == 0 {
+		at.host, at.at = hostAnnotation, int64(pa.page)<<32|int64(i)
+	}
+	annotActions(pa.f, a, &pa.acts, at)
 }
 
 // note takes the text of a note, or the value and the options of a form

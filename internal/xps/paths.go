@@ -322,7 +322,8 @@ func (r *reader) imagePart(v []byte) string {
 		return ""
 	}
 	if outside(src) {
-		r.external = true
+		at, _ := r.s.Span() // the element whose attribute this is
+		r.outside(at)
 		return ""
 	}
 	if part := opc.Resolve(r.name, src); r.d.pkg.Has(part) {
@@ -955,8 +956,9 @@ func (r *reader) dictionary() {
 	s, w := r.s, r.w
 	if src, ok := s.Attr(xmlscan.NoSpace, "Source"); ok && len(bytes.TrimSpace(src)) > 0 {
 		target := strings.TrimSpace(string(src))
+		at, _ := s.Span()
 		s.Skip()
-		r.remoteDictionary(target)
+		r.remoteDictionary(target, at)
 		return
 	}
 	var key []byte
@@ -1010,10 +1012,11 @@ func (r *reader) dictionary() {
 }
 
 // remoteDictionary reads the resource dictionary that is the part
-// target names, relative to the part being read.
-func (r *reader) remoteDictionary(target string) {
+// target names, relative to the part being read, in the element whose
+// start tag is at offset at.
+func (r *reader) remoteDictionary(target string, at int64) {
 	if outside(target) {
-		r.external = true
+		r.outside(at)
 		return
 	}
 	part := opc.Resolve(r.name, target)

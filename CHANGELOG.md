@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **go-fast-core v0.2.2**, in place of v0.2.0 (v0.2.1 came between). Of its changes, `xmlscan`, with which
+  the parts of XPS and OpenXPS documents are read, now matches an end tag to its start tag byte for byte and
+  takes a prefix that is not declared as an error, as XML requires (the XML packets kept as stored data are
+  read with `Recover`, which is unchanged). Over the shared corpus's XPS
+  and Factur-X files, the fixtures and the public corpus (1,749 files, the held-out ones run and counted
+  only), as JSON with spans, the output is byte for byte the same.
 - **The operands of a content stream hold no pointer**: where its text is in the stream, not a slice of
   it (`content.Operand`; the scanner gives the text, `Scanner.Raw`, `Float`, `AppendString`). The stack of
   operands costs the garbage collector nothing to look through, and an operand is 32 bytes, not 40. The

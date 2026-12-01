@@ -35,7 +35,7 @@ func TestScanFieldsLeavesTheFormAlone(t *testing.T) {
 	before := numbers()
 	var out pageOut
 	scanFields(f, ref, &out)
-	if after := numbers(); len(after) != 2 || after[0] != before[0] || after[1] != before[1] || !out.active {
+	if after := numbers(); len(after) != 2 || after[0] != before[0] || after[1] != before[1] || len(out.active) == 0 {
 		t.Errorf("/Fields was %v and is %v after the walk; script found: %v", before, after, out.active)
 	}
 }

@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+- **go-fast-core v0.2.0 (schema 0.3)**, in place of v0.1.34. The JSON says `"schema_version": "0.3"`.
+  - An attached file past `Limits.MaxDepth` is a cut like any other: core gives its stub
+    `limit.exceeded` (error), no longer `child.not_extracted`.
+  - `Validate` rejects a block marked `Continued` after a block of its kind in its own part. A
+    paragraph went on from the page before as the first paragraph *in view* of its page, so a page
+    whose text without ink came first (laid out apart, before the rest) had the mark on its second
+    paragraph: one file of the tuning set (`govdocs1-000/000282.pdf`, 23 pages). A block now continues
+    one of the page before only as the first block of its kind on its page; such a page loses the mark.
+  - `part.no_text` was already info; go-fast-pdf wrote no `generator`.
+- **`input.active_content` counts what is meant to run, worded by core's `ActiveContentMessage`**
+  ("2 scripts (read as text into the stored part), 1 action that starts a program or opens a file; none of
+  it is run"). It said "the document has scripts or actions that start a program; none was read or
+  run", though every script is read as text, stored, on its page or in the stored part. Each script
+  (a JavaScript action, or a script of the name tree) and each Launch action counts once however often
+  it is named, as places count for `input.external_reference`.
+- **The limits on text and on decoded bytes are worded by core's `TextLimitMessage` and
+  `DecodeLimitMessage`**, as in every library: "the limit on text (Limits.MaxTextBytes) was reached;
+  part 2 is cut there and what follows it is not read", "the limit on decoded bytes
+  (Limits.MaxDecodedBytes) was reached; the data of some images is not included". They said "the
+  document decodes to more than the limit of N bytes" and "the text and the blocks of the document are
+  more than the limit on text of N bytes"; the error that `File.Parts` ends with says the same. The
+  limits on one stream (`Extractor.MaxStreamBytes`) keep their own wording.
+- **XPS: documents of the sequence past the 65,536th, and documents the package does not have, are
+  said.** The first were dropped with their pages and no warning; they give `limit.exceeded` with their
+  number. A document that the sequence names and the package does not have gives
+  `input.stream_damaged` (warning), with how many. No XPS file of the shared corpus has either.
+- **A tagged table too large to be given as a table says so.** A table of the structure tree (or of an
+  XPS document's story fragments) whose grid is more than 262,144 cells, rows times columns, was read as
+  paragraphs with no warning; its page now has `limit.exceeded`, with the number of such tables. The
+  bound stays (unlike the 4,096-row bound on a table found by alignment, removed in v0.1.34's round): it
+  bounds the grid a table block gives, rows times columns, which the widest row and the longest column
+  make, so it grows as the square of the cells of the tree (a row of n cells and n rows of one cell are
+  n by n), not as the input. No file of the tuning set has such a table.
+- **A name too long to be an anchor is counted.** A named destination, an identifier of a structure
+  element or an XPS link target longer than 512 bytes was left out silently; it is still no anchor (a
+  name cut short names nothing), and `limit.exceeded` now counts such names and their bytes: on the
+  page for an identifier, on the document for a destination or a link target.
+- **What the bounds of go-fast-core's XML scanner cut is reported**, in its words
+  (`Stats.CutMessage`): of the metadata packet and an XFA form's data, each bound once on the document
+  (attributes past the 256th of one element were reported already; now also values, names and namespace
+  declarations cut, entity references not expanded, elements nested past 512 read as part of their
+  ancestor); of an XPS document, on the page for the parts of a page (its markup, resource
+  dictionaries, story fragments) and on the document for the others (the sequence, the documents, the
+  properties, the outline, the signature definitions). Before, only the attributes of a packet were
+  counted.
+- **The document information's own entries are `custom_property`, with their name in `Attrs["name"]`**
+  (core v0.2.0: every library gives a property the author or a program defined so). They were
+  `document_variable`, which is Word's variables for fields and macros. The text stays "name: value".
+  `-stored=custom_property` selects them in the command; `-stored=document_variable` selects nothing in
+  a PDF now.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

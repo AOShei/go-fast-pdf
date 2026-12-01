@@ -91,6 +91,10 @@ type Document struct {
 	Pages []Page
 	// PagesCut is the number of pages past maxPages, which are not read.
 	PagesCut int
+	// DocsCut is the number of fixed documents of the sequence past
+	// maxDocuments, whose pages are not read; DocsMissing the number of
+	// those it names that the package does not have.
+	DocsCut, DocsMissing int
 	// Core is the name of the core properties part, "" for none.
 	Core string
 	// limit is the number of bytes that may be decompressed for the
@@ -102,8 +106,9 @@ type Document struct {
 	// with the page it is on: by the document and the name.
 	targets map[target]int32
 	// TargetsCut is the number of such names past maxTargets, which are
-	// not kept.
-	TargetsCut int
+	// not kept; LongTargets those longer than MaxName, with their bytes.
+	TargetsCut                   int
+	LongTargets, LongTargetBytes int64
 
 	mu        sync.Mutex
 	fonts     map[fontKey]*fontEntry
@@ -113,8 +118,10 @@ type Document struct {
 	// imageBytes is what was read of the images to find their sizes.
 	imageBytes int64
 	// charRefs counts the character references to no character read in
-	// the parts that belong to no page.
+	// the parts that belong to no page, and xmlCuts what the bounds of
+	// the XML scanner cut of them.
 	charRefs, invalidUTF8 int
+	xmlCuts               xmlscan.Stats
 
 	// What the signature definitions say, read once: by page.
 	intentsOnce    sync.Once
@@ -209,14 +216,15 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, fmt.Errorf("%w: the package names %q as its document and has no such part", gofastcore.ErrMalformed, pkg.Label(start))
 	}
 	var s xmlscan.Scanner
-	docs, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, nil)
+	docs, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
 	if err != nil {
 		return nil, err
 	}
 	for i, doc := range docs {
 		d.Docs = append(d.Docs, Doc{Part: doc})
 		if !pkg.Has(doc) {
-			continue // a document that is not there has no pages
+			d.DocsMissing++ // a document that is not there has no pages
+			continue
 		}
 		if err := d.document(&s, i); err != nil {
 			return nil, err
@@ -265,6 +273,7 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 		return nil, partError(d.pkg.Label(name), err)
 	}
 	defer closer.Close()
+	defer d.noteCuts(s)
 	var out []string
 	for {
 		k := s.Next()
@@ -307,6 +316,7 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 		return partError(d.pkg.Label(name), err)
 	}
 	defer closer.Close()
+	defer d.noteCuts(s)
 	page := int32(-1) // the page whose PageContent is open
 	for {
 		k := s.Next()
@@ -334,7 +344,12 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 			d.Pages = append(d.Pages, Page{Part: opc.Resolve(name, string(src)), Doc: i})
 		case s.Is(spFixed, "LinkTarget") && page >= 0:
 			v, ok := s.Attr(xmlscan.NoSpace, "Name")
-			if !ok || len(v) == 0 || len(v) > MaxName {
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if len(v) > MaxName {
+				d.LongTargets++
+				d.LongTargetBytes += int64(len(v))
 				continue
 			}
 			if len(d.targets) >= maxTargets {
@@ -496,6 +511,7 @@ type released struct {
 func (r released) Close() error {
 	r.info.CharRefs += r.s.Stats.CharRefsReplaced
 	r.info.InvalidUTF8 += r.s.Stats.InvalidUTF8
+	addCuts(&r.info.XMLCuts, &r.s.Stats)
 	r.s.Release()
 	return r.Closer.Close()
 }
@@ -528,6 +544,35 @@ func (d *Document) noteRefs(s *xmlscan.Scanner) {
 		d.invalidUTF8 += invalid
 		d.mu.Unlock()
 	}
+	d.noteCuts(s)
+}
+
+// noteCuts counts what the bounds of the scanner cut of a part that
+// belongs to no page.
+func (d *Document) noteCuts(s *xmlscan.Scanner) {
+	if s.Stats.Cuts() > 0 {
+		d.mu.Lock()
+		addCuts(&d.xmlCuts, &s.Stats)
+		d.mu.Unlock()
+	}
+}
+
+// XMLCuts returns what the bounds of the XML scanner cut of the parts
+// that belong to no page and have been read so far.
+func (d *Document) XMLCuts() xmlscan.Stats {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.xmlCuts
+}
+
+// addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts).
+func addCuts(dst, src *xmlscan.Stats) {
+	dst.AttrsCut += src.AttrsCut
+	dst.ValuesCut += src.ValuesCut
+	dst.NamesCut += src.NamesCut
+	dst.BindingsCut += src.BindingsCut
+	dst.EntitiesCut += src.EntitiesCut
+	dst.Flattened += src.Flattened
 }
 
 // Unmapped returns how many character references to no character, and

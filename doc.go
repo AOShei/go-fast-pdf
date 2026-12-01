@@ -359,10 +359,11 @@
 //     the document names or that its own actions and its form would run
 //     ("macro", with the name the document gives a script); entries of
 //     the document information other than the standard ones
-//     ("document_variable", as "name: value"); what the metadata packet
-//     says that Metadata does not ("custom_xml", as "property:
-//     values"); and the values of fields of the form that
-//     are on no page ("form_field", with the field's name).
+//     ("custom_property", as "name: value", with the name in
+//     Attrs["name"]); what the metadata packet says that Metadata does
+//     not ("custom_xml", as "property: values"); and the values of
+//     fields of the form that are on no page ("form_field", with the
+//     field's name).
 //   - The data of an XFA form, which only Adobe's viewer shows: each
 //     value filled in, as "form_field" with the path of its element as
 //     the field's name (form1.address.city). A value that the form
@@ -672,7 +673,12 @@
 //	                          a file that was saved in steps
 //	input.active_content      JavaScript (in the name tree, on opening
 //	                          or closing, on a page, a link or a form
-//	                          field) or an action that starts a program
+//	                          field) or an action that starts a program.
+//	                          The message, worded by go-fast-core's
+//	                          ActiveContentMessage, counts the scripts
+//	                          (read as text into the stored part, or on
+//	                          their page) and the Launch actions, each
+//	                          once however often it is named
 //	input.external_reference  a stream or an image whose data is in
 //	                          another file, a page of another document
 //	                          shown in this one, an action that goes to

@@ -191,8 +191,11 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 		name = clipName(f, strings.TrimSpace(cleanText(name, rm)))
 		rm.add(int(controls))
 		text := charset.Letters(strings.TrimSpace(name + ": " + value))
-		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
-			Attrs: map[string]string{gofastcore.AttrStored: kind}})
+		attrs := map[string]string{gofastcore.AttrStored: kind}
+		if kind == gofastcore.StoredCustomProperty {
+			attrs[gofastcore.AttrName] = name // core: a custom property names itself
+		}
+		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative, Attrs: attrs})
 		said = append(said, value)
 	}
 
@@ -230,7 +233,7 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 			}
 			name, n := cleanCounted(strings.ToValidUTF8(string(key), "\uFFFD"))
 			if name = strings.TrimSpace(name); value != "" && name != "" && !mechanical(value) && !within(value, said) {
-				variable(gofastcore.StoredDocumentVariable, name, value, controls+n)
+				variable(gofastcore.StoredCustomProperty, name, value, controls+n)
 			}
 		}
 	}
@@ -987,6 +990,18 @@ var xmlScanners = sync.Pool{New: func() any { return new(xmlscan.Scanner) }}
 // out stays valid: it is of the text as it was given, or a copy.
 func (x *xmlScan) close() {
 	if x.sc != nil {
+		// What the scanner's other bounds cut, worded by it: the
+		// attributes past the bound are counted as they are met.
+		st := x.sc.Stats
+		for _, c := range []struct {
+			b *file.Bound
+			n int
+		}{{boundXMLValues, st.ValuesCut}, {boundXMLNames, st.NamesCut}, {boundXMLBindings, st.BindingsCut},
+			{boundXMLEntities, st.EntitiesCut}, {boundXMLDepth, st.Flattened}} {
+			if c.n > 0 {
+				x.cut(c.b, "", int64(c.n), 0)
+			}
+		}
 		x.sc.Release()
 		xmlScanners.Put(x.sc)
 		x.sc = nil

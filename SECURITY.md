@@ -104,7 +104,9 @@ Bounds that are fixed:
 | Text of what the file stores and shows on no page (the stored part) | 16 MiB; 4,096 scripts, 1,024 entries of the document information and properties of the metadata packet; 16,384 values of one property and 65,536 of the packet; of XFA form data, 64 levels and 4,096 pieces of text of one field; 256 attributes of an XML element |
 | Name trees and number trees | 65,536 nodes, 1,048,576 entries, 32 levels |
 | Names (attached files, form fields, authors, keys of the document information) | 1,024 bytes |
+| Names that are anchors (named destinations, identifiers of structure elements, an XPS document's link targets) | 512 bytes; a longer one is no anchor, and is counted |
 | Of the structure tree, on one page | 65,536 marked-content identifiers; 65,536 bytes of a figure's description |
+| The grid of a table of the structure tree (or of an XPS document's story fragments) | 262,144 cells, rows times columns; 1,024 rows or columns spanned by one cell. A larger table is its text, as paragraphs |
 | Elements of the arrays of one operator, text of one code in a ToUnicode map, an inline image's dictionary, a link's address | 1,048,576; 4,096 bytes (the text is cut there, not dropped); 65,536 bytes; 4,096 bytes |
 | Warnings of one file | 8 of each code, in the order of their messages, and one more that counts the others |
 
@@ -164,7 +166,8 @@ file holds for one, with these particulars.
   ends at the same page for any number of workers. The parts that belong to no page (the table of
   content types, relationships, the lists of documents and pages, the outline) are bounded by the same
   number, counted by the package.
-- **Further bounds**: 1,048,576 members of the archive and as many pages; 262,144 addressable names;
+- **Further bounds**: 1,048,576 members of the archive and as many pages; 65,536 documents of the
+  sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
   a font program of 32 MiB, 4,096 fonts and 256 MiB of them together; 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
   visual brushes nested 256 deep; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB

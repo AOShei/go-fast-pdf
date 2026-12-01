@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/xmlscan"
 	"github.com/AOShei/go-fast-pdf/internal/file"
 )
 
@@ -48,12 +49,24 @@ var (
 	boundXMPValues = &file.Bound{Key: "metadata values", Message: file.PastMessage("values of one property of the metadata packet", "values", maxXMPValues)}
 	boundXMPTotal  = &file.Bound{Key: "metadata values, all", Message: file.PastMessage("values of the metadata packet", "values", maxXMPTotal)}
 	boundXMLAttrs  = &file.Bound{Key: "xml attributes", Message: file.PastMessage("attributes of one XML element", "attributes", maxXMLAttrs)}
-	boundXFAPieces = &file.Bound{Key: "xfa pieces", Message: file.PastMessage("pieces of text of one field of the XFA form's data", "pieces", maxXFAPieces)}
-	boundXFADepth  = &file.Bound{Key: "xfa levels", Message: file.MoreMessage("the XFA form's data", "levels", maxXFADepth)}
+	// What the other bounds of the XML scanner cut, in its own words.
+	boundXMLValues   = &file.Bound{Key: "xml values", Message: func(n, _ int64) string { return (&xmlscan.Stats{ValuesCut: int(n)}).CutMessage() }}
+	boundXMLNames    = &file.Bound{Key: "xml names", Message: func(n, _ int64) string { return (&xmlscan.Stats{NamesCut: int(n)}).CutMessage() }}
+	boundXMLBindings = &file.Bound{Key: "xml namespaces", Message: func(n, _ int64) string { return (&xmlscan.Stats{BindingsCut: int(n)}).CutMessage() }}
+	boundXMLEntities = &file.Bound{Key: "xml entities", Message: func(n, _ int64) string { return (&xmlscan.Stats{EntitiesCut: int(n)}).CutMessage() }}
+	boundXMLDepth    = &file.Bound{Key: "xml depth", Message: func(n, _ int64) string { return (&xmlscan.Stats{Flattened: int(n)}).CutMessage() }}
+	boundXFAPieces   = &file.Bound{Key: "xfa pieces", Message: file.PastMessage("pieces of text of one field of the XFA form's data", "pieces", maxXFAPieces)}
+	boundXFADepth    = &file.Bound{Key: "xfa levels", Message: file.MoreMessage("the XFA form's data", "levels", maxXFADepth)}
 
 	// Of a page.
 	boundHref = &file.Bound{Key: "link addresses", Message: func(n, _ int64) string {
 		return fmt.Sprintf("links whose address is longer than %d bytes were not kept (%d links)", maxHrefBytes, n)
+	}}
+	boundAnchors = &file.Bound{Key: "anchor names", Message: func(n, bytes int64) string {
+		return fmt.Sprintf("names of places longer than %d bytes are not anchors (%d names, %d bytes)", maxAnchorBytes, n, bytes)
+	}}
+	boundTableCells = &file.Bound{Key: "table cells", Message: func(n, _ int64) string {
+		return fmt.Sprintf("tables whose grid has more than %d cells (rows times columns) are not given as tables; the text of their cells is paragraphs (%d tables)", maxTableCells, n)
 	}}
 	boundAlt   = &file.Bound{Key: "figure descriptions", Message: file.CutMessage("descriptions of figures", "descriptions", maxAltBytes)}
 	boundMCIDs = &file.Bound{Key: "marked-content identifiers", Message: func(n, _ int64) string {

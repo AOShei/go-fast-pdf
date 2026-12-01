@@ -87,7 +87,7 @@ func TestStoredContent(t *testing.T) {
 		`macro code "app.alert('opened')" name=again`,
 		// Entries of the document information that are its own: words,
 		// and not numbers, dates or what the standard entries say.
-		`document_variable paragraph "Company: A Company"`,
+		`custom_property paragraph "Company: A Company" name=Company`,
 		// What the packet says beyond the document information: not the
 		// title, the producer, the authors or the description, which are
 		// in the information now, not identifiers, not a program's

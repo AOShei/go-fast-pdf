@@ -140,6 +140,31 @@ paragraph "Text after the table."
 		}
 	})
 
+	t.Run("a grid larger than a table may be", func(t *testing.T) {
+		// One cell over 1,024 rows and 1,024 columns makes a grid of more
+		// than 262,144 cells: no table, its text paragraphs, and the page
+		// says so.
+		d := tableDoc()
+		d.Objects = append([]string{}, d.Objects...)
+		d.Objects[12] = strings.Replace(d.Objects[12], "/ColSpan 2", "/ColSpan 1024 /RowSpan 1024", 1)
+		doc := mustExtract(t, d.bytes(), nil)
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindTable {
+				t.Errorf("a table:\n%s", tablesOf(doc.Parts[0]))
+			}
+		}
+		if text := doc.Text(); !strings.Contains(text, "alpha") || !strings.Contains(text, "spanning both") {
+			t.Errorf("text lost: %q", text)
+		}
+		want := "tables whose grid has more than 262144 cells (rows times columns) are not given as tables; the text of their cells is paragraphs (1 tables)"
+		if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != want || w.Severity != gofastcore.SeverityError {
+			t.Errorf("warnings %+v", doc.Parts[0].Warnings)
+		}
+		if _, ok := warning(mustExtract(t, tableDoc().bytes(), nil).Parts[0].Warnings, gofastcore.WarnLimitExceeded); ok {
+			t.Error("the table within the bound has limit.exceeded")
+		}
+	})
+
 	t.Run("a tree that leads back to itself", func(t *testing.T) {
 		d := tableDoc()
 		d.Objects = append([]string{}, d.Objects...)

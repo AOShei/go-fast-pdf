@@ -84,6 +84,21 @@ func TestTaggedPDF(t *testing.T) {
 		check(t, part)
 	})
 
+	t.Run("an identifier longer than a name can be", func(t *testing.T) {
+		long := append([]string{}, objects...)
+		long[3] = strings.Replace(long[3], "/ID (para-1)", "/ID ("+strings.Repeat("p", 600)+")", 1)
+		d := d
+		d.Objects = long
+		doc := mustExtract(t, d.bytes(), nil)
+		if got := anchorsOf(doc.Parts[0]); strings.Contains(strings.Join(got, "\n"), "ppp") || len(got) != 3 {
+			t.Errorf("anchors %q", got)
+		}
+		want := "names of places longer than 512 bytes are not anchors (1 names, 600 bytes)"
+		if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != want {
+			t.Errorf("warnings %+v", doc.Parts[0].Warnings)
+		}
+	})
+
 	t.Run("a tree that leads back to itself", func(t *testing.T) {
 		loop := append([]string{}, objects...)
 		loop[1] = "<< /Type /StructElem /S /Document /P 8 0 R /K [3 0 R 4 0 R 5 0 R 6 0 R] /ID (doc) >>"

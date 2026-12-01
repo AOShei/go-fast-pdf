@@ -1099,6 +1099,23 @@ func TestXPSLinks(t *testing.T) {
 	if strings.Join(anchors, "\n") != "chap: The chapter that the link names begins here." {
 		t.Errorf("anchors: %q", anchors)
 	}
+	if _, ok := warning(doc.Parts[1].Warnings, gofastcore.WarnLimitExceeded); ok {
+		t.Errorf("warnings %+v", doc.Parts[1].Warnings)
+	}
+	// A name longer than a name can be is no anchor, and the document,
+	// which lists it, says so.
+	long := strings.Repeat("c", 600)
+	longPages := append([]string{}, pages...)
+	longPages[1] = strings.Replace(longPages[1], `Name="chap"`, `Name="`+long+`"`, 1)
+	doc = xpsExtract(t, &gofastcore.Options{Spans: true}, xpsStructured(longPages, map[string]int{long: 2}, "", nil).Bytes())
+	for i := range doc.Parts[1].Blocks {
+		if b := &doc.Parts[1].Blocks[i]; b.Loc.Anchor != "" {
+			t.Errorf("an anchor of %d bytes", len(b.Loc.Anchor))
+		}
+	}
+	if w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != "names of places longer than 512 bytes are not anchors (1 names, 600 bytes)" {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
 	// Without spans there are neither.
 	doc = xpsExtract(t, nil, xpsStructured(pages, map[string]int{"chap": 2}, "", nil).Bytes())
 	for i := range doc.Parts {
@@ -1217,6 +1234,20 @@ func TestXPSFragments(t *testing.T) {
 		if doc.Parts[0].Blocks[i].Kind == gofastcore.KindTable {
 			t.Errorf("a table the page does not bear out: %q", xpsBlocks(&doc.Parts[0]))
 		}
+	}
+
+	// A table whose grid is larger than a table may be (a row over 1,025
+	// columns, and 300 rows) is its text, and the page says so.
+	frag = story("Content", `<TableStructure><TableRowStructure>`+cell(` ColumnSpan="1024"`, "c1")+cell("", "c2")+`</TableRowStructure><TableRowStructure>`+cell("", "c3")+cell("", "c4")+`</TableRowStructure>`+
+		strings.Repeat(`<TableRowStructure>`+cell("")+`</TableRowStructure>`, 298)+`</TableStructure>`)
+	doc = xpsExtract(t, nil, xpsStructured([]string{xpstest.Page(xpstest.XPS, 816, 1056, body)}, nil, "", []string{frag}).Bytes())
+	for i := range doc.Parts[0].Blocks {
+		if doc.Parts[0].Blocks[i].Kind == gofastcore.KindTable {
+			t.Errorf("a table past the bound: %q", xpsBlocks(&doc.Parts[0]))
+		}
+	}
+	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || !strings.Contains(w.Message, "(1 tables)") {
+		t.Errorf("a table past the bound: %+v", doc.Parts[0].Warnings)
 	}
 
 	// Fragments that break off: what stands before the damage is used,
@@ -1466,5 +1497,64 @@ func TestXPSDeclaredEncoding(t *testing.T) {
 		if got := strings.TrimSpace(doc.Text()); got != c.want || len(doc.Parts[0].Warnings) != 0 {
 			t.Errorf("%s: %+q, warnings %v; want %+q", c.enc, got, doc.Parts[0].Warnings, c.want)
 		}
+	}
+}
+
+// TestXPSDocumentsCutOrMissing: a document of the sequence past the
+// bound on documents, and one that the package does not have, are each
+// said: limit.exceeded for the first, input.stream_damaged for the second.
+func TestXPSDocumentsCutOrMissing(t *testing.T) {
+	seq := func(missing int) []byte {
+		var b strings.Builder
+		fmt.Fprintf(&b, `<FixedDocumentSequence xmlns="%s"><DocumentReference Source="/Documents/1/FixedDoc.fdoc"/>`, xpstest.XPS)
+		for i := 0; i < missing; i++ {
+			fmt.Fprintf(&b, `<DocumentReference Source="/Documents/gone/%d.fdoc"/>`, i)
+		}
+		b.WriteString(`</FixedDocumentSequence>`)
+		return []byte(b.String())
+	}
+	page := xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "The text of the page.", ""))
+	for _, c := range []struct {
+		name          string
+		missing       int
+		damaged, over string
+	}{
+		{"one missing", 1, "the document sequence names a document that the package does not have; its pages are not read", ""},
+		{"two missing", 2, "the document sequence names 2 documents that the package does not have; their pages are not read", ""},
+		{"past the bound", 1 << 16, "the document sequence names 65535 documents that the package does not have; their pages are not read",
+			"the document sequence names 1 documents more than the 65536 that are read; their pages are not read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			data := xpstest.Document(xpstest.XPS, page).Add("FixedDocSeq.fdseq", seq(c.missing)).Bytes()
+			doc := xpsExtract(t, nil, data)
+			wantBlocks(t, &doc.Parts[0], "paragraph: The text of the page.")
+			if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != c.damaged || w.Severity != gofastcore.SeverityWarning {
+				t.Errorf("damaged: %q", w.Message)
+			}
+			w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded)
+			if ok != (c.over != "") || ok && (w.Message != c.over || w.Severity != gofastcore.SeverityError) {
+				t.Errorf("limit: %v %q", ok, w.Message)
+			}
+		})
+	}
+}
+
+// TestXPSScannerCuts: what a bound of the XML scanner cuts of a page's
+// markup is said on the page, in the scanner's words: here attributes
+// past the most it keeps of one tag.
+func TestXPSScannerCuts(t *testing.T) {
+	var extra strings.Builder
+	for i := range 1100 {
+		fmt.Fprintf(&extra, ` x:a%d="1"`, i)
+	}
+	body := `<Canvas xmlns:x="urn:x"` + extra.String() + `>` + xpstest.Glyphs(96, 120, 16, "The text of the page.", "") + `</Canvas>`
+	doc := xpsDoc(t, nil, body)
+	wantBlocks(t, &doc.Parts[0], "paragraph: The text of the page.")
+	w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded)
+	if !ok || !strings.HasPrefix(w.Message, "bounds of the XML scanner reached: ") || !strings.Contains(w.Message, "attributes past the most kept of one tag not read") {
+		t.Errorf("warnings %+v", doc.Parts[0].Warnings)
+	}
+	if _, ok := warning(xpsDoc(t, nil, xpstest.Glyphs(96, 120, 16, "The text of the page.", "")).Parts[0].Warnings, gofastcore.WarnLimitExceeded); ok {
+		t.Error("an ordinary page has limit.exceeded")
 	}
 }

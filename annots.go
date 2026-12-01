@@ -106,7 +106,7 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 	notes.room = pa.notes.room
 	out.attachments = append(out.attachments, pa.acts.attachments...)
 	out.scripts = append(out.scripts, pa.acts.scripts...)
-	out.active = out.active || pa.acts.active
+	out.active.addAll(pa.acts.active)
 	out.external.addAll(pa.acts.external)
 	out.unread.addAll(pa.acts.unread)
 	limits.AddAll(&pa.cuts)

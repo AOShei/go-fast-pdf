@@ -190,10 +190,10 @@ type pageOut struct {
 	styles []layout.Style
 	// lines are the lines of the page, when they were asked for.
 	lines []layout.Line
-	// What the page contributes to the document's warnings: whether it
-	// holds things meant to run, its places that point outside the file,
+	// What the page contributes to the document's warnings: its places
+	// that hold things meant to run, those that point outside the file,
 	// and those that hold content of a kind that is not read.
-	active   bool
+	active   actives
 	external places
 	unread   unreads
 	// fonts are the font programs the page uses, for a page of an XPS
@@ -333,7 +333,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 		rankOf = ordered.rank
 	}
 	// The tables of a tagged PDF that the page's content is in.
-	tables := w.structure.pageTables(tags)
+	tables := w.structure.pageTables(tags, &limits)
 	var exWorker *extract.Worker
 	var layWorker *layout.Worker
 	if ws != nil {

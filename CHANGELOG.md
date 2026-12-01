@@ -17,6 +17,13 @@
   run", though every script is read as text, stored, on its page or in the stored part. Each script
   (a JavaScript action, or a script of the name tree) and each Launch action counts once however often
   it is named, as places count for `input.external_reference`.
+- **The limits on text and on decoded bytes are worded by core's `TextLimitMessage` and
+  `DecodeLimitMessage`**, as in every library: "the limit on text (Limits.MaxTextBytes) was reached;
+  part 2 is cut there and what follows it is not read", "the limit on decoded bytes
+  (Limits.MaxDecodedBytes) was reached; the data of some images is not included". They said "the
+  document decodes to more than the limit of N bytes" and "the text and the blocks of the document are
+  more than the limit on text of N bytes"; the error that `File.Parts` ends with says the same. The
+  limits on one stream (`Extractor.MaxStreamBytes`) keep their own wording.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

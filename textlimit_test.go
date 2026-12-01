@@ -81,6 +81,13 @@ func TestTextLimitCutsThePartThatReachesIt(t *testing.T) {
 		if n := textBytes(doc); n > limit {
 			t.Errorf("%d workers: %d bytes of text with a limit of %d", workers, n, limit)
 		}
+		// Worded by core, as in every library.
+		if w, _ := warning(doc.Parts[1].Warnings, gofastcore.WarnLimitExceeded); w.Message != gofastcore.TextLimitMessage("this part is cut there") {
+			t.Errorf("%d workers: part 2 says %q", workers, w.Message)
+		}
+		if w, _ := warning(doc.Warnings, gofastcore.WarnLimitExceeded); w.Message != gofastcore.TextLimitMessage("part 2 is cut there and what follows it is not read") {
+			t.Errorf("%d workers: the document says %q", workers, w.Message)
+		}
 
 		// The handle gives the same parts, and then says why it ends.
 		f, err := gofastpdf.OpenBytes(data, opts)
@@ -389,6 +396,10 @@ func TestDecodeLimitIsSharedWithAttachedFiles(t *testing.T) {
 		}
 		if len(doc.Parts) != 0 || !limitWarning(doc.Warnings) {
 			t.Errorf("%d parts, %v", len(doc.Parts), doc.Warnings)
+		}
+		// Worded by core, as in every library.
+		if w, _ := warning(doc.Warnings, gofastcore.WarnLimitExceeded); w.Message != gofastcore.DecodeLimitMessage("what follows page 0 is not read") {
+			t.Errorf("message %q", w.Message)
 		}
 		if parent.Left() > 0 {
 			t.Errorf("the document it is embedded in has %d bytes left of 200", parent.Left())

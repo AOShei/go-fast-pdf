@@ -268,7 +268,7 @@ func (f *File) Warnings() []gofastcore.Warning {
 	ws := f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread})
 	if d.outlineCut {
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
-			Message: fmt.Sprintf("the titles of the outline are more than the limit on text of %d bytes; the outline ends after %d entries", f.textLimit, len(d.outline))})
+			Message: gofastcore.TextLimitMessage(fmt.Sprintf("the outline ends after %d entries", len(d.outline)))})
 	}
 	return ws
 }
@@ -360,17 +360,13 @@ type state struct {
 	// partCuts counts what bounds left out of the images of a part.
 	partCuts file.Cuts
 
-	// decodeLimit is what budget started at: the limit of this file, or
-	// what the document it is embedded in had left, if that is less.
-	decodeLimit int64
 	// dec is the count of decoded bytes that this document shares with
 	// the documents embedded in it and with the one it is embedded in.
 	// The pages are counted in budget; the two are made to agree before
 	// an embedded file is handed on and when the reading ends.
 	dec *gofastcore.DecodeBudget
 	// text counts the text of the document against Limits.MaxTextBytes.
-	text      *gofastcore.TextBudget
-	textLimit int64
+	text *gofastcore.TextBudget
 	// outline is the number of entries of the outline that the text
 	// budget had room for, and outlineCut says that those are not all.
 	outline    int
@@ -396,7 +392,7 @@ type state struct {
 // it alone.
 func (f *File) newState() *state {
 	_, text := gofastcore.WithTextBudget(context.Background(), f.opts.Limits)
-	return &state{f: f, budget: f.budget, decodeLimit: f.budget, images: map[string]bool{}, text: text, textLimit: text.Left()}
+	return &state{f: f, budget: f.budget, images: map[string]bool{}, text: text}
 }
 
 // begin is the state for one reading of the pages in order, and the
@@ -411,9 +407,7 @@ func (f *File) begin(ctx context.Context) (context.Context, *state) {
 	st := &state{f: f, images: map[string]bool{}}
 	ctx, st.dec = gofastcore.WithDecodeBudget(ctx, f.opts.Limits, DefaultMaxDecodedBytes)
 	st.budget = st.dec.Left()
-	st.decodeLimit = st.budget
 	ctx, st.text = gofastcore.WithTextBudget(ctx, f.opts.Limits)
-	st.textLimit = st.text.Left()
 	d := f.describe()
 	for st.outline < len(d.outline) {
 		if !st.text.Take(len(d.outline[st.outline].Title)) {
@@ -508,7 +502,7 @@ func (st *state) charge(part *gofastcore.Part) bool {
 	clear(part.Blocks[kept:])
 	part.Blocks = part.Blocks[:kept]
 	part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-		fmt.Sprintf("the text and the blocks of the document are more than the limit on text of %d bytes; this part is cut where the limit was reached", st.textLimit))
+		gofastcore.TextLimitMessage("this part is cut there"))
 	return false
 }
 
@@ -697,15 +691,15 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 				return false
 			}
 			if !whole {
-				limit = fmt.Errorf("%w: the text and the blocks of the document are more than the limit on text of %d bytes; page %d is cut and what follows it is not read",
-					gofastcore.ErrLimitExceeded, st.textLimit, out.part.Number)
+				limit = fmt.Errorf("%w: %s", gofastcore.ErrLimitExceeded,
+					gofastcore.TextLimitMessage(fmt.Sprintf("page %d is cut there and what follows it is not read", out.part.Number)))
 			}
 			return whole
 		}
 		err := f.each(ctx, want{}, func(out *pageOut) bool {
 			if st.budget -= out.decoded + st.newFonts(out); st.budget < 0 {
-				limit = fmt.Errorf("%w: the document decodes to more than the limit of %d bytes; what follows page %d is not read",
-					gofastcore.ErrLimitExceeded, st.decodeLimit, last)
+				limit = fmt.Errorf("%w: %s", gofastcore.ErrLimitExceeded,
+					gofastcore.DecodeLimitMessage(fmt.Sprintf("what follows page %d is not read", last)))
 				return false
 			}
 			st.finish(out)
@@ -722,8 +716,8 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 					return
 				}
 				if !whole {
-					limit = fmt.Errorf("%w: the text and the blocks of the document are more than the limit on text of %d bytes; what the file stores is cut",
-						gofastcore.ErrLimitExceeded, st.textLimit)
+					limit = fmt.Errorf("%w: %s", gofastcore.ErrLimitExceeded,
+						gofastcore.TextLimitMessage("what the file stores is cut there"))
 				}
 			}
 		}
@@ -892,15 +886,15 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 	if spent {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the document decodes to more than the limit of %d bytes; what follows page %d is not read", st.decodeLimit, last))
+			gofastcore.DecodeLimitMessage(fmt.Sprintf("what follows page %d is not read", last)))
 	}
 	if st.attachmentsCut {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the document decodes to more than the limit of %d bytes; some attached files were not extracted", st.decodeLimit))
+			gofastcore.DecodeLimitMessage("some attached files were not extracted"))
 	}
 	if st.imagesCut {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the document decodes to more than the limit of %d bytes; the data of some images is not included", st.decodeLimit))
+			gofastcore.DecodeLimitMessage("the data of some images is not included"))
 	}
 	if st.attachmentsLong > 0 {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
@@ -912,15 +906,15 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 	if st.outlineCut {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the titles of the outline are more than the limit on text of %d bytes; the outline ends after %d entries", st.textLimit, st.outline))
+			gofastcore.TextLimitMessage(fmt.Sprintf("the outline ends after %d entries", st.outline)))
 	}
 	if cut > 0 {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the text and the blocks of the document are more than the limit on text of %d bytes; part %d is cut and what follows it is not read", st.textLimit, cut))
+			gofastcore.TextLimitMessage(fmt.Sprintf("part %d is cut there and what follows it is not read", cut)))
 	}
 	if st.unread {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the limit on text of %d bytes was reached; some attached files were not read", st.textLimit))
+			gofastcore.TextLimitMessage("some attached files were not read"))
 	}
 
 	return doc, nil

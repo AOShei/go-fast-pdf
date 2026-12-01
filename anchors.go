@@ -38,7 +38,8 @@ import (
 // worth counting.
 //
 // A name longer than maxAnchorBytes is left out rather than cut: a name
-// cut short names nothing.
+// cut short names nothing. Its page, or the document for a destination,
+// says so (limit.exceeded).
 
 const (
 	// anchorReach is how far below the place of a destination, in
@@ -76,7 +77,11 @@ func (d *destinations) readNamed() {
 	// controls is the number of control characters removed from the
 	// name, counted when the name is kept.
 	add := func(name string, controls int64, dest syntax.Value) {
-		if name == "" || len(name) > maxAnchorBytes || seen[name] {
+		if len(name) > maxAnchorBytes {
+			cutOnce(f, boundAnchors, name, 1, int64(len(name)))
+			return
+		}
+		if name == "" || seen[name] {
 			return
 		}
 		seen[name] = true // the first of a name wins, as in lookup

@@ -1099,6 +1099,23 @@ func TestXPSLinks(t *testing.T) {
 	if strings.Join(anchors, "\n") != "chap: The chapter that the link names begins here." {
 		t.Errorf("anchors: %q", anchors)
 	}
+	if _, ok := warning(doc.Parts[1].Warnings, gofastcore.WarnLimitExceeded); ok {
+		t.Errorf("warnings %+v", doc.Parts[1].Warnings)
+	}
+	// A name longer than a name can be is no anchor, and the document,
+	// which lists it, says so.
+	long := strings.Repeat("c", 600)
+	longPages := append([]string{}, pages...)
+	longPages[1] = strings.Replace(longPages[1], `Name="chap"`, `Name="`+long+`"`, 1)
+	doc = xpsExtract(t, &gofastcore.Options{Spans: true}, xpsStructured(longPages, map[string]int{long: 2}, "", nil).Bytes())
+	for i := range doc.Parts[1].Blocks {
+		if b := &doc.Parts[1].Blocks[i]; b.Loc.Anchor != "" {
+			t.Errorf("an anchor of %d bytes", len(b.Loc.Anchor))
+		}
+	}
+	if w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != "names of places longer than 512 bytes are not anchors (1 names, 600 bytes)" {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
 	// Without spans there are neither.
 	doc = xpsExtract(t, nil, xpsStructured(pages, map[string]int{"chap": 2}, "", nil).Bytes())
 	for i := range doc.Parts {

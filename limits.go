@@ -55,6 +55,9 @@ var (
 	boundHref = &file.Bound{Key: "link addresses", Message: func(n, _ int64) string {
 		return fmt.Sprintf("links whose address is longer than %d bytes were not kept (%d links)", maxHrefBytes, n)
 	}}
+	boundAnchors = &file.Bound{Key: "anchor names", Message: func(n, bytes int64) string {
+		return fmt.Sprintf("names of places longer than %d bytes are not anchors (%d names, %d bytes)", maxAnchorBytes, n, bytes)
+	}}
 	boundTableCells = &file.Bound{Key: "table cells", Message: func(n, _ int64) string {
 		return fmt.Sprintf("tables whose grid has more than %d cells (rows times columns) are not given as tables; the text of their cells is paragraphs (%d tables)", maxTableCells, n)
 	}}

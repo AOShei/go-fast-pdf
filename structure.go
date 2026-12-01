@@ -299,7 +299,9 @@ func (w *walker) firstID(ref syntax.Value, mcid int, page int64) (id string, con
 			return "", 0
 		}
 		var rm removed
-		if id := text(f, el.Get("ID"), &rm); id != "" && len(id) <= maxAnchorBytes {
+		if id := text(f, el.Get("ID"), &rm); len(id) > maxAnchorBytes {
+			w.limits.AddOnce(boundAnchors, id, 1, int64(len(id)))
+		} else if id != "" {
 			return id, rm.count()
 		}
 		if child = file.RefNumber(ref); child == 0 {

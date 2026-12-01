@@ -98,6 +98,11 @@ func TestNamedDestinationAnchors(t *testing.T) {
 		if got := anchorsOf(doc.Parts[1]); len(got) != 1 || !strings.HasPrefix(got[0], "second:") {
 			t.Errorf("got %q", got)
 		}
+		// Counted, once however often it is read.
+		want := "names of places longer than 512 bytes are not anchors (1 names, 600 bytes)"
+		if w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != want {
+			t.Errorf("warnings %+v", doc.Warnings)
+		}
 	})
 }
 

@@ -106,8 +106,9 @@ type Document struct {
 	// with the page it is on: by the document and the name.
 	targets map[target]int32
 	// TargetsCut is the number of such names past maxTargets, which are
-	// not kept.
-	TargetsCut int
+	// not kept; LongTargets those longer than MaxName, with their bytes.
+	TargetsCut                   int
+	LongTargets, LongTargetBytes int64
 
 	mu        sync.Mutex
 	fonts     map[fontKey]*fontEntry
@@ -339,7 +340,12 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 			d.Pages = append(d.Pages, Page{Part: opc.Resolve(name, string(src)), Doc: i})
 		case s.Is(spFixed, "LinkTarget") && page >= 0:
 			v, ok := s.Attr(xmlscan.NoSpace, "Name")
-			if !ok || len(v) == 0 || len(v) > MaxName {
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if len(v) > MaxName {
+				d.LongTargets++
+				d.LongTargetBytes += int64(len(v))
 				continue
 			}
 			if len(d.targets) >= maxTargets {

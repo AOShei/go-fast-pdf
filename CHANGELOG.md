@@ -35,6 +35,10 @@
   bounds the grid a table block gives, rows times columns, which the widest row and the longest column
   make, so it grows as the square of the cells of the tree (a row of n cells and n rows of one cell are
   n by n), not as the input. No file of the tuning set has such a table.
+- **A name too long to be an anchor is counted.** A named destination, an identifier of a structure
+  element or an XPS link target longer than 512 bytes was left out silently; it is still no anchor (a
+  name cut short names nothing), and `limit.exceeded` now counts such names and their bytes: on the
+  page for an identifier, on the document for a destination or a link target.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

@@ -230,6 +230,9 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 	if invalid > 0 {
 		ws = append(ws, invalidUTF8Warning(invalid))
 	}
+	if n := f.x.LongTargets; n > 0 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, boundAnchors.Message(n, f.x.LongTargetBytes))
+	}
 	if n := f.x.TargetsCut; n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document lists %d addressable names more than are kept; links to them lead nowhere", n))
@@ -362,7 +365,11 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	for i := range info.Anchors {
 		a := &info.Anchors[i]
 		name := cleanText(a.Name, &controls)
-		if name == "" || len(name) > maxAnchorBytes || seen[name] {
+		if len(name) > maxAnchorBytes {
+			limits.AddOnce(boundAnchors, name, 1, int64(len(name)))
+			continue
+		}
+		if name == "" || seen[name] {
 			continue
 		}
 		if seen == nil {

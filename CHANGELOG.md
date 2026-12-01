@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The values of form fields are placed by a search**: the last block that starts above a field's middle
+  is found among the blocks sorted by their tops, not by looking at every block for every field (up to
+  65,536 fields times the blocks of the page). A page of 60,000 fields and 1,000 blocks: 4.43 to 3.90
+  billion instructions (-12%), the same output. The notes of annotations that mark text, placed by the
+  blocks their boxes cover (above), look at no more than 16 million blocks times boxes on a page; past
+  that they go at the end of the page.
 - **What the metadata packet says beyond the document information is found without the quadratic.** A
   value was looked for in every text said before it, which grows with each property kept: a packet of
   64,000 values in four bags (3.5 MB) took 19.4 seconds. It is looked up so until that has cost 16 times

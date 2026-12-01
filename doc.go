@@ -324,8 +324,10 @@
 //     the field under the key "field" (gofastcore.AttrField). A choice gives the
 //     text of the option as it is displayed, a check box or radio
 //     button that is on the name of its state. A push button has no
-//     value, a signature is not text, and the value of a password field
-//     is not read.
+//     value, and the value of a password field is not read. A signature
+//     is not text; what it says of itself in words (Name, Reason,
+//     Location, ContactInfo) is a note of type attribute each, at the
+//     field, with the field's name and the entry in Attrs["attribute"].
 //   - The options of a choice field, a list box or a combo box: a note of
 //     type choices (gofastcore.NoteChoices), one option per line as it
 //     is displayed, in the order of the file, with the field's name,

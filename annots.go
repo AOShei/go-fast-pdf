@@ -213,7 +213,7 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		return
 	}
 	visible := shown
-	var found [2]extra
+	found := make([]extra, 1, 2)
 	ok := true
 	switch sub := f.Resolve(a.Get("Subtype")); {
 	case sub.IsName("Popup"):
@@ -226,14 +226,20 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		// however many widgets show it.
 		if ok {
 			if name := fieldOf(f, a).name; !pa.choicesOf[name] {
-				found[1], ok = fieldChoices(f, a, pa.notes.text)
-				if found[1].block.Text != "" && name != "" {
+				var x extra
+				x, ok = fieldChoices(f, a, pa.notes.text)
+				found = append(found, x)
+				if x.block.Text != "" && name != "" {
 					if pa.choicesOf == nil {
 						pa.choicesOf = map[string]bool{}
 					}
 					pa.choicesOf[name] = true
 				}
 			}
+		}
+		// What a signature says of itself, at its field.
+		if ok {
+			found, ok = signatureNotes(f, a, found, pa.notes.text)
 		}
 	case sub.IsName("FreeText") && visible:
 		return // its text is what it shows
@@ -269,6 +275,34 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		pa.extras = append(pa.extras, x)
 		pa.notes.rm.add(int(x.controls))
 	}
+}
+
+// signatureKeys are the entries of a signature that say, in words, who
+// signed, why, where and how to reach them (ISO 32000-1, table 252).
+var signatureKeys = []string{"Name", "Reason", "Location", "ContactInfo"}
+
+// signatureNotes appends to found what the signature that a signature
+// field's widget holds says of itself: an attribute note for each of
+// signatureKeys it has, named by the entry. The signature itself (its
+// bytes, its certificates) is not read.
+func signatureNotes(f *file.File, widget syntax.Value, found []extra, text func(syntax.Value) (string, bool)) ([]extra, bool) {
+	ff := fieldOf(f, widget)
+	if !ff.kind.IsName("Sig") || !ff.value.IsDict() {
+		return found, true
+	}
+	controls := ff.controls // of the field's name, counted once
+	for _, key := range signatureKeys {
+		x, ok := attributeNote(ff.value.Get(key), key, text)
+		if !ok {
+			return found, false
+		}
+		if x.block.Text != "" {
+			x.block.Attrs[gofastcore.AttrField] = ff.name
+			x.controls, controls = controls, 0
+			found = append(found, x)
+		}
+	}
+	return found, true
 }
 
 // marking are the markup annotations that mark text of the page: their

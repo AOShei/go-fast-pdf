@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **What a signature says of itself is read**: its `/Name`, `/Reason`, `/Location` and `/ContactInfo`,
+  each an `attribute` note at the signature field, with the field's name (`field`) and the entry
+  (`attribute`), as go-fast-ooxml gives a signature line's. The signature itself is not read.
 - **The images of a tiling pattern are listed**, each at the box of every area the pattern fills (the
   path filled while the pattern is the fill colour, `/Pattern cs /P1 scn`), with the ID, size and data of
   the image as any other. They were not listed at all, though "a block for every image" was said. The

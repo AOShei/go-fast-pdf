@@ -455,3 +455,32 @@ func TestMarkingNotesPlaced(t *testing.T) {
 		t.Errorf("tagged:\n%q\nwant\n%q", got, want)
 	}
 }
+
+// TestSignatureValues: what a signature says of itself in words (who
+// signed, why, where, how to reach them) is an attribute note at its
+// field, named by its entry and with the field's name.
+func TestSignatureValues(t *testing.T) {
+	sig := "<< /Type /Sig /Filter /Adobe.PPKLite /Name (Jeanne Martin) /Reason (J'approuve ce document) /Location (Lyon) /ContactInfo (jeanne@example.com) /M (D:20260102030405+01'00') >>"
+	widget := "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [72 400 272 450] /V " + sig + " >>"
+	content := "BT /F1 12 Tf 72 700 Td (Above the signature.) Tj ET\nBT /F1 12 Tf 72 300 Td (Below the signature.) Tj ET\n"
+	doc := mustExtract(t, synthDoc{Pages: []synthPage{{Content: content, Extra: "/Annots [" + widget + "]"}}}.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		line := fmt.Sprintf("%s %q", b.Kind, b.Text)
+		if b.Kind == gofastcore.KindNote {
+			line += fmt.Sprintf(" %s %s field=%s", b.Attrs[gofastcore.AttrNoteType], b.Attrs["attribute"], b.Attrs[gofastcore.AttrField])
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		`paragraph "Above the signature."`,
+		`note "Jeanne Martin" attribute Name field=Signature1`,
+		`note "J'approuve ce document" attribute Reason field=Signature1`,
+		`note "Lyon" attribute Location field=Signature1`,
+		`note "jeanne@example.com" attribute ContactInfo field=Signature1`,
+		`paragraph "Below the signature."`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

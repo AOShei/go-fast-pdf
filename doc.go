@@ -301,10 +301,16 @@
 // other. Two more things an annotation holds are text, and are blocks
 // of their own:
 //
-//   - What is written in an annotation, which a viewer shows in a
-//     window beside the page or in a list: a block of kind note, of type
-//     comment, with its author and date where the file has them, after
-//     the other blocks of its page.
+//   - What is written in a markup annotation (a sticky note, a
+//     highlight, a stamp: ISO 32000-1, 12.5.6.2), which a viewer shows in
+//     a window beside the page or in a list: a block of kind note, of
+//     type comment, with its author and date where the file has them,
+//     after the other blocks of its page.
+//   - What an annotation that is not markup (a link, a screen, a 3D
+//     model) writes in its Contents, which describes it for a reader who
+//     cannot see it: a note of type attribute (gofastcore.NoteAttribute)
+//     with Attrs["attribute"] "Contents", at the place of the
+//     annotation, as the value of a field is.
 //   - The value of a form field whose appearance shows nothing, which a
 //     viewer would draw by itself: a paragraph at the place of the
 //     field, after the text that starts above it, with the full name of

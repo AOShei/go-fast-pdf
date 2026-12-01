@@ -366,3 +366,32 @@ func TestChoiceFieldOptions(t *testing.T) {
 		t.Errorf("page text %q", pageText(&doc.Parts[0]))
 	}
 }
+
+// TestNonMarkupContents: what an annotation that is not markup (a link, a
+// screen) writes in its Contents describes it for a reader who cannot
+// see it: an attribute note, where the annotation is, not a comment of a
+// reviewer at the end of the page.
+func TestNonMarkupContents(t *testing.T) {
+	content := "BT /F1 12 Tf 72 700 Td (The first paragraph, with a link in it.) Tj ET\n" +
+		"BT /F1 12 Tf 72 400 Td (The second paragraph, far below.) Tj ET\n"
+	annots := "<< /Type /Annot /Subtype /Link /Rect [72 695 300 715] /Contents (http://www.example.com) /A << /S /URI /URI (http://www.example.com) >> >>" +
+		"<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /Contents (A remark) /T (A. Reviewer) >>"
+	doc := mustExtract(t, synthDoc{Pages: []synthPage{{Content: content, Extra: "/Annots [" + annots + "]"}}}.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		line := fmt.Sprintf("%s %q", b.Kind, b.Text)
+		if ty := b.Attrs[gofastcore.AttrNoteType]; ty != "" {
+			line += " " + ty + " " + b.Attrs["attribute"]
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		`paragraph "The first paragraph, with a link in it."`,
+		`note "http://www.example.com" attribute Contents`,
+		`paragraph "The second paragraph, far below."`,
+		`note "A remark" comment `,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

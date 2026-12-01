@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **What a link (or another annotation that is not markup) writes in its `/Contents` is an `attribute`
+  note at its place**, with `Attrs["attribute"]` "Contents", as go-fast-html gives `aria-label` and
+  `title`. It was a reviewer's `comment` at the end of the page: TCPDF writes its address in every link's
+  Contents, and Word's accessible exports describe each link there. The markup annotations (ISO 32000-1,
+  12.5.6.2: sticky notes, highlights, stamps, ink) stay comments. Not markup: Link, Screen, Movie, 3D,
+  RichMedia, PrinterMark, TrapNet, Watermark.
 - **XPS: text after the end of the archive is kept**, in the stored part as `after_end`, as go-fast-ooxml
   keeps it and as a PDF's text after its last `%%EOF` is; the stored part has `input.trailing_data`.
   Only the number of bytes was said. **`input.trailing_data` is a warning**, for a PDF and an XPS

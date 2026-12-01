@@ -49,8 +49,10 @@ const (
 // with what is needed to put it among those that do.
 type extra struct {
 	block gofastcore.Block
-	// field is set for the value of a form field, which is put where
-	// its widget is. A note goes after everything else.
+	// field is set for what is put where its annotation is: the value
+	// of a form field, where its widget is, and text an annotation keeps
+	// for assistive technology (an attribute note). A comment goes after
+	// everything else.
 	field bool
 	// controls is the number of control characters removed from the
 	// names of the block, counted when it is kept. Those of its text are
@@ -184,6 +186,8 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		}
 	case sub.IsName("FreeText") && visible:
 		return // its text is what it shows
+	case nonMarkup[sub.NameString()]:
+		found[0], ok = attributeNote(a.Get("Contents"), "Contents", pa.notes.text)
 	default:
 		found[0], ok = note(f, a, pa.notes.text)
 	}
@@ -206,6 +210,33 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		pa.extras = append(pa.extras, x)
 		pa.notes.rm.add(int(x.controls))
 	}
+}
+
+// nonMarkup are the kinds of annotation that are not markup (ISO
+// 32000-1, 12.5.6.2): what one writes in its Contents is not a comment of
+// a reviewer but a description of it, for a reader who cannot see it
+// (as a link's, which Word's accessible exports write). A Popup is the
+// window of another annotation and a Widget a field: neither comes here.
+var nonMarkup = map[string]bool{
+	"Link": true, "Screen": true, "Movie": true, "3D": true, "RichMedia": true,
+	"PrinterMark": true, "TrapNet": true, "Watermark": true,
+}
+
+// attrAttribute names the attribute that an attribute note is the text
+// of (core's NoteAttribute).
+const attrAttribute = "attribute"
+
+// attributeNote is the text that an annotation or a field keeps in its
+// entry key for a reader who cannot see it, as a note of type attribute
+// put where the annotation is.
+func attributeNote(v syntax.Value, key string, text func(syntax.Value) (string, bool)) (extra, bool) {
+	s, ok := text(v)
+	if !ok || strings.TrimSpace(s) == "" {
+		return extra{}, ok
+	}
+	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: s}
+	b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: key}
+	return extra{block: b, field: true}, true
 }
 
 // note is the text of an annotation: what its author wrote in it.

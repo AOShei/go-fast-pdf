@@ -359,6 +359,12 @@ func checkContract(doc *gofastcore.Document, opts *gofastcore.Options) error {
 					if _, named := b.Attrs[gofastcore.AttrField]; !named {
 						return fmt.Errorf("%s: options of a field with attributes %v", where, b.Attrs)
 					}
+				case gofastcore.NoteAttribute:
+					// Text an annotation or a field keeps for a reader who
+					// cannot see it: the entry it is in names it.
+					if b.Attrs["attribute"] == "" {
+						return fmt.Errorf("%s: an attribute note with attributes %v", where, b.Attrs)
+					}
 				default:
 					return fmt.Errorf("%s: a note of type %q", where, b.Attrs[gofastcore.AttrNoteType])
 				}

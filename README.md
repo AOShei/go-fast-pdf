@@ -269,7 +269,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   a sticky note; what a link or
   another annotation that is not markup writes in its `/Contents` is an `attribute` note at its place; the value
   of a field that displays nothing is a block with the field's name; who signed a signature, why, where and
-  how to reach them are `attribute` notes at its field; the options of a list or combo box
+  how to reach them are `attribute` notes at its field, and so is a field's tooltip (`/TU`, what a screen
+  reader says for it); the options of a list or combo box
   are a `choices` note. What a sound, movie, RichMedia or 3D annotation writes as its note (`/Contents`) is
   read like any other note
 - **Outline, page labels, document information, attached files** - the metadata packet (XMP) gives the

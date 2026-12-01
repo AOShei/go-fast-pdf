@@ -87,6 +87,7 @@ type pageAnnots struct {
 	// what is left of its room goes back to the page (merge).
 	notes     reader
 	choicesOf map[string]bool
+	tipOf     map[string]bool // the fields whose alternate name was taken
 	extras    []extra
 	notesCut  bool
 	// The links, for spans and for images that are links, and what
@@ -219,15 +220,17 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 	case sub.IsName("Popup"):
 		return // the window of another annotation, whose text is that one's
 	case sub.IsName("Widget"):
+		// What the widget's field says of itself, read once here.
+		ff := fieldOf(f, a)
 		if !visible {
-			found[0], ok = fieldValue(f, a, pa.notes.text)
+			found[0], ok = fieldValueOf(f, a, ff, pa.notes.text)
 		}
 		// The options of a choice field, once for the field,
 		// however many widgets show it.
 		if ok {
-			if name := fieldOf(f, a).name; !pa.choicesOf[name] {
+			if name := ff.name; !pa.choicesOf[name] {
 				var x extra
-				x, ok = fieldChoices(f, a, pa.notes.text)
+				x, ok = fieldChoicesOf(f, ff, pa.notes.text)
 				found = append(found, x)
 				if x.block.Text != "" && name != "" {
 					if pa.choicesOf == nil {
@@ -239,7 +242,21 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		}
 		// What a signature says of itself, at its field.
 		if ok {
-			found, ok = signatureNotes(f, a, found, pa.notes.text)
+			found, ok = signatureNotes(ff, found, pa.notes.text)
+		}
+		// The field's alternate name (TU), which a reader who cannot see
+		// it hears for it, often its label: before its value, once for
+		// the field however many widgets show it.
+		if ok && !ff.tip.IsNull() && !pa.tipOf[ff.name] {
+			var x extra
+			if x, ok = attributeNote(ff.tip, "TU", pa.notes.text); ok && x.block.Text != "" {
+				x.block.Attrs[gofastcore.AttrField] = ff.name
+				found = append([]extra{x}, found...)
+				if pa.tipOf == nil {
+					pa.tipOf = map[string]bool{}
+				}
+				pa.tipOf[ff.name] = true
+			}
 		}
 	case sub.IsName("FreeText") && visible:
 		return // its text is what it shows
@@ -285,8 +302,7 @@ var signatureKeys = []string{"Name", "Reason", "Location", "ContactInfo"}
 // field's widget holds says of itself: an attribute note for each of
 // signatureKeys it has, named by the entry. The signature itself (its
 // bytes, its certificates) is not read.
-func signatureNotes(f *file.File, widget syntax.Value, found []extra, text func(syntax.Value) (string, bool)) ([]extra, bool) {
-	ff := fieldOf(f, widget)
+func signatureNotes(ff formField, found []extra, text func(syntax.Value) (string, bool)) ([]extra, bool) {
 	if !ff.kind.IsName("Sig") || !ff.value.IsDict() {
 		return found, true
 	}
@@ -428,6 +444,7 @@ func note(f *file.File, a syntax.Value, text func(syntax.Value) (string, bool)) 
 type formField struct {
 	name                 string // the full name, the names from the top joined by full stops
 	kind, value, options syntax.Value
+	tip                  syntax.Value // its alternate name (TU), what a screen reader says of it
 	flags                int64
 	controls             int64 // control characters removed from name
 }
@@ -454,6 +471,9 @@ func fieldOf(f *file.File, widget syntax.Value) formField {
 		}
 		if ff.options.IsNull() {
 			ff.options = f.Resolve(node.Get("Opt"))
+		}
+		if ff.tip.IsNull() {
+			ff.tip = node.Get("TU")
 		}
 		if !haveFlags {
 			if v := f.Resolve(node.Get("Ff")); !v.IsNull() {
@@ -486,7 +506,11 @@ const maxChoices = 4096
 // displayed. A reader who opens the list sees them, so the note is not
 // flagged for that.
 func fieldChoices(f *file.File, widget syntax.Value, text func(syntax.Value) (string, bool)) (extra, bool) {
-	ff := fieldOf(f, widget)
+	return fieldChoicesOf(f, fieldOf(f, widget), text)
+}
+
+// fieldChoicesOf is fieldChoices of the field ff, read already.
+func fieldChoicesOf(f *file.File, ff formField, text func(syntax.Value) (string, bool)) (extra, bool) {
 	if !ff.kind.IsName("Ch") {
 		return extra{}, true
 	}
@@ -519,7 +543,11 @@ func fieldChoices(f *file.File, widget syntax.Value, text func(syntax.Value) (st
 }
 
 func fieldValue(f *file.File, widget syntax.Value, text func(syntax.Value) (string, bool)) (extra, bool) {
-	ff := fieldOf(f, widget)
+	return fieldValueOf(f, widget, fieldOf(f, widget), text)
+}
+
+// fieldValueOf is fieldValue of a widget whose field ff is read already.
+func fieldValueOf(f *file.File, widget syntax.Value, ff formField, text func(syntax.Value) (string, bool)) (extra, bool) {
 	kind, value, options, flags := ff.kind, ff.value, ff.options, ff.flags
 
 	var out string

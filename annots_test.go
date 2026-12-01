@@ -484,3 +484,34 @@ func TestSignatureValues(t *testing.T) {
 		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestFieldTooltips: a form field's alternate name (TU), what a screen
+// reader says for it, is an attribute note at the field, before its
+// value, once however many widgets show the field.
+func TestFieldTooltips(t *testing.T) {
+	field := "<< /FT /Tx /T (city) /TU (City of residence) /V (Lyon) /Kids [2 0 R 3 0 R] >>"
+	widget := func(y int) string {
+		return fmt.Sprintf("<< /Type /Annot /Subtype /Widget /Parent 1 0 R /Rect [200 %d 400 %d] >>", y, y+20)
+	}
+	content := "BT /F1 12 Tf 72 705 Td (City:) Tj ET\nBT /F1 12 Tf 72 300 Td (The foot of the page.) Tj ET\n"
+	doc := mustExtract(t, synthDoc{Objects: []string{field, widget(700), widget(500)}, Catalog: "/AcroForm << /Fields [1 0 R] >>",
+		Pages: []synthPage{{Content: content, Extra: "/Annots [2 0 R 3 0 R]"}}}.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		line := fmt.Sprintf("%s %q", b.Kind, b.Text)
+		if b.Kind == gofastcore.KindNote {
+			line += fmt.Sprintf(" %s %s field=%s", b.Attrs[gofastcore.AttrNoteType], b.Attrs["attribute"], b.Attrs[gofastcore.AttrField])
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		`paragraph "City:"`,
+		`note "City of residence" attribute TU field=city`,
+		`paragraph "Lyon"`,
+		`paragraph "Lyon"`,
+		`paragraph "The foot of the page."`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

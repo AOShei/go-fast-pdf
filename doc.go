@@ -328,6 +328,9 @@
 //     is not text; what it says of itself in words (Name, Reason,
 //     Location, ContactInfo) is a note of type attribute each, at the
 //     field, with the field's name and the entry in Attrs["attribute"].
+//   - A field's alternate name (TU), what a screen reader says for it and
+//     often its label: a note of type attribute, Attrs["attribute"] "TU",
+//     with the field's name, before its value, once for the field.
 //   - The options of a choice field, a list box or a combo box: a note of
 //     type choices (gofastcore.NoteChoices), one option per line as it
 //     is displayed, in the order of the file, with the field's name,

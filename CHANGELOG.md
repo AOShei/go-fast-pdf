@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A form field's tooltip (`/TU`) is read**: its alternate name, what a screen reader says for it and
+  often its only label, as an `attribute` note (`attribute` "TU") with the field's name, before its value,
+  once for the field however many widgets show it, as go-fast-html gives `title`. The field of a widget
+  is read once for all of what is taken from it (it was read up to three times).
 - **What a signature says of itself is read**: its `/Name`, `/Reason`, `/Location` and `/ContactInfo`,
   each an `attribute` note at the signature field, with the field's name (`field`) and the entry
   (`attribute`), as go-fast-ooxml gives a signature line's. The signature itself is not read.

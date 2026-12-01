@@ -303,6 +303,8 @@ command take one as they take a PDF file. What a file is, is told by its content
   signature definition says its signature is to mean, as a `note`; the core properties as metadata
 - **What the file declares of display** - text with no fill, a fully transparent fill or an opacity of 0
   is `no_ink`; nothing else is looked at
+- **Text after the end of the archive** - kept in the stored part (`after_end`), with
+  `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
   keeps what stands before the break; text in a font the package lacks is still read
   (`xps.font_unreadable`); an encrypted package (rights management) is refused with what it is

@@ -67,8 +67,9 @@ type described struct {
 	stored    []gofastcore.Block
 	storedCut bool
 	// afterEnd is the number of bytes that follow the last %%EOF of the
-	// file, padding aside: 0 when nothing does.
-	afterEnd int
+	// file, or the end of the archive of an XPS document, padding aside:
+	// 0 when nothing does.
+	afterEnd int64
 }
 
 // describe reads what the document says about itself: its information,
@@ -170,7 +171,8 @@ func (f *File) describe() *described {
 
 		// --- what the file holds and shows nowhere ---
 		d.stored, d.storedCut = stored(in, catalog, md, facts.scripts, pk, &f.storedControls)
-		_, d.afterEnd, _ = afterEnd(in.AfterEnd())
+		_, tail, _ := afterEnd(in.AfterEnd())
+		d.afterEnd = int64(tail)
 
 	})
 	return &f.desc

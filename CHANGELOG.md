@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **XPS: text after the end of the archive is kept**, in the stored part as `after_end`, as go-fast-ooxml
+  keeps it and as a PDF's text after its last `%%EOF` is; the stored part has `input.trailing_data`.
+  Only the number of bytes was said. **`input.trailing_data` is a warning**, for a PDF and an XPS
+  document, as go-fast-ooxml gives it; it was info. Bytes that are not text are left out of the output,
+  and content left out is never info (core v0.2.0).
 - **go-fast-core v0.2.0 (schema 0.3)**, in place of v0.1.34. The JSON says `"schema_version": "0.3"`.
   - An attached file past `Limits.MaxDepth` is a cut like any other: core gives its stub
     `limit.exceeded` (error), no longer `child.not_extracted`.

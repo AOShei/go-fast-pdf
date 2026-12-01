@@ -319,13 +319,20 @@ func (f *File) warnings(active []actives, external []places, unread []unreads) [
 
 // trailingData returns the warning that data follows the last %%EOF of
 // the file, if it does.
+//
+// It is a warning, as go-fast-ooxml gives it: bytes that are not text
+// are not in the output, and content left out is never info.
 func (f *File) trailingData() (gofastcore.Warning, bool) {
-	n := f.describe().afterEnd
+	d := f.describe()
+	n := d.afterEnd
 	if n == 0 {
 		return gofastcore.Warning{}, false
 	}
-	return gofastcore.Warning{Code: gofastcore.WarnInputTrailingData, Severity: gofastcore.SeverityInfo,
-		Message: fmt.Sprintf("%d bytes follow the last %%%%EOF of the file", n)}, true
+	msg := fmt.Sprintf("%d bytes follow the last %%%%EOF of the file", n)
+	if f.x != nil {
+		msg = fmt.Sprintf("%d bytes follow the end of the archive", n)
+	}
+	return gofastcore.Warning{Code: gofastcore.WarnInputTrailingData, Severity: gofastcore.SeverityWarning, Message: msg}, true
 }
 
 // storedComes reports whether the document has a stored part with the

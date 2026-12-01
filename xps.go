@@ -102,6 +102,20 @@ func (f *File) describeFixed() {
 			*d = described{}
 		}
 	}()
+	// What follows the end of the archive: its text, when it is text, in
+	// the stored part, as go-fast-ooxml keeps it (input.trailing_data).
+	if data, total := f.x.Package().Trailing(); total > 0 {
+		text, n, _ := afterEnd(data)
+		// The package reads what follows the end whole: it finds the end
+		// in the last 64 KiB and some, and reads up to opc.MaxTrailing.
+		if n > 0 {
+			d.afterEnd = total
+		}
+		if text != "" {
+			d.stored = []gofastcore.Block{{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
+				Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredAfterEnd}}}
+		}
+	}
 	// The outline: the entries of the structure of each fixed document.
 	entries, cut, many, damaged := f.x.Outline(f.textLimit)
 	for _, e := range entries {
@@ -219,9 +233,10 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 				"the signature definitions of the document say more than is read of what their signatures are to mean")
 		}
 	}
-	if _, total := pkg.Trailing(); total > 0 {
-		add(gofastcore.SeverityInfo, gofastcore.WarnInputTrailingData,
-			fmt.Sprintf("%d bytes follow the end of the archive", total))
+	// Data after the end of the archive is told where its text is, in
+	// the stored part, and here when there is no such part to tell it.
+	if w, ok := f.trailingData(); ok && !f.storedComes() {
+		ws = append(ws, w)
 	}
 	refs, invalid := f.x.Unmapped()
 	if refs > 0 {

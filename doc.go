@@ -711,11 +711,14 @@
 //	                          annotation (its Contents) is read as of any
 //	                          other. An XPS document has no such content
 //	input.trailing_data       bytes other than padding follow the last
-//	                          %%EOF of the file; the message says how
-//	                          many. Their text, where they are text, is
-//	                          in the stored part (Attrs["stored"] is
-//	                          after_end), which then has the warning;
-//	                          otherwise the document has it
+//	                          %%EOF of the file, or the end of the
+//	                          archive of an XPS document; the message
+//	                          says how many. Their text, where they are
+//	                          text, is in the stored part
+//	                          (Attrs["stored"] is after_end), which then
+//	                          has the warning; otherwise the document
+//	                          has it. A warning, as go-fast-ooxml gives
+//	                          it: bytes that are not text are left out
 //	input.decrypted           the file was decrypted, and
 //	                          Metadata.Encrypted is set. The message
 //	                          names the security handler, its revision

@@ -368,7 +368,9 @@
 //     the field's name (form1.address.city). A value that the form
 //     also has in an ordinary field, as a static XFA form does, is read
 //     there and not said again. The template of the form, its captions
-//     and its static text, is not read.
+//     and its static text, is not read: a static form draws them on its
+//     pages, where they are read; that of a dynamic form is counted in
+//     input.unread_content.
 //   - What follows the last %%EOF of the file, padding aside, when it is
 //     text: UTF-8, or Latin-1 without control characters ("after_end").
 //     An update added to a file ends in a %%EOF of its own, so only what
@@ -685,6 +687,23 @@
 //	                          in an annotation that is also a form field
 //	                          once. In an XPS document, each element that
 //	                          names a resource outside the package
+//	input.unread_content      the document holds content of a kind that
+//	                          is not read: a sound or a movie annotation,
+//	                          a screen annotation that plays a rendition,
+//	                          a sound that an action plays (each an
+//	                          "audio or video clip", as go-fast-ooxml and
+//	                          go-fast-msbin name one), a RichMedia
+//	                          annotation, a 3D annotation ("3D model"),
+//	                          and the template of a dynamic XFA form, one
+//	                          whose catalog says NeedsRendering true. The
+//	                          message, worded by go-fast-core's
+//	                          UnreadContentMessage, gives each kind with
+//	                          how many there are; each annotation counts
+//	                          once however often it is listed, and a
+//	                          screen annotation once however many
+//	                          renditions play in it. The note of such an
+//	                          annotation (its Contents) is read as of any
+//	                          other. An XPS document has no such content
 //	input.trailing_data       bytes other than padding follow the last
 //	                          %%EOF of the file; the message says how
 //	                          many. Their text, where they are text, is
@@ -707,7 +726,8 @@
 //	                          the text above
 //
 // Scripts and actions are looked for on the pages that are extracted
-// and in the catalog and the form fields; no script is read.
+// and in the catalog and the form fields; no script is read. So are the
+// annotations and actions that input.unread_content counts.
 //
 // limit.exceeded, an error, reports what a limit cut of the output: of
 // the Limits, and of the fixed bounds of this package that SECURITY.md

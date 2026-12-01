@@ -191,10 +191,11 @@ type pageOut struct {
 	// lines are the lines of the page, when they were asked for.
 	lines []layout.Line
 	// What the page contributes to the document's warnings: whether it
-	// holds things meant to run, and its places that point outside the
-	// file.
+	// holds things meant to run, its places that point outside the file,
+	// and those that hold content of a kind that is not read.
 	active   bool
 	external places
+	unread   unreads
 	// fonts are the font programs the page uses, for a page of an XPS
 	// document: each is counted against the limit on decoded bytes once,
 	// with the first page that uses it (state.newFonts).

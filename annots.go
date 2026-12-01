@@ -108,6 +108,7 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 	out.scripts = append(out.scripts, pa.acts.scripts...)
 	out.active = out.active || pa.acts.active
 	out.external.addAll(pa.acts.external)
+	out.unread.addAll(pa.acts.unread)
 	limits.AddAll(&pa.cuts)
 }
 
@@ -139,9 +140,12 @@ func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
 		pa.note(a, shown)
 	}
 	at := &actionHost{host: obj}
+	self := place{obj: obj}
 	if obj == 0 {
 		at.host, at.at = hostAnnotation, int64(pa.page)<<32|int64(i)
+		self = place{host: at.host, at: at.at}
 	}
+	unreadAnnot(pa.f, a, self, &pa.acts.unread)
 	annotActions(pa.f, a, &pa.acts, at)
 }
 

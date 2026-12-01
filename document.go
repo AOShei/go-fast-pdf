@@ -50,9 +50,11 @@ type described struct {
 	label func(index int) string
 	// active says that the catalog or the form fields hold things that
 	// are meant to run, external the places in them that point outside
-	// the file.
+	// the file, unread those that hold content of a kind that is not
+	// read: a clip that their actions play, a dynamic XFA form.
 	active   bool
 	external places
+	unread   unreads
 	// attachments are the files attached to the document.
 	attachments []attachment
 	// outlineCut is set when the titles of the outline are more than
@@ -141,7 +143,10 @@ func (f *File) describe() *described {
 			facts.active = true
 		}
 		scanFields(in, in.Resolve(catalog.Get("AcroForm")).Get("Fields"), &facts)
-		d.active, d.external = facts.active, facts.external
+		if dynamicXFA(in, catalog) {
+			facts.unread.add(place{host: hostXFA}, unreadXFA)
+		}
+		d.active, d.external, d.unread = facts.active, facts.external, facts.unread
 
 		// --- attached files ---
 		walkTree(in, names.Get("EmbeddedFiles"), "Names", func(key, val syntax.Value) bool {
@@ -759,7 +764,7 @@ type place struct {
 // actionHost is the object that holds the actions being looked at: its
 // number, or for one that is no object of its own a code (one of the
 // host constants) and where it is; n counts the actions written in it
-// that point outside.
+// that are places: that point outside, or that hold a clip of their own.
 type actionHost struct {
 	host, at int64
 	n        int32
@@ -773,6 +778,7 @@ const (
 	hostAnnotation             // an annotation written in a page's list (at: page<<32 | its place)
 	hostField                  // a form field written in its parent's Kids (at: its order in the walk)
 	hostStream                 // a stream that is no object, on a page (at: the page's number)
+	hostXFA                    // the XFA form of the catalog's AcroForm
 )
 
 // placeKind is what a place points to, for the message.
@@ -798,27 +804,30 @@ var kindNames = [placeKinds][2]string{
 	placeXPS:    {"a resource outside the package", "resources outside the package"},
 }
 
-// places are places of a document that point outside it, each with what
-// it points to.
-type places map[place]placeKind
+// A placeSet holds places of a document, each once, with what it is.
+type placeSet[K any] map[place]K
 
 // add adds place p of kind k, which keeps the kind it was first given.
-func (ps *places) add(p place, k placeKind) {
+func (ps *placeSet[K]) add(p place, k K) {
 	if _, ok := (*ps)[p]; ok {
 		return
 	}
 	if *ps == nil {
-		*ps = places{}
+		*ps = placeSet[K]{}
 	}
 	(*ps)[p] = k
 }
 
 // addAll adds the places of q.
-func (ps *places) addAll(q places) {
+func (ps *placeSet[K]) addAll(q placeSet[K]) {
 	for p, k := range q {
 		ps.add(p, k)
 	}
 }
+
+// places are places of a document that point outside it, each with what
+// it points to.
+type places = placeSet[placeKind]
 
 // externalMessage is the message of input.external_reference for the
 // places of all the sets, each counted once; ok is false when there are
@@ -846,6 +855,100 @@ func externalMessage(sets ...places) (msg string, ok bool) {
 		}
 	}
 	return gofastcore.ExternalReferenceMessage(len(all), strings.Join(detail, ", ")), true
+}
+
+// unreadKind is a kind of content that the document holds and that is
+// not read, for input.unread_content.
+type unreadKind uint8
+
+const (
+	unreadClip      unreadKind = iota // a sound or movie annotation, a screen a rendition plays in, a sound an action holds
+	unreadRichMedia                   // a RichMedia annotation (Flash, video, 3D, by a player of its own)
+	unread3D                          // a 3D annotation: a model in U3D or PRC
+	unreadXFA                         // the template of a dynamic XFA form
+	unreadKinds
+)
+
+// unreadNames name each kind, for one and for any other number. A sound
+// or a video is an "audio or video clip", as go-fast-ooxml and
+// go-fast-msbin name one on a slide.
+var unreadNames = [unreadKinds]gofastcore.Unread{
+	unreadClip:      {One: "audio or video clip", Many: "audio or video clips"},
+	unreadRichMedia: {One: "RichMedia annotation", Many: "RichMedia annotations"},
+	unread3D:        {One: "3D model", Many: "3D models"},
+	unreadXFA:       {One: "XFA form template (dynamic form text not read)", Many: "XFA form templates (dynamic form text not read)"},
+}
+
+// unreads are the places of a document that hold content of a kind that
+// is not read: an annotation or a form, each once however often it is
+// listed or named.
+type unreads = placeSet[unreadKind]
+
+// unreadMessage is the message of input.unread_content for the places of
+// all the sets, each counted once, worded by core's UnreadContentMessage;
+// "" when there are none.
+func unreadMessage(sets ...unreads) string {
+	var all unreads
+	for _, us := range sets {
+		all.addAll(us)
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	items := make([]gofastcore.Unread, unreadKinds)
+	for k := range items {
+		items[k] = unreadNames[k]
+	}
+	for _, k := range all {
+		items[k].N++
+	}
+	return gofastcore.UnreadContentMessage(items)
+}
+
+// unreadAnnot adds annotation a, at p, to us when it holds content of a
+// kind that is not read: a sound, a movie, a RichMedia or a 3D
+// annotation. The text of its Contents is read all the same (pageAnnots.note).
+// A screen annotation is counted by the rendition that plays in it
+// (scanAction), and one that plays none holds nothing.
+func unreadAnnot(f *file.File, a syntax.Value, p place, us *unreads) {
+	if !a.IsDict() {
+		return
+	}
+	switch f.Resolve(a.Get("Subtype")).NameString() {
+	case "Sound", "Movie":
+		us.add(p, unreadClip)
+	case "RichMedia":
+		us.add(p, unreadRichMedia)
+	case "3D":
+		us.add(p, unread3D)
+	}
+}
+
+// dynamicXFA reports whether the catalog's form is a dynamic XFA form:
+// the catalog says that the document is to be made anew from its XFA
+// form when it is opened (NeedsRendering true, ISO 32000-1, table 28),
+// and the form has a template, which a stream of the whole form holds
+// and an array of its packets names. The pages of such a form show what
+// a viewer that cannot do it shows; the text of the form is in its
+// template, which is not read. A static XFA form (NeedsRendering false)
+// is drawn on its pages and read there.
+func dynamicXFA(f *file.File, catalog syntax.Value) bool {
+	if nr := f.Resolve(catalog.Get("NeedsRendering")); nr.Kind != syntax.Bool || nr.N != 1 {
+		return false
+	}
+	xfa := f.Resolve(f.Resolve(catalog.Get("AcroForm")).Get("XFA"))
+	switch xfa.Kind {
+	case syntax.Stream:
+		return true
+	case syntax.Array:
+		el := xfa.Elems()
+		for i := 0; i+1 < len(el); i += 2 {
+			if name := f.Resolve(el[i]); name.Kind == syntax.String && string(name.Data) == "template" {
+				return f.Resolve(el[i+1]).Kind == syntax.Stream
+			}
+		}
+	}
+	return false
 }
 
 // streamPlaces adds the streams through which page number page draws from
@@ -879,14 +982,15 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 	if !act.IsDict() || depth > maxActionChain {
 		return
 	}
-	outside := func(k placeKind) {
+	// self is the place of the action itself.
+	self := func() place {
 		if obj := file.RefNumber(raw); obj != 0 {
-			out.external.add(place{obj: obj}, k)
-			return
+			return place{obj: obj}
 		}
 		at.n++
-		out.external.add(place{host: at.host, at: at.at, n: at.n}, k)
+		return place{host: at.host, at: at.at, n: at.n}
 	}
+	outside := func(k placeKind) { out.external.add(self(), k) }
 	switch f.Resolve(act.Get("S")).NameString() {
 	case "JavaScript":
 		out.active = true
@@ -906,6 +1010,24 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 		outside(placeSubmit)
 	case "ImportData":
 		outside(placeImport)
+	case "Rendition":
+		// A rendition (R) is a media clip, or a choice of them, played in
+		// the screen annotation the action names (AN): counted once for
+		// that annotation, however many actions play in it. One that names
+		// none is counted as itself. An action that only stops, pauses or
+		// resumes a clip, or runs a script, has no rendition.
+		if f.Resolve(act.Get("R")).IsDict() {
+			if an := file.RefNumber(act.Get("AN")); an != 0 {
+				out.unread.add(place{obj: an}, unreadClip)
+			} else {
+				out.unread.add(self(), unreadClip)
+			}
+		}
+	case "Sound":
+		// A sound that the action plays, held in it.
+		if f.Resolve(act.Get("Sound")).Kind == syntax.Stream {
+			out.unread.add(self(), unreadClip)
+		}
 	}
 	switch next := act.Get("Next"); f.Resolve(next).Kind {
 	case syntax.Dict:

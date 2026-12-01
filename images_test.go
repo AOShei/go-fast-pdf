@@ -383,8 +383,9 @@ func TestImageHref(t *testing.T) {
 }
 
 // TestTilingPatternImages: an image drawn in the cell of a tiling pattern
-// is listed at the box of each area the pattern fills; the text of the
-// cell is not read.
+// is listed once on the page, at the box of the largest area the pattern
+// fills there (a texture of a chart's bars is one image, not one a bar);
+// the text of the cell is not read.
 func TestTilingPatternImages(t *testing.T) {
 	cell := pdftest.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << /XObject << /Im1 1 0 R >> /Font << /F1 5 0 R >> >>",
 		"q 20 0 0 20 0 0 cm /Im1 Do Q BT /F1 8 Tf 0 0 Td (cell text) Tj ET")
@@ -405,8 +406,9 @@ func TestTilingPatternImages(t *testing.T) {
 			t.Errorf("the text of the cell: %q", b.Text)
 		}
 	}
-	// The page is 792 high; boxes are from the top.
-	want := []string{"100 292 300 392", "350 642 450 692"}
+	// The page is 792 high; boxes are from the top. One image, at the
+	// larger area.
+	want := []string{"100 292 300 392"}
 	if strings.Join(boxes, ", ") != strings.Join(want, ", ") {
 		t.Errorf("images at %q, want %q", boxes, want)
 	}

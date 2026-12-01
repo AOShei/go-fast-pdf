@@ -20,12 +20,18 @@
 - **What a signature says of itself is read**: its `/Name`, `/Reason`, `/Location` and `/ContactInfo`,
   each an `attribute` note at the signature field, with the field's name (`field`) and the entry
   (`attribute`), as go-fast-ooxml gives a signature line's. The signature itself is not read.
-- **The images of a tiling pattern are listed**, each at the box of every area the pattern fills (the
-  path filled while the pattern is the fill colour, `/Pattern cs /P1 scn`), with the ID, size and data of
-  the image as any other. They were not listed at all, though "a block for every image" was said. The
-  cell is read once per pattern on a page (at most 256), for its images only: the text of a cell repeats
-  where the tiling puts it and is not read, nor its paths. Listing costs little: paths are followed for
-  their box only while a pattern is the fill colour.
+- **The images of a tiling pattern are listed**, once on a page, at the box of the largest area the
+  pattern fills there (the paths filled while it is the fill colour, `/Pattern cs /P1 scn`), with the ID,
+  size and data of the image as any other. They were not listed at all, though "a block for every image"
+  was said. Once a page, not once an area: patterns are textures more often than pictures, and one that
+  fills the 50 bars of a chart or the 150 rules of a table would be 50 or 150 image blocks; and not at a
+  box around all its areas, which put a table drawn with such rules under a picture and lost it. An image
+  that several patterns of a page tile (a chart gives each bar a pattern of its own, of one image) is
+  listed once. Over the tuning set, 38 images in 16 files: 2 a page in the charts of PDF.js's tracemonkey
+  paper and its variants, one a page in a table of `govdocs1-000/000012.pdf`. The cell is read once per
+  pattern on a page (at most 256), for its images only: the text of a cell repeats where the tiling puts
+  it and is not read, nor its paths. Listing costs little: paths are followed for their box only while a
+  pattern is the fill colour.
 - **The command has `-spans`**, as every go-fast command does: bold, italic and links as spans, and the
   names of destinations as anchors (`Options.Spans`).
 - **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs

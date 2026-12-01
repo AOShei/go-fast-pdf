@@ -251,15 +251,17 @@ type ExternalStream struct {
 type interp struct {
 	// What fills with a tiling pattern (pattern.go): the box of the path
 	// being built while a pattern is the colour of a fill, the box an
-	// image of a cell being read is placed at, and the images of each
-	// cell read, by the pattern's object number.
-	// withAF are the XObjects whose associated files were noted.
-	withAF map[uint32]bool
-
+	// image of a cell being read is placed at, and where the images of
+	// each cell read are in images, by the pattern's object number.
 	pathBox     [4]float64
 	pathHave    bool
 	patternFill *matrix
-	patternImgs map[uint32][]Image
+	patternAt   map[uint32][2]int
+	// patternImage is where each image object listed for a pattern is in
+	// images: listed once on a page, whatever pattern tiles it.
+	patternImage map[int64]int
+	// withAF are the XObjects whose associated files were noted.
+	withAF map[uint32]bool
 
 	f    *file.File
 	opts Options
@@ -580,7 +582,8 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.qOver, in.mcOver = 0, 0
 	in.pathHave, in.patternFill = false, nil
 	clear(in.withAF)
-	clear(in.patternImgs)
+	clear(in.patternAt)
+	clear(in.patternImage)
 	in.cuts.Reset()
 	clear(in.cutFonts)
 	clear(in.external)

@@ -703,7 +703,12 @@
 //	input.ambiguous           the file had to be read by scanning and
 //	                          defines an object more than once. The last
 //	                          definition is read, as it is the newest in
-//	                          a file that was saved in steps
+//	                          a file that was saved in steps. Or the
+//	                          cross-reference table of a hybrid section
+//	                          and its cross-reference stream (XRefStm)
+//	                          put an object in two places: a reader of
+//	                          tables only and one of streams read
+//	                          different objects; the table's is read
 //	input.active_content      JavaScript (in the name tree, on opening
 //	                          or closing, on a page, a link or a form
 //	                          field) or an action that starts a program.

@@ -136,6 +136,11 @@ type File struct {
 	// Rebuilt.
 	rebuilt   bool
 	redefined int
+	// hybrid holds, while the cross-reference stream of a hybrid section
+	// is read, where the section's table puts each object it has in use;
+	// disagree counts the objects the stream puts elsewhere (Disagree).
+	hybrid   map[int64]entry
+	disagree int
 
 	mu sync.Mutex
 	// warnings are the problems of the file, by their code (Warn).
@@ -544,9 +549,16 @@ func (f *File) readXRefTable(pos int) (syntax.Value, error) {
 		}
 	}
 	if at, ok := trailer.Get("XRefStm").Integer(); ok {
+		f.hybrid = make(map[int64]entry, len(entries))
+		for _, pe := range entries {
+			if pe.e.kind == entryOffset {
+				f.hybrid[pe.num] = pe.e
+			}
+		}
 		if _, err := f.readXRefStream(at); err != nil {
 			f.Warn(gofastcore.SeverityWarning, "pdf.xref_section_unreadable", err.Error())
 		}
+		f.hybrid = nil
 	}
 	for _, pe := range entries {
 		if pe.e.kind == entryFree {
@@ -628,6 +640,12 @@ func (f *File) readXRefStream(offset int64) (syntax.Value, error) {
 				e = entry{kind: entryCompressed, off: f2, idx: int32(f3)}
 			default:
 				continue // a type this reader does not know: treat as absent
+			}
+			// In a hybrid section, the table's entry for an object comes
+			// first; a reader that knows only tables reads it, one that
+			// reads the stream may take the stream's (Disagree).
+			if te, ok := f.hybrid[first+k]; ok && e.kind != entryFree && (te.kind != e.kind || te.off != e.off || te.idx != e.idx) {
+				f.disagree++
 			}
 			f.setEntry(first+k, e)
 		}

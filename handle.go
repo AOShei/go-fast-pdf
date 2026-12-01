@@ -290,6 +290,10 @@ func (f *File) warnings(active []actives, external []places, unread []unreads) [
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: message})
 	}
+	if n := f.f.Disagree(); n > 0 {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
+			fmt.Sprintf("the cross-reference table and the cross-reference stream of a hybrid section put %d objects in two places; where the table puts each was read", n))
+	}
 	if rebuilt, redefined := f.f.Rebuilt(); rebuilt && redefined > 0 {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
 			fmt.Sprintf("the cross-reference data is unusable and %d objects are defined more than once; the last definition of each was read", redefined))

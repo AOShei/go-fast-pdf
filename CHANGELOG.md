@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`input.ambiguous` when a hybrid file's cross-reference table and stream disagree**: an object that
+  the table of a section puts in one place and the stream it names (`/XRefStm`) in another is read
+  differently by a program that knows only tables and one that reads the stream. The message counts
+  such objects; the table's place is read, as before. A free entry of the table for an object the stream
+  places is how such files are written, and is not counted.
 - **Associated files (`/AF`) are attached files**: those of the catalog, of a page, of an annotation, of
   an XObject a page draws and of a structure element of its content (PDF 2.0, PDF/A-3) are handed to the
   `Child` extractor like the files of `EmbeddedFiles`, each once (by its object) however many of these

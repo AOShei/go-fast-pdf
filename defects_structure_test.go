@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	gofastcore "github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-pdf/internal/pdftest"
 )
 
@@ -45,7 +46,12 @@ func TestX1DamagedXRef(t *testing.T) {
 // hybridFile builds a hybrid-reference file: the catalog, page tree, font
 // and page are in an object stream that only the cross-reference stream
 // named by /XRefStm knows about.
-func hybridFile() []byte {
+func hybridFile() []byte { return hybrid(false) }
+
+// hybrid builds hybridFile; with disagree, its cross-reference stream
+// also puts object 4, the content of the page, in another place than
+// its table does.
+func hybrid(disagree bool) []byte {
 	var out bytes.Buffer
 	out.WriteString("%PDF-1.5\n")
 	offs := map[int]int{}
@@ -62,16 +68,29 @@ func hybridFile() []byte {
 		{3, pdftest.FontHelvetica},
 		{5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>"},
 	}
+	write(4, pdftest.Stream("", pdftest.TextPage("hybrid file")))
+	offs6 := out.Len() // object 6 comes next
 	var index, bodies strings.Builder
 	var rows []byte
 	for i, o := range packed {
 		fmt.Fprintf(&index, "%d %d ", o.n, bodies.Len())
 		bodies.WriteString(o.body + "\n")
+		if o.n == 5 && disagree {
+			// Object 4 at the offset of object 6: not where the table
+			// puts it.
+			rows = append(rows, 1, 0, 0, byte(offs6>>8), byte(offs6), 0, 0)
+		}
 		rows = append(rows, 2, 0, 0, 0, 6, 0, byte(i))
 	}
-	write(4, pdftest.Stream("", pdftest.TextPage("hybrid file")))
 	write(6, pdftest.Stream(fmt.Sprintf("/Type /ObjStm /N %d /First %d", len(packed), index.Len()), index.String()+bodies.String()))
-	write(7, pdftest.Stream("/Type /XRef /Size 8 /W [1 4 2] /Index [1 3 5 1] /Root 1 0 R", string(rows)))
+	if offs[6] != offs6 {
+		panic(fmt.Sprintf("object 6 at %d, not %d", offs[6], offs6))
+	}
+	idx := "1 3 5 1"
+	if disagree {
+		idx = "1 3 4 2"
+	}
+	write(7, pdftest.Stream("/Type /XRef /Size 8 /W [1 4 2] /Index ["+idx+"] /Root 1 0 R", string(rows)))
 	// The classic table lists only the objects a reader without support
 	// for cross-reference streams can use; the others are found through
 	// /XRefStm.
@@ -85,6 +104,19 @@ func hybridFile() []byte {
 
 func TestX2HybridFile(t *testing.T) {
 	textCase(t, "X2", hybridFile(), "hybrid file", withOracle)
+	// A table and a stream that agree are no ambiguity; one that puts an
+	// object elsewhere is, and the table's place is read.
+	doc := mustExtract(t, hybridFile(), nil)
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputAmbiguous); ok {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
+	doc = mustExtract(t, hybrid(true), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputAmbiguous); !ok || !strings.Contains(w.Message, "put 1 objects in two places") {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
+	if !strings.Contains(doc.Text(), "hybrid file") {
+		t.Errorf("text %q", doc.Text())
+	}
 }
 
 func TestX3XRefStreamVariants(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"github.com/AOShei/go-fast-core/envelope"
 	"github.com/AOShei/go-fast-pdf/internal/charset"
 	"github.com/AOShei/go-fast-pdf/internal/extract"
+	"github.com/AOShei/go-fast-pdf/internal/file"
 	"github.com/AOShei/go-fast-pdf/internal/layout"
 	"github.com/AOShei/go-fast-pdf/internal/xps"
 )
@@ -286,6 +287,8 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	var info xps.PageInfo
 	var res extract.Result
 	var controls removed
+	// What fixed bounds leave out of the page, reported at its end.
+	var limits file.Cuts
 	images := 0
 	var tags []tag
 	var tables *pageTables
@@ -307,7 +310,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 			// What the story fragments of the page declare of its
 			// elements, used as the structure tree of a tagged PDF is.
 			if m := info.Marks; m != nil {
-				tags, tables = fixedTags(m)
+				tags, tables = fixedTags(m, &limits)
 				lopts.Item = func(mcid int32) (int64, bool) {
 					if mcid >= 0 && int(mcid) < len(tags) {
 						return tags[mcid].item, tags[mcid].label
@@ -435,6 +438,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	if n := info.InvalidUTF8; n > 0 && err == nil {
 		part.Warnings = append(part.Warnings, invalidUTF8Warning(n))
 	}
+	warnCuts(part, &limits)
 	for k := range part.Warnings {
 		part.Warnings[k].Message = cleanString(part.Warnings[k].Message)
 	}
@@ -496,14 +500,17 @@ func (st *state) fixedImage(part *gofastcore.Part, ref imageRef) {
 // each, and the tables with their cells, which are then laid out, held
 // against the page and filled as those of a tagged PDF are (tables.go).
 // The cells and the tables are numbered from 1, in their order.
-func fixedTags(m *xps.Marks) ([]tag, *pageTables) {
+func fixedTags(m *xps.Marks, limits *file.Cuts) ([]tag, *pageTables) {
 	tags := make([]tag, len(m.Marks))
 	// A table larger than a table may be is not one: its text is laid
-	// out as the page sets it.
+	// out as the page sets it, and the page says so (tables.go).
 	usable := make([]bool, len(m.Tables))
 	any := false
 	for t, g := range m.Tables {
 		usable[t] = g.Rows > 0 && g.Cols > 0 && int64(g.Rows)*int64(g.Cols) <= maxTableCells
+		if g.Rows > 0 && g.Cols > 0 && !usable[t] {
+			limits.Add(boundTableCells, 1, 0)
+		}
 		any = any || usable[t]
 	}
 	for i := range m.Marks {

@@ -55,6 +55,9 @@ var (
 	boundHref = &file.Bound{Key: "link addresses", Message: func(n, _ int64) string {
 		return fmt.Sprintf("links whose address is longer than %d bytes were not kept (%d links)", maxHrefBytes, n)
 	}}
+	boundTableCells = &file.Bound{Key: "table cells", Message: func(n, _ int64) string {
+		return fmt.Sprintf("tables whose grid has more than %d cells (rows times columns) are not given as tables; the text of their cells is paragraphs (%d tables)", maxTableCells, n)
+	}}
 	boundAlt   = &file.Bound{Key: "figure descriptions", Message: file.CutMessage("descriptions of figures", "descriptions", maxAltBytes)}
 	boundMCIDs = &file.Bound{Key: "marked-content identifiers", Message: func(n, _ int64) string {
 		return fmt.Sprintf("marked-content identifiers of a page past %d were not looked up in the structure tree, for their roles, headings, table cells and figure descriptions; their text is read (%d identifiers)", maxPageMCIDs, n)

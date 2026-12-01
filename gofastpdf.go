@@ -333,7 +333,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 		rankOf = ordered.rank
 	}
 	// The tables of a tagged PDF that the page's content is in.
-	tables := w.structure.pageTables(tags)
+	tables := w.structure.pageTables(tags, &limits)
 	var exWorker *extract.Worker
 	var layWorker *layout.Worker
 	if ws != nil {

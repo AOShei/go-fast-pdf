@@ -32,7 +32,12 @@ import (
 // cover text or another merge is left out, its text staying where it is.
 // A table whose grid is larger than maxTableCells, or that the tree
 // gives no rows or no cells, is not one: its text is paragraphs, as
-// without the tree.
+// without the tree. The first is a cut (limit.exceeded on its page): the
+// grid that a table block gives is rows times columns, and the widest
+// row and the longest column make it, so it can grow as the square of
+// the cells the tree has (a row of n cells and n rows of one cell are
+// n times n). The bound is on that output, which is not linear in the
+// input.
 
 const (
 	// maxTableCells bounds the cells of the grid of a table, and
@@ -48,6 +53,9 @@ type gridCell struct {
 
 // tableGrid is the grid of a table as the structure tree gives it.
 type tableGrid struct {
+	// tooBig says that the grid has more than maxTableCells: it is not
+	// laid out, and its pages say so.
+	tooBig     bool
 	cells      map[int64]gridCell
 	rows, cols int32
 	// header says of each row whether it is a row of headers.
@@ -121,13 +129,13 @@ func (s *structure) readGrid(n int64) *tableGrid {
 		switch part := s.role(f.Resolve(k.el.Get("S")).NameString()); part {
 		case "TR":
 			if !addRow(k.el, false) {
-				return nil
+				return &tableGrid{tooBig: true}
 			}
 		case "THead", "TBody", "TFoot":
 			for _, r := range s.kids(k.el) {
 				if s.role(f.Resolve(r.el.Get("S")).NameString()) == "TR" {
 					if !addRow(r.el, part == "THead") {
-						return nil
+						return &tableGrid{tooBig: true}
 					}
 				}
 			}
@@ -140,8 +148,11 @@ func (s *structure) readGrid(n int64) *tableGrid {
 			g.header = append(g.header, false)
 		}
 	}
-	if g.rows == 0 || g.cols == 0 || len(g.cells) == 0 || int64(g.rows)*int64(g.cols) > maxTableCells {
+	if g.rows == 0 || g.cols == 0 || len(g.cells) == 0 {
 		return nil
+	}
+	if int64(g.rows)*int64(g.cols) > maxTableCells {
+		return &tableGrid{tooBig: true}
 	}
 	return g
 }
@@ -206,8 +217,8 @@ type pageTables struct {
 }
 
 // pageTables finds the tables that the content of a page is in; nil for
-// none.
-func (s *structure) pageTables(tags []tag) *pageTables {
+// none. A table too large to be one is counted in limits.
+func (s *structure) pageTables(tags []tag, limits *file.Cuts) *pageTables {
 	var pt *pageTables
 	var tableOf map[int64]int32 // made at the first cell: most pages have none
 	for i := range tags {
@@ -227,6 +238,10 @@ func (s *structure) pageTables(tags []tag) *pageTables {
 		if !ok {
 			g := s.grid(t.table)
 			k = -1
+			if g != nil && g.tooBig {
+				limits.Add(boundTableCells, 1, 0)
+				g = nil
+			}
 			if g != nil {
 				if pt == nil {
 					pt = &pageTables{cellOf: map[int64]int32{}}

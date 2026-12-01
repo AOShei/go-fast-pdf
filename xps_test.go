@@ -1219,6 +1219,20 @@ func TestXPSFragments(t *testing.T) {
 		}
 	}
 
+	// A table whose grid is larger than a table may be (a row over 1,025
+	// columns, and 300 rows) is its text, and the page says so.
+	frag = story("Content", `<TableStructure><TableRowStructure>`+cell(` ColumnSpan="1024"`, "c1")+cell("", "c2")+`</TableRowStructure><TableRowStructure>`+cell("", "c3")+cell("", "c4")+`</TableRowStructure>`+
+		strings.Repeat(`<TableRowStructure>`+cell("")+`</TableRowStructure>`, 298)+`</TableStructure>`)
+	doc = xpsExtract(t, nil, xpsStructured([]string{xpstest.Page(xpstest.XPS, 816, 1056, body)}, nil, "", []string{frag}).Bytes())
+	for i := range doc.Parts[0].Blocks {
+		if doc.Parts[0].Blocks[i].Kind == gofastcore.KindTable {
+			t.Errorf("a table past the bound: %q", xpsBlocks(&doc.Parts[0]))
+		}
+	}
+	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || !strings.Contains(w.Message, "(1 tables)") {
+		t.Errorf("a table past the bound: %+v", doc.Parts[0].Warnings)
+	}
+
 	// Fragments that break off: what stands before the damage is used,
 	// and the page says so.
 	page = xpstest.Page(xpstest.XPS, 816, 1056, g(96, 100, 16, "One line of the page,", `Name="a"`)+g(96, 120, 16, "and the next.", `Name="b"`))

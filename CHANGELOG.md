@@ -28,6 +28,13 @@
   said.** The first were dropped with their pages and no warning; they give `limit.exceeded` with their
   number. A document that the sequence names and the package does not have gives
   `input.stream_damaged` (warning), with how many. No XPS file of the shared corpus has either.
+- **A tagged table too large to be given as a table says so.** A table of the structure tree (or of an
+  XPS document's story fragments) whose grid is more than 262,144 cells, rows times columns, was read as
+  paragraphs with no warning; its page now has `limit.exceeded`, with the number of such tables. The
+  bound stays (unlike the 4,096-row bound on a table found by alignment, removed in v0.1.34's round): it
+  bounds the grid a table block gives, rows times columns, which the widest row and the longest column
+  make, so it grows as the square of the cells of the tree (a row of n cells and n rows of one cell are
+  n by n), not as the input. No file of the tuning set has such a table.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

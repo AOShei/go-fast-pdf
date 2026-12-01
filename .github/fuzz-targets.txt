@@ -20,6 +20,7 @@
 . FuzzPacket
 ./internal/file FuzzEnvelope
 . FuzzXFAData
+. FuzzSubstrings
 ./internal/function FuzzCalculator
 . FuzzImageData
 . FuzzSamplePNG

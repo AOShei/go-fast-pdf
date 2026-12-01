@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **What the metadata packet says beyond the document information is found without the quadratic.** A
+  value was looked for in every text said before it, which grows with each property kept: a packet of
+  64,000 values in four bags (3.5 MB) took 19.4 seconds. It is looked up so until that has cost 16 times
+  the size of the packet and of what was said, and then by an index of the packet's values and of the
+  items of their lists (Aho-Corasick, `substrings.go`), shown each text said once: the same packet 0.09
+  seconds (449.8 to 1.5 billion instructions, -99.7%); a packet of one bag of 16,000 values, 97 million
+  instructions as before. The values kept are the same: a test holds the index to the lookup on random
+  values that occur in each other often, and `FuzzSubstrings` to a search of each text (CI fuzzes it).
 - **The README has a "Not read" list for PDF**, as it had for XPS.
 - **`input.ambiguous` when a hybrid file's cross-reference table and stream disagree**: an object that
   the table of a section puts in one place and the stream it names (`/XRefStm`) in another is read

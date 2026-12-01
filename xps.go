@@ -438,7 +438,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}})
 			}
 		}
-		out.addNotes(extras)
+		out.addNotes(extras, nil)
 	}
 	switch {
 	case err != nil:

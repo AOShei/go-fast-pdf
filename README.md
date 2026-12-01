@@ -258,7 +258,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   request JPEG and JPEG 2000 data as it is in the file, and as PNG: samples of any depth in gray, RGB,
   CMYK, Lab or indexed colours, CCITT fax images and stencil masks, with soft masks and masks as alpha
 - **Forms and annotations** - what a filled form field, a stamp or a note on the page displays is read as
-  text of the page; what is written in a comment is a `note` block with its author and date; what a link or
+  text of the page; what is written in a comment is a `note` block with its author and date, after the text a
+  highlight, underline or strikeout marks (where a tagged PDF's tree puts it) and at the end of the page for
+  a sticky note; what a link or
   another annotation that is not markup writes in its `/Contents` is an `attribute` note at its place; the value
   of a field that displays nothing is a block with the field's name; the options of a list or combo box
   are a `choices` note. What a sound, movie, RichMedia or 3D annotation writes as its note (`/Contents`) is

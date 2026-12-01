@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The comment of a highlight, an underline, a strikeout or a squiggly line goes after the text it
+  marks**, as go-fast-ooxml puts a comment after the paragraph it is on (rule 9: only notes at a point of
+  the page go to its end). In a tagged PDF, after the content that comes before the annotation's `Annot`
+  element in the order of the structure tree; otherwise after the block that its `/QuadPoints` cover
+  most. One without either, sticky notes and stamps stay at the end of the page.
 - **What a link (or another annotation that is not markup) writes in its `/Contents` is an `attribute`
   note at its place**, with `Attrs["attribute"]` "Contents", as go-fast-html gives `aria-label` and
   `title`. It was a reviewer's `comment` at the end of the page: TCPDF writes its address in every link's

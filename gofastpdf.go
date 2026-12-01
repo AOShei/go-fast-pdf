@@ -409,7 +409,25 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// annotations and the values of its form fields.
 	extras, notesCut := pa.extrasOf()
 	pa.merge(&out, &limits, &notes)
-	out.addNotes(extras)
+	// A note of an annotation that marks text goes after the block that
+	// comes before the annotation in the order of the structure tree,
+	// where the tree places it (by the first content of each block).
+	tagged := func(sp int64) int {
+		if ordered == nil {
+			return -1
+		}
+		before := ordered.before(findNumber(f, w.structure.parentTree, sp))
+		best, rank := -1, int32(0)
+		for k := range min(len(part.Blocks), len(out.styles)) {
+			if mc := out.styles[k].Marked - 1; mc >= 0 {
+				if r := ordered.rank(mc); r > 0 && r <= before && r > rank {
+					best, rank = k, r
+				}
+			}
+		}
+		return best
+	}
+	out.addNotes(extras, tagged)
 	if notesCut {
 		noteWarning(part)
 	}

@@ -304,8 +304,13 @@
 //   - What is written in a markup annotation (a sticky note, a
 //     highlight, a stamp: ISO 32000-1, 12.5.6.2), which a viewer shows in
 //     a window beside the page or in a list: a block of kind note, of
-//     type comment, with its author and date where the file has them,
-//     after the other blocks of its page.
+//     type comment, with its author and date where the file has them.
+//     The note of one that marks text (a highlight, an underline, a
+//     strikeout, a squiggly line) goes after the block it marks: in a
+//     tagged PDF, after the content that comes before its Annot element
+//     in the order of the tree; otherwise after the block its
+//     QuadPoints cover most. The others (a sticky note, a stamp) stand
+//     at a point of the page, and go after its other blocks.
 //   - What an annotation that is not markup (a link, a screen, a 3D
 //     model) writes in its Contents, which describes it for a reader who
 //     cannot see it: a note of type attribute (gofastcore.NoteAttribute)

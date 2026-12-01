@@ -395,3 +395,63 @@ func TestNonMarkupContents(t *testing.T) {
 		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestMarkingNotesPlaced: the note of a highlight, an underline, a
+// strikeout or a squiggly line goes after the text it marks, as a
+// comment on a passage does; a sticky note stays at the end of the page.
+// In a tagged PDF the structure tree's Annot element places it: after
+// the content before it in the tree's order.
+func TestMarkingNotesPlaced(t *testing.T) {
+	content := "BT /F1 12 Tf 72 700 Td (The first paragraph of the page.) Tj ET\n" +
+		"BT /F1 12 Tf 72 500 Td (The second paragraph, in the middle.) Tj ET\n" +
+		"BT /F1 12 Tf 72 300 Td (The third paragraph, at the foot.) Tj ET\n"
+	// QuadPoints over the second paragraph's line.
+	quads := "/QuadPoints [72 512 300 512 72 498 300 498]"
+	highlight := "<< /Type /Annot /Subtype /Highlight /Rect [72 498 300 512] " + quads + " /Contents (Check this) /T (A. Reviewer) >>"
+	sticky := "<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /Contents (A general remark) >>"
+	order := func(doc *gofastcore.Document) []string {
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			got = append(got, b.Text)
+		}
+		return got
+	}
+	doc := mustExtract(t, synthDoc{Pages: []synthPage{{Content: content, Extra: "/Annots [" + sticky + highlight + "]"}}}.bytes(), nil)
+	want := []string{"The first paragraph of the page.", "The second paragraph, in the middle.", "Check this", "The third paragraph, at the foot.", "A general remark"}
+	if got := order(doc); !reflect.DeepEqual(got, want) {
+		t.Errorf("untagged:\n%q\nwant\n%q", got, want)
+	}
+	for _, kind := range []string{"Underline", "StrikeOut", "Squiggly"} {
+		doc := mustExtract(t, synthDoc{Pages: []synthPage{{Content: content, Extra: "/Annots [" + sticky + strings.Replace(highlight, "Highlight", kind, 1) + "]"}}}.bytes(), nil)
+		if got := order(doc); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n%q", kind, got)
+		}
+	}
+	// Without QuadPoints, or marking nothing on the page: at the end.
+	doc = mustExtract(t, synthDoc{Pages: []synthPage{{Content: content, Extra: "/Annots [" + strings.Replace(highlight, quads, "", 1) + "]"}}}.bytes(), nil)
+	if got := order(doc); got[len(got)-1] != "Check this" {
+		t.Errorf("no QuadPoints: %q", got)
+	}
+
+	// Tagged: the tree puts the Annot element after the first paragraph,
+	// though the highlight's boxes are over the second.
+	tagged := "/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (The first paragraph of the page.) Tj ET EMC\n" +
+		"/P << /MCID 1 >> BDC BT /F1 12 Tf 72 500 Td (The second paragraph, in the middle.) Tj ET EMC\n" +
+		"/P << /MCID 2 >> BDC BT /F1 12 Tf 72 300 Td (The third paragraph, at the foot.) Tj ET EMC\n"
+	objects := []string{
+		"<< /Type /StructTreeRoot /K 2 0 R /ParentTree 3 0 R >>",
+		"<< /Type /StructElem /S /Document /P 1 0 R /K [4 0 R 7 0 R 5 0 R 6 0 R] >>",
+		"<< /Nums [0 [4 0 R 5 0 R 6 0 R] 1 7 0 R] >>",
+		"<< /Type /StructElem /S /P /P 2 0 R /K 0 >>",
+		"<< /Type /StructElem /S /P /P 2 0 R /K 1 >>",
+		"<< /Type /StructElem /S /P /P 2 0 R /K 2 >>",
+		"<< /Type /StructElem /S /Annot /P 2 0 R /K << /Type /OBJR /Obj 8 0 R >> >>",
+		strings.Replace(highlight, "/Contents", "/StructParent 1 /Contents", 1),
+	}
+	doc = mustExtract(t, synthDoc{Objects: objects, Catalog: "/StructTreeRoot 1 0 R /MarkInfo << /Marked true >>",
+		Pages: []synthPage{{Content: tagged, Extra: "/StructParents 0 /Annots [8 0 R]"}}}.bytes(), nil)
+	want = []string{"The first paragraph of the page.", "Check this", "The second paragraph, in the middle.", "The third paragraph, at the foot."}
+	if got := order(doc); !reflect.DeepEqual(got, want) {
+		t.Errorf("tagged:\n%q\nwant\n%q", got, want)
+	}
+}

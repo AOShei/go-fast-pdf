@@ -3,6 +3,7 @@ package gofastpdf
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,15 @@ type extra struct {
 	// for assistive technology (an attribute note). A comment goes after
 	// everything else.
 	field bool
+	// marks are the boxes on the page of the text that a highlight, an
+	// underline, a strikeout or a squiggly line marks (its QuadPoints),
+	// and structParent its key in the structure tree's parent tree, -1
+	// for none: its note goes after the text it marks (addNotes).
+	marking      bool
+	marks        []gofastcore.Rect
+	structParent int64
+	// placed is set once addNotes has put it among the page's blocks.
+	placed bool
 	// controls is the number of control characters removed from the
 	// names of the block, counted when it is kept. Those of its text are
 	// counted as it is read (reader.text).
@@ -195,6 +205,14 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		pa.notesCut = true
 		return
 	}
+	if marking[f.Resolve(a.Get("Subtype")).NameString()] && found[0].block.Text != "" {
+		found[0].marking = true
+		found[0].marks = quadBoxes(f, a.Get("QuadPoints"), pa.m)
+		found[0].structParent = -1
+		if k, ok := f.Resolve(a.Get("StructParent")).Integer(); ok {
+			found[0].structParent = k
+		}
+	}
 	for _, x := range found {
 		if x.block.Text == "" {
 			continue
@@ -210,6 +228,70 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		pa.extras = append(pa.extras, x)
 		pa.notes.rm.add(int(x.controls))
 	}
+}
+
+// marking are the markup annotations that mark text of the page: their
+// note goes after the text they mark, as a comment on a passage of a
+// word processor does, not at the end of the page with the notes that
+// stand at a point of it (sticky notes, stamps).
+var marking = map[string]bool{"Highlight": true, "Underline": true, "StrikeOut": true, "Squiggly": true}
+
+// maxQuads bounds the quadrilaterals of one annotation that are looked
+// at to place its note.
+const maxQuads = 1024
+
+// quadBoxes are the boxes on the page of the quadrilaterals of
+// QuadPoints, eight numbers to each.
+func quadBoxes(f *file.File, v syntax.Value, m [6]float64) []gofastcore.Rect {
+	q := f.Resolve(v).Elems()
+	var out []gofastcore.Rect
+	for i := 0; i+8 <= len(q) && len(out) < maxQuads; i += 8 {
+		x0, y0, x1, y1 := 1e9, 1e9, -1e9, -1e9
+		for k := 0; k < 8; k += 2 {
+			x, y := f.Resolve(q[i+k]).Number(), f.Resolve(q[i+k+1]).Number()
+			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		}
+		box := rectOnPage(f, syntax.Value{Kind: syntax.Array, List: []syntax.Value{num(x0), num(y0), num(x1), num(y1)}}, m)
+		if box.X1 > box.X0 && box.Y1 > box.Y0 {
+			out = append(out, box)
+		}
+	}
+	return out
+}
+
+// markedBlock returns the block of the page that the note x of an
+// annotation that marks text goes after: by the order of the structure
+// tree where it places the annotation, else the block that its boxes
+// cover most. ok is false when there is none, or x marks no text.
+func markedBlock(blocks []gofastcore.Block, x *extra, tagged func(int64) int) (at int, ok bool) {
+	if !x.marking {
+		return 0, false
+	}
+	if tagged != nil && x.structParent >= 0 {
+		if k := tagged(x.structParent); k >= 0 && k < len(blocks) {
+			return k, true
+		}
+	}
+	best, most := -1, 0.0
+	for k := range blocks {
+		b := blocks[k].Loc.BBox
+		area := 0.0
+		for _, q := range x.marks {
+			w, h := min(b.X1, q.X1)-max(b.X0, q.X0), min(b.Y1, q.Y1)-max(b.Y0, q.Y0)
+			if w > 0 && h > 0 {
+				area += w * h
+			}
+		}
+		if area > most {
+			best, most = k, area
+		}
+	}
+	return best, best >= 0
+}
+
+// num is a number as a value of the file.
+func num(x float64) syntax.Value {
+	return syntax.Value{Kind: syntax.Real, N: int64(math.Float64bits(x))}
 }
 
 // nonMarkup are the kinds of annotation that are not markup (ISO
@@ -453,10 +535,13 @@ func rectOnPage(f *file.File, v syntax.Value, m [6]float64) (r gofastcore.Rect) 
 // addNotes puts the blocks that do not come from the page's content
 // among those that do: the value of a field after the last block that
 // starts above the middle of its widget, which for a form is the label
-// before it; the notes after everything, in the order of the file. It
-// keeps what refers to blocks by their place pointing at the same
-// blocks.
-func (out *pageOut) addNotes(extras []extra) {
+// before it; the note of an annotation that marks text after the block
+// it marks (tagged gives, for one the structure tree places, the block
+// before it in the tree's order, -1 for none; otherwise the block its
+// boxes cover most); the other notes after everything, in the order of
+// the file. It keeps what refers to blocks by their place pointing at
+// the same blocks.
+func (out *pageOut) addNotes(extras []extra, tagged func(structParent int64) int) {
 	if len(extras) == 0 {
 		return
 	}
@@ -472,6 +557,12 @@ func (out *pageOut) addNotes(extras []extra) {
 	for i := range extras {
 		x := &extras[i]
 		if !x.field {
+			if at, ok := markedBlock(blocks, x, tagged); ok {
+				r := x.block.Loc.BBox
+				fields = append(fields, placed{at: at + 1, y: r.Y0, x: r.X0, block: &x.block})
+				x.placed = true
+				continue
+			}
 			notes++
 			continue
 		}
@@ -507,7 +598,7 @@ func (out *pageOut) addNotes(extras []extra) {
 		}
 	}
 	for i := range extras {
-		if !extras[i].field {
+		if !extras[i].field && !extras[i].placed {
 			merged = append(merged, extras[i].block)
 		}
 	}

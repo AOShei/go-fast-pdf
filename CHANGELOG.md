@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **go-fast-core v0.1.33**, in place of v0.1.31. Of what core changed since, `ExternalReferenceMessage`
+  reaches go-fast-pdf (below). The rest needs nothing new: `fieldcode` reads Word fields; rules 8 and 9 were
+  met (v0.6.7); `Image.Href` is for a picture that is itself a link, and a PDF link is an area of the page,
+  not a picture's; rule 10 is for one frame or shape that holds a picture and text, which a PDF page and an
+  XPS page do not declare; and a tagged table's header rows could already be all its rows.
+
 ## v0.6.7 (2026-11-30)
 
 go-fast-core v0.1.31. Nothing of go-fast-pdf changes but the pin: no file of the corpora gives another

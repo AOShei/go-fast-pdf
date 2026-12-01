@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The README has a "Not read" list for PDF**, as it had for XPS.
 - **`input.ambiguous` when a hybrid file's cross-reference table and stream disagree**: an object that
   the table of a section puts in one place and the stream it names (`/XRefStm`) in another is read
   differently by a program that knows only tables and one that reads the stream. The message counts

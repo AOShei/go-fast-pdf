@@ -11,15 +11,15 @@ import (
 func showOperand(s *Scanner, o Operand) string {
 	switch o.Kind {
 	case Number:
-		return fmt.Sprint(o.Float())
+		return fmt.Sprint(s.Float(o))
 	case Name:
-		return "/" + string(o.Raw)
+		return "/" + string(s.Raw(o))
 	case String, HexString:
-		return fmt.Sprintf("%q", o.AppendString(nil))
+		return fmt.Sprintf("%q", s.AppendString(nil, o))
 	case Dict:
-		return "<<" + strings.TrimSpace(string(o.Raw)) + ">>"
+		return "<<" + strings.TrimSpace(string(s.Raw(o))) + ">>"
 	case Other:
-		return "~" + string(o.Raw)
+		return "~" + string(s.Raw(o))
 	case Array:
 		var parts []string
 		for _, e := range s.Elems(o) {
@@ -202,8 +202,8 @@ func FuzzScanner(f *testing.F) {
 				t.Fatalf("more operators than bytes")
 			}
 			for _, a := range args {
-				a.Float()
-				a.AppendString(nil)
+				s.Float(a)
+				s.AppendString(nil, a)
 				s.Elems(a)
 			}
 			_ = op

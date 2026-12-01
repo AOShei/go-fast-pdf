@@ -30,7 +30,7 @@ func (s *Scanner) nextRef() (op []byte, args []Operand, ok bool) {
 			tok := data[start:s.pos]
 			switch string(tok) {
 			case "true", "false", "null":
-				s.push(Operand{Kind: Other, Raw: tok})
+				s.push(raw(Other, start, s.pos))
 				continue
 			case "BI":
 				s.inlineImage()
@@ -67,9 +67,9 @@ func trace(streams [][]byte, next func(*Scanner) ([]byte, []Operand, bool)) stri
 			}
 			fmt.Fprintf(&b, "%q:", op)
 			for _, a := range args {
-				fmt.Fprintf(&b, " %d%q", a.Kind, a.Raw)
+				fmt.Fprintf(&b, " %d%q", a.Kind, s.Raw(a))
 				for _, e := range s.Elems(a) {
-					fmt.Fprintf(&b, " [%d%q]", e.Kind, e.Raw)
+					fmt.Fprintf(&b, " [%d%q]", e.Kind, s.Raw(e))
 				}
 			}
 			if string(op) == "BI" {

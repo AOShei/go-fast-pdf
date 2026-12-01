@@ -40,11 +40,11 @@ func (in *interp) inlineImage(scan *content.Scanner, args []content.Operand) {
 		if key.Kind != content.Name {
 			continue
 		}
-		switch string(key.Raw) {
+		switch string(scan.Raw(key)) {
 		case "W", "Width":
-			img.Width = val.Float()
+			img.Width = scan.Float(val)
 		case "H", "Height":
-			img.Height = val.Float()
+			img.Height = scan.Float(val)
 		}
 	}
 	if in.opts.InlineDicts || in.opts.InlineData {

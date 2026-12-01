@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The operands of a content stream hold no pointer**: where its text is in the stream, not a slice of
+  it (`content.Operand`; the scanner gives the text, `Scanner.Raw`, `Float`, `AppendString`). The stack of
+  operands costs the garbage collector nothing to look through, and an operand is 32 bytes, not 40. The
+  text of operands read before a stream ends, for an operator in the next one, is kept by the scanner
+  for the page. Instructions (bench/compare.sh, best of 3): the scanner -10.7%, extraction -0.6% to -1.3%
+  (`gutenprint-manual` -1.3%), XPS unchanged; the output is the same.
 - **The values of form fields are placed by a search**: the last block that starts above a field's middle
   is found among the blocks sorted by their tops, not by looking at every block for every field (up to
   65,536 fields times the blocks of the page). A page of 60,000 fields and 1,000 blocks: 4.43 to 3.90

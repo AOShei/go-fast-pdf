@@ -98,6 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	images := flags.String("images", "meta", "images: meta (a block for each, with where it is and how large), data (their bytes too) or none")
 	workers := flags.Int("workers", 0, "pages read at a time (default: one per processor)")
 	offPage := flags.Bool("exclude-off-page", false, "leave out the text that is wholly outside the visible box of its page")
+	spans := flags.Bool("spans", false, "report bold, italic and the like, and links, as spans; with them the names of destinations are anchors")
 	// The flags for the renderers, which every go-fast command has.
 	renderFlags := gofastcore.AddRenderFlags(flags)
 	flags.Lookup("stored").Usage += "; a PDF file has macro, custom_property, custom_xml, form_field and after_end"
@@ -127,7 +128,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	opts := &gofastcore.Options{Workers: *workers, Password: *password}
+	opts := &gofastcore.Options{Workers: *workers, Password: *password, Spans: *spans}
 	render := &gofastcore.RenderOptions{}
 	renderFlags.Apply(render)
 	switch *format {

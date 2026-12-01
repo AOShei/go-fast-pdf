@@ -103,6 +103,9 @@ gofastpdf --exclude-display=hidden --format text document.pdf
 # Text that is wholly outside the visible box of its page left out, of JSON too
 gofastpdf --exclude-off-page document.pdf
 
+# Bold, italic and links as spans, and the names of destinations as anchors
+gofastpdf --spans document.pdf
+
 # Text with the running headers and footers, the scripts and the stored part,
 # and a line before each page saying which it is
 gofastpdf --furniture --stored --part-markers --format text document.pdf

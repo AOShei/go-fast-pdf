@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The command has `-spans`**, as every go-fast command does: bold, italic and links as spans, and the
+  names of destinations as anchors (`Options.Spans`).
 - **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs
   to the image, as its ID does). In a tagged PDF, the link annotation that the `Link` element holding the
   image's `Figure` refers to (OBJR); otherwise a link annotation that covers the image by the rule that

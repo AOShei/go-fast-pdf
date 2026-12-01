@@ -89,11 +89,14 @@ type pageAnnots struct {
 	choicesOf map[string]bool
 	extras    []extra
 	notesCut  bool
-	// The links, when spans are asked for, and what bounds cut of them.
-	spans bool
+	// The links, for spans and for images that are links, and what
+	// bounds cut of them.
 	dests *destinations
 	cuts  file.Cuts
 	links []layout.Link
+	// linkObjs is the object number of each link's annotation, 0 for one
+	// written in the page's list.
+	linkObjs []int64
 	// The files attached to the page and the actions of its annotations,
 	// which the page takes after its own (merge).
 	acts pageOut
@@ -101,11 +104,11 @@ type pageAnnots struct {
 
 // newPageAnnots is the pageAnnots of page p, or nil when p has no
 // annotations: a page without them pays nothing for them.
-func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, spans bool, dests *destinations) *pageAnnots {
+func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, dests *destinations) *pageAnnots {
 	if len(f.Resolve(p.Dict().Get("Annots")).Elems()) == 0 {
 		return nil
 	}
-	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, spans: spans, dests: dests}
+	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, dests: dests}
 }
 
 // merge gives the page what was taken from its annotations: their
@@ -125,6 +128,43 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 }
 
 // linksOf, extrasOf: what pa took, none when there is no pa.
+// imageHref returns where an image at box links to: the link annotation
+// that a tagged PDF's Link element holds with the image's figure (objs,
+// the annotations the element refers to), else a link whose box covers
+// the image by the rule that makes a word the text of a link (the most
+// of it, of several); "" for none.
+func (pa *pageAnnots) imageHref(box gofastcore.Rect, objs []int64) string {
+	if pa == nil {
+		return ""
+	}
+	for _, obj := range objs {
+		for i, o := range pa.linkObjs {
+			if o == obj && obj != 0 {
+				return pa.links[i].Href
+			}
+		}
+	}
+	return imageLink(box, pa.links)
+}
+
+// imageLink returns the address of the link whose box covers an image at
+// box by the rule that makes a word the text of a link, the one that
+// covers the most of it of several; "" for none.
+func imageLink(box gofastcore.Rect, links []layout.Link) string {
+	href, most := "", 0.0
+	for _, l := range links {
+		for _, r := range l.Boxes {
+			if !layout.Linked(box, r) {
+				continue
+			}
+			if area := (min(box.X1, r.X1) - max(box.X0, r.X0)) * (min(box.Y1, r.Y1) - max(box.Y0, r.Y0)); area > most {
+				href, most = l.Href, area
+			}
+		}
+	}
+	return href
+}
+
 func (pa *pageAnnots) linksOf() []layout.Link {
 	if pa == nil {
 		return nil
@@ -143,10 +183,11 @@ func (pa *pageAnnots) extrasOf() ([]extra, bool) {
 // (0 for one written in the page's list), whose appearance showed text
 // when shown is set.
 func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
-	if pa.spans {
-		if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
-			pa.links = append(pa.links, l)
-		}
+	// The links: for spans, and for an image that is a link, whatever
+	// Options.Spans says.
+	if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
+		pa.links = append(pa.links, l)
+		pa.linkObjs = append(pa.linkObjs, obj)
 	}
 	if !pa.notesCut {
 		pa.note(a, shown)

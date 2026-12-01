@@ -393,3 +393,34 @@ func clipText(s string, n int) string {
 	}
 	return s[:n]
 }
+
+// linkAnnots returns the annotations that the nearest Link element above
+// el (el included) refers to, by their object numbers (its kids that are
+// object references, OBJR): the links that the content of el is the
+// text or the picture of. None when no Link element is above it.
+func (s *structure) linkAnnots(el syntax.Value) []int64 {
+	if s == nil {
+		return nil
+	}
+	f := s.f
+	for hops := 0; hops < maxStructHops; hops++ {
+		e := f.Resolve(el)
+		if !e.IsDict() || f.Resolve(e.Get("Type")).IsName("StructTreeRoot") {
+			return nil
+		}
+		if s.role(f.Resolve(e.Get("S")).NameString()) == "Link" {
+			var objs []int64
+			var one [1]syntax.Value
+			for _, k := range s.kList(e, &one) {
+				if kid := f.Resolve(k); kid.IsDict() && f.Resolve(kid.Get("Type")).IsName("OBJR") {
+					if n := file.RefNumber(kid.Get("Obj")); n != 0 {
+						objs = append(objs, n)
+					}
+				}
+			}
+			return objs
+		}
+		el = e.Get("P")
+	}
+	return nil
+}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs
+  to the image, as its ID does). In a tagged PDF, the link annotation that the `Link` element holding the
+  image's `Figure` refers to (OBJR); otherwise a link annotation that covers the image by the rule that
+  makes a word the text of a link, of several the one that covers the most of it. In an XPS document, a
+  path or canvas with a `NavigateUri` around the image. The links of a page are now read without spans
+  too, for this.
 - **The comment of a highlight, an underline, a strikeout or a squiggly line goes after the text it
   marks**, as go-fast-ooxml puts a comment after the paragraph it is on (rule 9: only notes at a point of
   the page go to its end). In a tagged PDF, after the content that comes before the annotation's `Annot`

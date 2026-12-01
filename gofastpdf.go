@@ -302,7 +302,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// form fields, the text of which notes takes; the files attached and
 	// the actions, after those of the page itself.
 	notes := reader{f: f, room: maxPageNoteBytes, rm: &controls}
-	pa := newPageAnnots(f, p, m, notes, opts.Spans, w.dests)
+	pa := newPageAnnots(f, p, m, notes, w.dests)
 	var annot func(int, int64, syntax.Value, bool)
 	if pa != nil {
 		annot = pa.annot
@@ -342,10 +342,16 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
 		Use: func(c *extract.Content) {
+			// The links of the page's annotations, read by now, make
+			// spans only when they are asked for.
+			var links []layout.Link
+			if opts.Spans {
+				links = pa.linksOf()
+			}
 			// Made here, where nothing outside holds it: it stays off the heap.
 			lopts := layout.Options{
 				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
-				Spans: opts.Spans, Links: pa.linksOf(), Heading: headingOf, Item: itemOf, Rank: rankOf,
+				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
 				OnPage: e.NoOffPageText,
 			}
 			tables.options(tags, &lopts)
@@ -364,6 +370,14 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 					}
 					if tags != nil {
 						lay.Styles[k].Marked = c.Images[i].MCID + 1
+					}
+					// An image that is a link (Image.Href).
+					if img := lay.Blocks[k].Image; img != nil {
+						var objs []int64
+						if mc := c.Images[i].MCID; ordered != nil && mc >= 0 && int(mc) < len(ordered.elems) {
+							objs = w.structure.linkAnnots(ordered.elems[mc])
+						}
+						img.Href = pa.imageHref(lay.Blocks[k].Loc.BBox, objs)
 					}
 					out.images = append(out.images, imageRef{block: int32(k), obj: c.Images[i].Obj, inline: c.Images[i].Inline,
 						dict: c.Images[i].Dict, data: c.Images[i].Data})

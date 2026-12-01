@@ -326,3 +326,58 @@ func TestColourFunctionBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestImageHref: an image that is a link has its address in Image.Href,
+// whatever Options.Spans says: the link whose box covers it, by the rule
+// that makes a word the text of a link, or in a tagged PDF the link that
+// the Link element holding its figure refers to.
+func TestImageHref(t *testing.T) {
+	img := "q 50 0 0 50 300 500 cm BI /W 1 /H 1 /CS /G /BPC 8 ID x EI Q\n"
+	text := "BT /F1 12 Tf 72 700 Td (A line of text above the picture.) Tj ET\n"
+	link := func(rect, action string) string {
+		return "<< /Type /Annot /Subtype /Link /Rect [" + rect + "] /A " + action + " >>"
+	}
+	href := func(doc *gofastcore.Document) (out []string) {
+		for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+			if b.Kind == gofastcore.KindImage && b.Image != nil {
+				out = append(out, b.Image.Href)
+			}
+		}
+		return out
+	}
+	over := link("300 500 350 550", "<< /S /URI /URI (https://example.com/picture) >>")
+	beside := link("72 300 120 320", "<< /S /URI /URI (https://example.com/elsewhere) >>")
+	toPage := link("295 495 355 555", "<< /S /GoTo /D [5 0 R /Fit] >>")
+	for _, c := range []struct {
+		name string
+		doc  synthDoc
+		want string
+	}{
+		{"a link over the image", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + beside + over + "]"}}}, "https://example.com/picture"},
+		{"a link elsewhere", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + beside + "]"}}}, ""},
+		{"a link to a page", synthDoc{Pages: []synthPage{{Content: text + img, Extra: "/Annots [" + toPage + "]"}}}, "#page=1"},
+	} {
+		for _, spans := range []bool{false, true} {
+			doc := mustExtract(t, c.doc.bytes(), &gofastcore.Options{Spans: spans})
+			if got := href(doc); len(got) != 1 || got[0] != c.want {
+				t.Errorf("%s, spans %v: %q, want %q", c.name, spans, got, c.want)
+			}
+		}
+	}
+
+	// Tagged: the Link element holds the figure and refers to an
+	// annotation whose box is not over the image.
+	objects := []string{
+		"<< /Type /StructTreeRoot /K 2 0 R /ParentTree 3 0 R >>",
+		"<< /Type /StructElem /S /Document /P 1 0 R /K [4 0 R] >>",
+		"<< /Nums [0 [6 0 R]] >>",
+		"<< /Type /StructElem /S /Link /P 2 0 R /K [6 0 R << /Type /OBJR /Obj 5 0 R >>] >>",
+		strings.Replace(beside, "/Type /Annot", "/Type /Annot /StructParent 1", 1),
+		"<< /Type /StructElem /S /Figure /P 4 0 R /K 0 >>",
+	}
+	doc := mustExtract(t, synthDoc{Objects: objects, Catalog: "/StructTreeRoot 1 0 R /MarkInfo << /Marked true >>",
+		Pages: []synthPage{{Content: text + "/Figure << /MCID 0 >> BDC " + img + "EMC\n", Extra: "/StructParents 0 /Annots [5 0 R]"}}}.bytes(), nil)
+	if got := href(doc); len(got) != 1 || got[0] != "https://example.com/elsewhere" {
+		t.Errorf("tagged: %q", got)
+	}
+}

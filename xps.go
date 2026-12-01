@@ -322,11 +322,22 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				Worker: &ws.lay, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
 				Spans: opts.Spans, OnPage: e.NoOffPageText,
 			}
-			// The links of the page, where they are as it is displayed.
+			// The links of the page, where they are as it is displayed:
+			// for spans when they are asked for, and for an image that is
+			// a link (Image.Href) whatever Options.Spans says.
+			// An address is cleaned where it is used.
+			var links []layout.Link
 			for i := range info.Links {
 				l := &info.Links[i]
-				lopts.Links = append(lopts.Links, layout.Link{Href: cleanText(l.Href, &controls),
+				links = append(links, layout.Link{Href: l.Href,
 					Boxes: []gofastcore.Rect{{X0: l.Box[0], Y0: info.Height - l.Box[3], X1: l.Box[2], Y1: info.Height - l.Box[1]}}})
+			}
+			if opts.Spans {
+				lopts.Links = make([]layout.Link, len(links))
+				for i, l := range links {
+					l.Href = cleanText(l.Href, &controls)
+					lopts.Links[i] = l
+				}
 			}
 			// What the story fragments of the page declare of its
 			// elements, used as the structure tree of a tagged PDF is.
@@ -370,17 +381,25 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				if alt := c.Images[i].Alt; alt != "" {
 					lay.Blocks[k].Text = strings.TrimSpace(fixedText(alt, &controls))
 				}
+				if img := lay.Blocks[k].Image; img != nil {
+					if href := imageLink(lay.Blocks[k].Loc.BBox, links); href != "" {
+						img.Href = cleanText(href, &controls)
+					}
+				}
 				out.images = append(out.images, imageRef{block: int32(k), part: c.Images[i].Name})
 			}
-		}}, &res, &ws.xps, &info, opts.Spans)
+		}}, &res, &ws.xps, &info, true)
 	for _, p := range info.External {
 		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
 	}
 	out.fonts = info.Fonts
 	// The names the document lists as addressable on the page, each
-	// once, where they are as the page is displayed.
+	// once, where they are as the page is displayed, with spans.
 	var seen map[string]bool
 	for i := range info.Anchors {
+		if !opts.Spans {
+			break
+		}
 		a := &info.Anchors[i]
 		name := cleanText(a.Name, &controls)
 		if len(name) > maxAnchorBytes {

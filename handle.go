@@ -566,9 +566,10 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 // ctx if that ended it.
 func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) error {
 	pages := f.hi - f.lo
-	if f.opts.Spans {
-		w.dests = f.describe().dests
-	}
+	// The links of the pages go where the destinations say: for spans,
+	// and for an image that is a link (Image.Href), which is given
+	// whatever Options.Spans says.
+	w.dests = f.describe().dests
 	w.structure = f.describe().structure
 	workers := f.opts.Workers
 	if workers <= 0 {
@@ -790,9 +791,10 @@ func (p *Page) read(w want) (pageOut, error) {
 	if f.closed.Load() {
 		return pageOut{}, ErrClosed
 	}
-	if f.opts.Spans {
-		w.dests = f.describe().dests
-	}
+	// The links of the pages go where the destinations say: for spans,
+	// and for an image that is a link (Image.Href), which is given
+	// whatever Options.Spans says.
+	w.dests = f.describe().dests
 	w.structure = f.describe().structure
 	out := f.readPage(p.n-1, w, nil)
 	st := f.newState()

@@ -108,7 +108,9 @@
 // text, on a path or on the Canvas around them) makes the words it
 // covers a link, to the address as written or, for a place of the
 // document, to "#page=N"; and a name the document lists as addressable
-// is the Loc.Anchor of the block that begins there.
+// is the Loc.Anchor of the block that begins there. An image that such
+// an element covers has the address in Image.Href, with spans or
+// without.
 //
 // The story fragments of a page are used as the structure tree of a
 // tagged PDF is. Lines the fragments declare to be one paragraph are
@@ -522,6 +524,14 @@
 //     tenth more time on pages of text, up to a third on short
 //     documents. With Spans, the names of the destinations of the
 //     document are also anchors: see "Anchors".
+//
+//     An image that is a link has its address in Image.Href whatever
+//     Spans says, as the image's own: the link that a tagged PDF's Link
+//     element holds with the image's figure, else a link annotation
+//     that covers the image by the rule that makes a word its text (of
+//     several, the one that covers the most of it). An XPS image is a
+//     link when the path that draws it, or what is around it, names an
+//     address.
 //
 // # Text
 //

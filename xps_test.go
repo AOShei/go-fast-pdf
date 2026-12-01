@@ -1576,3 +1576,24 @@ func TestXPSScannerCuts(t *testing.T) {
 		t.Error("an ordinary page has limit.exceeded")
 	}
 }
+
+// TestXPSImageHref: an image drawn by a path that is a link has its
+// address in Image.Href, whatever Options.Spans says.
+func TestXPSImageHref(t *testing.T) {
+	img := `<Path Data="M 96,100 L 296,100 L 296,200 L 96,200 Z" FixedPage.NavigateUri="https://example.com/picture"><Path.Fill><ImageBrush ImageSource="/Resources/a.png" Viewbox="0,0,1,1" Viewport="0,0,1,1"/></Path.Fill></Path>` +
+		xpstest.Glyphs(96, 300, 16, "Text below the picture.", "")
+	pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, img))
+	pkg.Add("Resources/a.png", xpsPNG(t, 4, 4))
+	for _, spans := range []bool{false, true} {
+		doc := xpsExtract(t, &gofastcore.Options{Spans: spans}, pkg.Bytes())
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Image != nil {
+				got = append(got, b.Image.Href)
+			}
+		}
+		if len(got) != 1 || got[0] != "https://example.com/picture" {
+			t.Errorf("spans %v: %q", spans, got)
+		}
+	}
+}

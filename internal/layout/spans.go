@@ -61,7 +61,7 @@ func (b *builder) spansOf(res *Result, final []int32) {
 			links:
 				for _, l := range b.opts.Links {
 					for _, r := range l.Boxes {
-						if linked(box, r) {
+						if Linked(box, r) {
 							w.href = l.Href
 							break links
 						}
@@ -78,11 +78,12 @@ func (b *builder) spansOf(res *Result, final []int32) {
 	}
 }
 
-// linked reports whether a word, at w, is text of a link whose box is r:
+// Linked reports whether a word, at w, is text of a link whose box is r:
 // along the line they share half of the word or half of the box, and
 // across it a third of the lower of the two. A link over a raised
-// footnote number at the end of a word makes the word a link.
-func linked(w, r gofastcore.Rect) bool {
+// footnote number at the end of a word makes the word a link. An image
+// is a link by the same rule.
+func Linked(w, r gofastcore.Rect) bool {
 	along := min(w.X1, r.X1) - max(w.X0, r.X0)
 	across := min(w.Y1, r.Y1) - max(w.Y0, r.Y0)
 	return along > 0 && across > 0 && (along >= 0.5*(w.X1-w.X0) || along >= 0.5*(r.X1-r.X0)) &&

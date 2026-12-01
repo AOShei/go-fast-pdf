@@ -246,16 +246,17 @@ func (pa *pageAnnots) note(a syntax.Value, shown bool) {
 		}
 		// The field's alternate name (TU), which a reader who cannot see
 		// it hears for it, often its label: before its value, once for
-		// the field however many widgets show it.
-		if ok && !ff.tip.IsNull() && !pa.tipOf[ff.name] {
+		// the field however many widgets show it (a widget of a group of
+		// radio buttons can have one of its own: each is said once).
+		if tip := f.Resolve(ff.tip); ok && tip.Kind == syntax.String && !pa.tipOf[ff.name+"\x00"+string(tip.Data)] {
+			if pa.tipOf == nil {
+				pa.tipOf = map[string]bool{}
+			}
+			pa.tipOf[ff.name+"\x00"+string(tip.Data)] = true
 			var x extra
-			if x, ok = attributeNote(ff.tip, "TU", pa.notes.text); ok && x.block.Text != "" {
+			if x, ok = attributeNote(tip, "TU", pa.notes.text); ok && x.block.Text != "" {
 				x.block.Attrs[gofastcore.AttrField] = ff.name
 				found = append([]extra{x}, found...)
-				if pa.tipOf == nil {
-					pa.tipOf = map[string]bool{}
-				}
-				pa.tipOf[ff.name] = true
 			}
 		}
 	case sub.IsName("FreeText") && visible:

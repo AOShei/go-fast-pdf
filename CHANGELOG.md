@@ -15,7 +15,8 @@
   or a part of it, and not also embedded by name, was neither extracted nor listed.
 - **A form field's tooltip (`/TU`) is read**: its alternate name, what a screen reader says for it and
   often its only label, as an `attribute` note (`attribute` "TU") with the field's name, before its value,
-  once for the field however many widgets show it, as go-fast-html gives `title`. The field of a widget
+  once for the field however many widgets show it (each radio button of a group can have its own, each
+  said once), as go-fast-html gives `title`. The field of a widget
   is read once for all of what is taken from it (it was read up to three times).
 - **What a signature says of itself is read**: its `/Name`, `/Reason`, `/Location` and `/ContactInfo`,
   each an `attribute` note at the signature field, with the field's name (`field`) and the entry

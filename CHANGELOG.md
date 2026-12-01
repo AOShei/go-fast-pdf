@@ -7,6 +7,26 @@
   met (v0.6.7); `Image.Href` is for a picture that is itself a link, and a PDF link is an area of the page,
   not a picture's; rule 10 is for one frame or shape that holds a picture and text, which a PDF page and an
   XPS page do not declare; and a tagged table's header rows could already be all its rows.
+- **`input.external_reference` gives the number of places that point outside the document**, worded by
+  core's `ExternalReferenceMessage` as in every go-fast library, with what they are as its detail: `3
+  references to files or addresses outside the document (a stream whose data is in another file, actions
+  that go to other files or start them); nothing was fetched`. It said only "the document refers to files or
+  addresses outside itself other than by links". What raises the warning does not change. A place is
+  counted once however often it is drawn or named (core's README): a stream or an action by its object
+  number, so that an image drawn on every page is one; an action written inside an annotation or a form
+  field by that object and its order there, so that a button that is both a field and an annotation, read
+  as each, is one; in an XPS document each element that names a resource outside the package, by its part
+  and its place in it, so that one in a resource dictionary that several pages read is one. A page read
+  twice through a `File` counts nothing twice. The kinds: a stream whose data is in another file, a page
+  of another document drawn on a page (a reference XObject), an action that goes to another file or starts
+  one (`GoToR`, `Launch` naming a file), one that sends a form (`SubmitForm`), one that loads data
+  (`ImportData`), and for XPS a resource outside the package.
+- Over the corpora (the 1,650 files of the public corpus, 1,089 tuning and 561 held out; 1,617 more of
+  the soak sets and the fixtures; the 18 XPS and Factur-X files of the shared corpus), JSON against main:
+  the same 22 files have the warning as before, and only its message changes (4 tuning files, 3 held-out,
+  15 others); 1 to 18 places each. Of the 19 not held out, 17 have actions that go to other files or
+  start them and 2 an action that sends a form. Every other file gives the same output. The message is
+  the same with 1 worker and with 8.
 
 ## v0.6.7 (2026-11-30)
 

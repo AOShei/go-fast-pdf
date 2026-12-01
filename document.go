@@ -48,9 +48,11 @@ type described struct {
 	// label gives the label of the page with an index from 0, nil when
 	// the file has no page labels.
 	label func(index int) string
-	// active and external say that the catalog or the form fields hold
-	// things that are meant to run or that point outside the file.
-	active, external bool
+	// active says that the catalog or the form fields hold things that
+	// are meant to run, external the places in them that point outside
+	// the file.
+	active   bool
+	external places
 	// attachments are the files attached to the document.
 	attachments []attachment
 	// outlineCut is set when the titles of the outline are more than
@@ -129,10 +131,11 @@ func (f *File) describe() *described {
 
 		// --- things that run, and things outside the file ---
 		var facts pageOut
-		if open := in.Resolve(catalog.Get("OpenAction")); open.IsDict() {
-			scanAction(in, open, &facts, 0)
+		at := &actionHost{host: hostCatalog}
+		if open := catalog.Get("OpenAction"); in.Resolve(open).IsDict() {
+			scanAction(in, open, &facts, at, 0)
 		}
-		scanActions(in, catalog.Get("AA"), &facts)
+		scanActions(in, catalog.Get("AA"), &facts, at)
 		names := in.Resolve(catalog.Get("Names"))
 		if js := in.Resolve(names.Get("JavaScript")); js.IsDict() && (len(in.Resolve(js.Get("Names")).Elems()) > 0 || len(in.Resolve(js.Get("Kids")).Elems()) > 0) {
 			facts.active = true
@@ -704,9 +707,9 @@ func (st *state) child(ctx context.Context, a *attachment) (doc *gofastcore.Docu
 }
 
 // annotActions looks at annotation a of a page for two things: a file
-// attached to the page, and actions. What the annotations say is read
-// by pageAnnots.note.
-func annotActions(f *file.File, a syntax.Value, out *pageOut) {
+// attached to the page, and actions, which at says the annotation holds.
+// What the annotations say is read by pageAnnots.note.
+func annotActions(f *file.File, a syntax.Value, out *pageOut, at *actionHost) {
 	if !a.IsDict() {
 		return
 	}
@@ -719,23 +722,145 @@ func annotActions(f *file.File, a syntax.Value, out *pageOut) {
 		return
 	}
 	if act := a.Get("A"); !act.IsNull() {
-		scanAction(f, f.Resolve(act), out, 0)
+		scanAction(f, act, out, at, 0)
 	}
 	if aa := a.Get("AA"); !aa.IsNull() {
-		scanActions(f, aa, out)
+		scanActions(f, aa, out, at)
 	}
 }
 
 // scanActions looks at a dictionary of additional actions (/AA): each
-// of its values is an action.
-func scanActions(f *file.File, v syntax.Value, out *pageOut) {
+// of its values is an action, held by at.
+func scanActions(f *file.File, v syntax.Value, out *pageOut, at *actionHost) {
 	aa := f.Resolve(v)
 	if !aa.IsDict() {
 		return
 	}
 	for i := 0; i < aa.Entries() && i < 64; i++ {
 		_, act := aa.Entry(i)
-		scanAction(f, f.Resolve(act), out, 0)
+		scanAction(f, act, out, at, 0)
+	}
+}
+
+// A place is a place of the document that points outside it, as core's
+// README counts them for input.external_reference: each object that
+// does, once however often it is drawn or named, by its number (obj),
+// or for an XPS document the part and the offset of the element (part,
+// obj); an action written inside another object, by the object that
+// holds it (host, at) and its order among those actions of it that
+// point outside (n). An annotation that is also a form field is read
+// twice, as each, in the same order: its actions count once.
+type place struct {
+	obj, host, at int64
+	n             int32
+	part          string
+}
+
+// actionHost is the object that holds the actions being looked at: its
+// number, or for one that is no object of its own a code (one of the
+// host constants) and where it is; n counts the actions written in it
+// that point outside.
+type actionHost struct {
+	host, at int64
+	n        int32
+}
+
+// Codes of the places that are not objects of their own, negative to
+// stand apart from object numbers.
+const (
+	hostCatalog    = -1 - iota // the catalog: OpenAction, AA
+	hostPage                   // a page written in the page tree (at: its number)
+	hostAnnotation             // an annotation written in a page's list (at: page<<32 | its place)
+	hostField                  // a form field written in its parent's Kids (at: its order in the walk)
+	hostStream                 // a stream that is no object, on a page (at: the page's number)
+)
+
+// placeKind is what a place points to, for the message.
+type placeKind uint8
+
+const (
+	placeData   placeKind = iota // a stream whose data is in another file
+	placePage                    // a page of another document drawn on this one
+	placeGo                      // an action that goes to another file or starts one
+	placeSubmit                  // an action that sends a form
+	placeImport                  // an action that loads data
+	placeXPS                     // an element of an XPS page that names a resource outside the package
+	placeKinds
+)
+
+// kindNames are the names of each kind of place, one and several.
+var kindNames = [placeKinds][2]string{
+	placeData:   {"a stream whose data is in another file", "streams whose data is in other files"},
+	placePage:   {"a page of another document drawn on a page", "pages of other documents drawn on pages"},
+	placeGo:     {"an action that goes to another file or starts one", "actions that go to other files or start them"},
+	placeSubmit: {"an action that sends a form", "actions that send forms"},
+	placeImport: {"an action that loads data from a file", "actions that load data from files"},
+	placeXPS:    {"a resource outside the package", "resources outside the package"},
+}
+
+// places are places of a document that point outside it, each with what
+// it points to.
+type places map[place]placeKind
+
+// add adds place p of kind k, which keeps the kind it was first given.
+func (ps *places) add(p place, k placeKind) {
+	if _, ok := (*ps)[p]; ok {
+		return
+	}
+	if *ps == nil {
+		*ps = places{}
+	}
+	(*ps)[p] = k
+}
+
+// addAll adds the places of q.
+func (ps *places) addAll(q places) {
+	for p, k := range q {
+		ps.add(p, k)
+	}
+}
+
+// externalMessage is the message of input.external_reference for the
+// places of all the sets, each counted once; ok is false when there are
+// none. It is worded by core's ExternalReferenceMessage, as in every
+// go-fast library, with what they point to as its detail.
+func externalMessage(sets ...places) (msg string, ok bool) {
+	var all places
+	for _, ps := range sets {
+		all.addAll(ps)
+	}
+	if len(all) == 0 {
+		return "", false
+	}
+	var count [placeKinds]int
+	for _, k := range all {
+		count[k]++
+	}
+	var detail []string
+	for k, n := range count {
+		switch {
+		case n == 1:
+			detail = append(detail, kindNames[k][0])
+		case n > 1:
+			detail = append(detail, kindNames[k][1])
+		}
+	}
+	return gofastcore.ExternalReferenceMessage(len(all), strings.Join(detail, ", ")), true
+}
+
+// streamPlaces adds the streams through which page number page draws from
+// outside the file to ps.
+func streamPlaces(ps *places, page int, streams []extract.ExternalStream) {
+	for _, s := range streams {
+		p := place{obj: s.Obj}
+		if s.Obj == 0 {
+			p = place{host: hostStream, at: int64(page)}
+		}
+		k := placeData
+		if s.Ref {
+			k = placePage
+		}
+		ps.add(p, k)
 	}
 }
 
@@ -745,9 +870,22 @@ func scanActions(f *file.File, v syntax.Value, out *pageOut) {
 // JavaScript and Launch make something run. Launch, GoToR, SubmitForm
 // and ImportData reach outside the document. A URI action is an
 // ordinary link and is neither.
-func scanAction(f *file.File, act syntax.Value, out *pageOut, depth int) {
+//
+// raw is the action as it is written: a reference gives the place its
+// object number; an action written in the object that holds it (at) is
+// a place of that object.
+func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, depth int) {
+	act := f.Resolve(raw)
 	if !act.IsDict() || depth > maxActionChain {
 		return
+	}
+	outside := func(k placeKind) {
+		if obj := file.RefNumber(raw); obj != 0 {
+			out.external.add(place{obj: obj}, k)
+			return
+		}
+		at.n++
+		out.external.add(place{host: at.host, at: at.at, n: at.n}, k)
 	}
 	switch f.Resolve(act.Get("S")).NameString() {
 	case "JavaScript":
@@ -760,20 +898,24 @@ func scanAction(f *file.File, act syntax.Value, out *pageOut, depth int) {
 	case "Launch":
 		out.active = true
 		if act.Has("F") || act.Has("Win") || act.Has("Mac") || act.Has("Unix") {
-			out.external = true
+			outside(placeGo)
 		}
-	case "GoToR", "SubmitForm", "ImportData":
-		out.external = true
+	case "GoToR":
+		outside(placeGo)
+	case "SubmitForm":
+		outside(placeSubmit)
+	case "ImportData":
+		outside(placeImport)
 	}
-	switch next := f.Resolve(act.Get("Next")); next.Kind {
+	switch next := act.Get("Next"); f.Resolve(next).Kind {
 	case syntax.Dict:
-		scanAction(f, next, out, depth+1)
+		scanAction(f, next, out, at, depth+1)
 	case syntax.Array:
-		for i, n := range next.List {
+		for i, n := range f.Resolve(next).List {
 			if i >= maxActionChain {
 				break
 			}
-			scanAction(f, f.Resolve(n), out, depth+1)
+			scanAction(f, n, out, at, depth+1)
 		}
 	}
 }
@@ -798,10 +940,14 @@ func scanFields(f *file.File, fields syntax.Value, out *pageOut) {
 		if !field.IsDict() {
 			continue
 		}
-		if act := field.Get("A"); !act.IsNull() {
-			scanAction(f, f.Resolve(act), out, 0)
+		at := &actionHost{host: file.RefNumber(ref)}
+		if at.host == 0 {
+			at.host, at.at = hostField, int64(n)
 		}
-		scanActions(f, field.Get("AA"), out)
+		if act := field.Get("A"); !act.IsNull() {
+			scanAction(f, act, out, at, 0)
+		}
+		scanActions(f, field.Get("AA"), out, at)
 		stack = append(stack, f.Resolve(field.Get("Kids")).Elems()...)
 	}
 	if len(stack) > 0 {

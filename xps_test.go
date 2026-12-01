@@ -954,6 +954,31 @@ func TestXPSExternal(t *testing.T) {
 	}
 }
 
+// TestXPSExternalCount: each element that names a resource outside the
+// package is a place, counted once: one in a part that two pages share
+// once, one on each of two pages twice.
+func TestXPSExternalCount(t *testing.T) {
+	text := xpstest.Glyphs(96, 120, 16, "The text of the page.", "")
+	outside := `<FixedPage.Resources><ResourceDictionary Source="http://example.com/shared.dict"/></FixedPage.Resources>` + text
+	doc := xpsDoc(t, nil, outside, outside)
+	want := gofastcore.ExternalReferenceMessage(2, "resources outside the package")
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != want {
+		t.Errorf("two pages: %q, want %q", w.Message, want)
+	}
+
+	dict := `<ResourceDictionary xmlns="` + xpstest.XPS + `" xmlns:x="` + xpstest.XPS + `/resourcedictionary-key">` +
+		`<ImageBrush x:Key="pic" ImageSource="http://example.com/a.png" Viewbox="0,0,10,10" ViewboxUnits="Absolute" Viewport="0,0,10,10" ViewportUnits="Absolute"/>` +
+		`</ResourceDictionary>`
+	shared := `<FixedPage.Resources><ResourceDictionary Source="/Resources/shared.dict"/></FixedPage.Resources>` + text
+	page := xpstest.Page(xpstest.XPS, 816, 1056, shared)
+	data := xpstest.Document(xpstest.XPS, page, page).Add("Resources/shared.dict", []byte(dict)).Bytes()
+	doc = xpsExtract(t, nil, data)
+	want = gofastcore.ExternalReferenceMessage(1, "a resource outside the package")
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != want {
+		t.Errorf("a shared part: %q, want %q", w.Message, want)
+	}
+}
+
 // xpsStructured returns a package of the pages given whose fixed
 // document lists the names of targets as addressable, each on the page
 // (from 1) it is given with, and has the outline entries and the story

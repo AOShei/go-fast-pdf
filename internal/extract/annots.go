@@ -51,7 +51,7 @@ func (in *interp) appearances(p *file.Page) {
 		// taken now, also when the page is stopped, as before it was read
 		// again for that.
 		if in.opts.Annot != nil {
-			in.opts.Annot(i, a, in.res.Shown[i])
+			in.opts.Annot(i, file.RefNumber(ref), a, in.res.Shown[i])
 		}
 	}
 }

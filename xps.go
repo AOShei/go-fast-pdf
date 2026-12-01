@@ -181,7 +181,7 @@ func packageTime(s string) time.Time {
 }
 
 // fixedWarnings returns the warnings of an XPS document as a whole.
-func (f *File) fixedWarnings(external bool) []gofastcore.Warning {
+func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 	var ws []gofastcore.Warning
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: cleanString(message)})
@@ -237,8 +237,8 @@ func (f *File) fixedWarnings(external bool) []gofastcore.Warning {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document names %d pages more than the %d that are read", n, len(f.x.Pages)))
 	}
-	if external {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputExternalReference, "the document refers to files or addresses outside itself other than by links; nothing was fetched")
+	if msg, ok := externalMessage(external...); ok {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputExternalReference, msg)
 	}
 	if w, ok := f.controls.warning("the strings of the document: its properties and outline"); ok {
 		ws = append(ws, w)
@@ -338,7 +338,9 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				out.images = append(out.images, imageRef{block: int32(k), part: c.Images[i].Name})
 			}
 		}}, &res, &ws.xps, &info, opts.Spans)
-	out.external = info.External
+	for _, p := range info.External {
+		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
+	}
 	out.fonts = info.Fonts
 	// The names the document lists as addressable on the page, each
 	// once, where they are as the page is displayed.

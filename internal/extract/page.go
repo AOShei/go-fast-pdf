@@ -120,12 +120,13 @@ type Options struct {
 
 	// Annot, if set, is given each annotation of the page that is looked
 	// at (MaxAnnotations), in the order of the page's list, once its
-	// appearance is drawn: i its place, a the annotation as resolved, and
+	// appearance is drawn: i its place, obj its object number (0 for an
+	// annotation written in the list), a the annotation as resolved, and
 	// shown whether its appearance showed text (Result.Shown). A page can
 	// have tens of thousands of annotations, each parsed to kilobytes:
 	// what else is taken from one is taken here rather than by reading
 	// them all again.
-	Annot func(i int, a syntax.Value, shown bool)
+	Annot func(i int, obj int64, a syntax.Value, shown bool)
 
 	// MaxFormDepth bounds the nesting of Form XObjects; 0 means 16.
 	MaxFormDepth int
@@ -151,10 +152,10 @@ type Result struct {
 	Shown []bool
 	// Decoded is the number of bytes of content decoded for the page.
 	Decoded int64
-	// External is set when the page draws from outside the file: a
-	// content stream or an XObject whose data is in another file, or a
-	// reference XObject.
-	External bool
+	// External are the streams through which the page draws from
+	// outside the file, each once: a content stream or an XObject whose
+	// data is in another file, or a reference XObject.
+	External []ExternalStream
 	// Two facts that are counted for measurement and reported nowhere.
 	// ActualDiffers is the number of /ActualText sequences whose text is
 	// not the text of the glyphs they replace, letters and digits
@@ -234,10 +235,22 @@ type marked struct {
 
 // interp holds the state of one page's interpretation. Its buffers are
 // reused from page to page through a pool.
+// ExternalStream is a stream through which a page draws from outside the
+// file: its object number (0 for one that is no object of its own), and
+// whether it is a reference XObject, a page of another document, rather
+// than data kept in another file.
+type ExternalStream struct {
+	Obj int64
+	Ref bool
+}
+
 type interp struct {
 	f    *file.File
 	opts Options
 	res  *Result
+	// external is the object numbers in Result.External, to give each
+	// once however often it is drawn.
+	external map[int64]bool
 	// qOver and mcOver count the q and the marked-content sequences
 	// opened past their bounds and not kept: the Q or EMC that closes
 	// one of them closes nothing that is kept. A form has counts of its
@@ -479,6 +492,9 @@ func (in *interp) trim() {
 	if cap(in.text) > keep {
 		in.text = nil
 	}
+	if len(in.external) > 1024 {
+		in.external = nil // a map keeps its room when cleared
+	}
 	if cap(in.str) > keep {
 		in.str = nil
 	}
@@ -548,6 +564,7 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.qOver, in.mcOver = 0, 0
 	in.cuts.Reset()
 	clear(in.cutFonts)
+	clear(in.external)
 	in.level = 0
 	if p != nil {
 		in.resourcesAt(0).reset(p.Resources())
@@ -606,7 +623,7 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 	}
 	if stm.Has("F") {
 		// The data is in another file. It is not fetched.
-		in.res.External = true
+		in.outside(stm, false)
 	}
 	for len(*bufs) <= i {
 		*bufs = append(*bufs, nil)
@@ -1238,16 +1255,32 @@ func (in *interp) drawXObject(rawName []byte) {
 			img.ColorSpace = "/" + cs.NameString()
 		}
 		if xobj.Has("F") {
-			in.res.External = true
+			in.outside(xobj, false)
 		}
 		in.addImage(img)
 		in.painted()
 	case subtype.IsName("Form"):
 		if xobj.Has("Ref") || xobj.Has("F") {
-			in.res.External = true
+			in.outside(xobj, xobj.Has("Ref"))
 		}
 		in.drawForm(xobj)
 	}
+}
+
+// outside notes stream stm, through which the page draws from outside
+// the file (ref: a reference XObject), once. A stream that is no object
+// of its own, which a well-formed file does not have, is noted once for
+// the page however many there are: nothing tells them apart.
+func (in *interp) outside(stm syntax.Value, ref bool) {
+	obj := int64(stm.Obj)
+	if in.external[obj] {
+		return
+	}
+	if in.external == nil {
+		in.external = map[int64]bool{}
+	}
+	in.external[obj] = true
+	in.res.External = append(in.res.External, ExternalStream{Obj: obj, Ref: ref})
 }
 
 // drawForm interprets a Form XObject: its content, under its /Matrix,

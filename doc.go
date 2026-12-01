@@ -676,7 +676,15 @@
 //	                          shown in this one, an action that goes to
 //	                          another file, sends a form or loads data,
 //	                          a launch that names a file. A link to an
-//	                          address is an ordinary link and is not one
+//	                          address is an ordinary link and is not one.
+//	                          The message, worded by go-fast-core's
+//	                          ExternalReferenceMessage, gives the number
+//	                          of places and what they are; each counts
+//	                          once however often it is drawn or named:
+//	                          an object by its number, an action written
+//	                          in an annotation that is also a form field
+//	                          once. In an XPS document, each element that
+//	                          names a resource outside the package
 //	input.trailing_data       bytes other than padding follow the last
 //	                          %%EOF of the file; the message says how
 //	                          many. Their text, where they are text, is

@@ -307,6 +307,74 @@ func TestAttachments(t *testing.T) {
 	})
 }
 
+// TestExternalReferenceCount: input.external_reference gives the number of
+// places that point outside the document, worded by core's
+// ExternalReferenceMessage, each counted once however often it is drawn
+// or named: an object by its number, an action written in an annotation
+// that is also a form field once, an image drawn on two pages once. The
+// same with one worker and several, and through a handle.
+func TestExternalReferenceCount(t *testing.T) {
+	link := func(action string) string {
+		return "<< /Type /Annot /Subtype /Link /Rect [72 700 200 730] /A " + action + " >>"
+	}
+	gotor := "<< /S /GoToR /F (other.pdf) /D [0 /Fit] >>"
+	image := pdftest.Stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /F (picture.jpg)", "")
+	ref := pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Ref << /F (other.pdf) /Page 0 >>", "")
+	draw := synthPage{Content: visibleLines + "q 10 0 0 10 0 0 cm /Im1 Do Q q 10 0 0 10 50 0 cm /Im1 Do Q", Resources: "/XObject << /Im1 1 0 R >>"}
+	go1 := "an action that goes to another file or starts one"
+	for _, c := range []struct {
+		name   string
+		doc    synthDoc
+		n      int
+		detail string
+	}{
+		{"one link into another file", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(gotor) + "]"}}}, 1, go1},
+		{"two links", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(gotor) + link(gotor) + "]"}}}, 2,
+			"actions that go to other files or start them"},
+		{"one action named by two links", synthDoc{Objects: []string{gotor},
+			Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link("1 0 R") + link("1 0 R") + "]"}}}, 1, go1},
+		{"two annotations, one an object", synthDoc{Objects: []string{link(gotor)},
+			Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [1 0 R " + link(gotor) + "]"}}}, 2,
+			"actions that go to other files or start them"},
+		{"a chain of two", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" +
+			link("<< /S /GoToR /F (a.pdf) /D [0 /Fit] /Next << /S /SubmitForm /F (http://example.com/) >> >>") + "]"}}}, 2,
+			go1 + ", an action that sends a form"},
+		{"a button that is a field and an annotation", synthDoc{
+			Objects: []string{"<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (send) /Rect [72 600 200 630] /A << /S /SubmitForm /F (http://example.com/) >> >>"},
+			Catalog: "/AcroForm << /Fields [1 0 R] >>",
+			Pages:   []synthPage{{Content: visibleLines, Extra: "/Annots [1 0 R]"}}}, 1, "an action that sends a form"},
+		{"an image drawn twice on two pages", synthDoc{Objects: []string{image}, Pages: []synthPage{draw, draw}}, 1,
+			"a stream whose data is in another file"},
+		{"of every kind", synthDoc{Objects: []string{image, ref},
+			Catalog: "/OpenAction << /S /ImportData /F (data.fdf) >>",
+			Pages: []synthPage{{Content: visibleLines + "q 10 0 0 10 0 0 cm /Im1 Do Q /Fm1 Do", Resources: "/XObject << /Im1 1 0 R /Fm1 2 0 R >>",
+				Extra: "/Annots [" + link(gotor) + link("<< /S /Launch /F (calc.exe) >>") + "]"}}}, 5,
+			"a stream whose data is in another file, a page of another document drawn on a page, actions that go to other files or start them, an action that loads data from a file"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			want := gofastcore.ExternalReferenceMessage(c.n, c.detail)
+			data := c.doc.bytes()
+			for _, workers := range []int{1, 4} {
+				doc := mustExtract(t, data, &gofastcore.Options{Workers: workers})
+				if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != want {
+					t.Errorf("workers %d: %q, want %q", workers, w.Message, want)
+				}
+			}
+			// Through a handle, with each page read twice.
+			f, err := gofastpdf.OpenBytes(data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			collect(t, f)
+			collect(t, f)
+			if w, ok := warning(f.Warnings(), gofastcore.WarnInputExternalReference); !ok || w.Message != want {
+				t.Errorf("handle: %q, want %q", w.Message, want)
+			}
+		})
+	}
+}
+
 // TestActiveContentAndExternalReferences: a document says when it holds
 // something meant to run, or points outside itself other than by a
 // link. Nothing is run or fetched, and no script is read.

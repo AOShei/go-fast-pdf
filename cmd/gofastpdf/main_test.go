@@ -286,10 +286,10 @@ func TestRenderFlags(t *testing.T) {
 		{[]string{"-stored=false"}, []string{"page 4 says"}, []string{"console", "this.print", "Company"}},
 		// The kinds named, wherever they are.
 		{[]string{"-stored=macro"}, []string{"console.println", "this.print", "page 4 says"}, []string{"Company"}},
-		{[]string{"--stored=document_variable"}, []string{"Company: A Company"}, []string{"console", "this.print"}},
-		{[]string{"-stored=macro+document_variable"}, []string{"console.println", "this.print", "Company: A Company"}, nil},
+		{[]string{"--stored=custom_property"}, []string{"Company: A Company"}, []string{"console", "this.print"}},
+		{[]string{"-stored=macro+custom_property"}, []string{"console.println", "this.print", "Company: A Company"}, nil},
 		// A kind named twice is the same as once.
-		{[]string{"-stored=document_variable,macro,macro"}, []string{"console.println", "this.print", "Company: A Company"}, nil},
+		{[]string{"-stored=custom_property,macro,macro"}, []string{"console.println", "this.print", "Company: A Company"}, nil},
 		{[]string{"-stored=form_field"}, []string{"page 4 says"}, []string{"console", "this.print", "Company"}},
 		{[]string{"-part-markers"}, []string{"[page 1]", "[page 4]"}, nil},
 		{[]string{"-children=false"}, []string{"page 4 says"}, []string{"[child"}},

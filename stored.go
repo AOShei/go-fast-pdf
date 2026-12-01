@@ -191,8 +191,11 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 		name = clipName(f, strings.TrimSpace(cleanText(name, rm)))
 		rm.add(int(controls))
 		text := charset.Letters(strings.TrimSpace(name + ": " + value))
-		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
-			Attrs: map[string]string{gofastcore.AttrStored: kind}})
+		attrs := map[string]string{gofastcore.AttrStored: kind}
+		if kind == gofastcore.StoredCustomProperty {
+			attrs[gofastcore.AttrName] = name // core: a custom property names itself
+		}
+		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative, Attrs: attrs})
 		said = append(said, value)
 	}
 
@@ -230,7 +233,7 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 			}
 			name, n := cleanCounted(strings.ToValidUTF8(string(key), "\uFFFD"))
 			if name = strings.TrimSpace(name); value != "" && name != "" && !mechanical(value) && !within(value, said) {
-				variable(gofastcore.StoredDocumentVariable, name, value, controls+n)
+				variable(gofastcore.StoredCustomProperty, name, value, controls+n)
 			}
 		}
 	}

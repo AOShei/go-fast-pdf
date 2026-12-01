@@ -359,10 +359,11 @@
 //     the document names or that its own actions and its form would run
 //     ("macro", with the name the document gives a script); entries of
 //     the document information other than the standard ones
-//     ("document_variable", as "name: value"); what the metadata packet
-//     says that Metadata does not ("custom_xml", as "property:
-//     values"); and the values of fields of the form that
-//     are on no page ("form_field", with the field's name).
+//     ("custom_property", as "name: value", with the name in
+//     Attrs["name"]); what the metadata packet says that Metadata does
+//     not ("custom_xml", as "property: values"); and the values of
+//     fields of the form that are on no page ("form_field", with the
+//     field's name).
 //   - The data of an XFA form, which only Adobe's viewer shows: each
 //     value filled in, as "form_field" with the path of its element as
 //     the field's name (form1.address.city). A value that the form

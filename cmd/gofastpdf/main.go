@@ -100,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	offPage := flags.Bool("exclude-off-page", false, "leave out the text that is wholly outside the visible box of its page")
 	// The flags for the renderers, which every go-fast command has.
 	renderFlags := gofastcore.AddRenderFlags(flags)
-	flags.Lookup("stored").Usage += "; a PDF file has macro, document_variable, custom_xml, form_field and after_end"
+	flags.Lookup("stored").Usage += "; a PDF file has macro, custom_property, custom_xml, form_field and after_end"
 	quiet := flags.Bool("quiet", false, "do not report the warnings of files that were read")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	flags.Usage = func() {

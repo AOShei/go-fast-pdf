@@ -47,6 +47,11 @@
   dictionaries, story fragments) and on the document for the others (the sequence, the documents, the
   properties, the outline, the signature definitions). Before, only the attributes of a packet were
   counted.
+- **The document information's own entries are `custom_property`, with their name in `Attrs["name"]`**
+  (core v0.2.0: every library gives a property the author or a program defined so). They were
+  `document_variable`, which is Word's variables for fields and macros. The text stays "name: value".
+  `-stored=custom_property` selects them in the command; `-stored=document_variable` selects nothing in
+  a PDF now.
 - **`input.unread_content` counts the media and the dynamic XFA forms that are not read.** A warning of
   the document, as `input.external_reference` is, worded by go-fast-core's `UnreadContentMessage`
   ("3 RichMedia annotations, 2 audio or video clips, 1 3D model"). Counted, once for each annotation or

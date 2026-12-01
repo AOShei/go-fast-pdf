@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **XPS: the clusters of a Glyphs element have their room reserved from its glyph count** (its text and
+  its indices), not grown as they are read. Measured, it makes no difference that shows: the XPS
+  benchmarks +0.0% and +0.1% instructions, the shared corpus's `ms-XPS_1_0.xps` (6.05 billion) -0.03%, its
+  small XPS files within 0.8% either way; the worker's room is kept from one element to the next, so it
+  grows only on the first long one. The output is the same.
 - **The operands of a content stream hold no pointer**: where its text is in the stream, not a slice of
   it (`content.Operand`; the scanner gives the text, `Scanner.Raw`, `Float`, `AppendString`). The stack of
   operands costs the garbage collector nothing to look through, and an operand is 32 bytes, not 40. The

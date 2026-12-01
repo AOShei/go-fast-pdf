@@ -236,6 +236,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   across the table, by the shaded boxes of their cells where each cell is drawn as one, or by how their
   text lines up in columns: cells of several lines, cells over several columns and header rows set in bold; columns
   of prose, boxes around paragraphs, lists, tables of contents and code are not taken for tables.
+  A table found by how its text lines up is one block however many rows it has: the work of finding it
+  grows with the rows in proportion, and what bounds it is what bounds the page: the text budget
+  (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).
   Looking for ruled tables costs about 5 percent; `Extractor.NoRuledTables` turns it off
 - **Descriptions of figures** - an image of a tagged PDF has the alternative text its figure gives
 - **List items** - bulleted and numbered, with their markers and how deep they are nested; in a tagged
@@ -413,9 +416,6 @@ file can be read from many goroutines, and the result is the same for any number
   markers; a list set without markers is paragraphs. A footnote is found by its mark, its smaller type
   and its place under the text of the page; one without a mark, or set as large as the text, is a
   paragraph
-- **Long inferred tables** - a table without tags is read up to 4,096 rows per region on one page: the
-  rows after the 4,096th start a new region, so such a table is given as more than one table block. It
-  is a bound on the work of inferring a table from the page
 - **Scripts written from right to left** - a line's direction is that of the letters at its ends or of
   most of its words, and in a paragraph that of most of the paragraph's text, so a paragraph of Hebrew or
   Arabic that is mostly Latin words can be read from left to right. Columns are read from right to left

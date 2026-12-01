@@ -70,8 +70,6 @@ const (
 	// the median; a fifth of them at most have more than cellWordsLong.
 	cellWordsMax  = 6
 	cellWordsLong = 10
-	// maxTableRows bounds the rows of a region.
-	maxTableRows = 4096
 )
 
 // seg is a stretch of a line between wide spaces.
@@ -387,7 +385,7 @@ func tableRegion(rows []trow, i int) (int, []gutter) {
 	}
 	j, crossing, before := i+1, 0, false
 	next := make([]gutter, len(g))
-	for ; j < len(rows) && j-i < maxTableRows; j++ {
+	for ; j < len(rows); j++ {
 		a, c := &rows[j-1], &rows[j]
 		if c.v-a.v > rowPitchMax*max(a.size, c.size) || c.size > 1.35*a.size || a.size > 1.35*c.size {
 			break

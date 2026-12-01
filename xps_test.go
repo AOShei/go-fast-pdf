@@ -1449,3 +1449,22 @@ func TestXPSDamagedCorpus(t *testing.T) {
 	}
 	t.Logf("%d copies read, %d refused", read, refused)
 }
+
+// A part of an XPS document is read in the encoding its XML declaration
+// names, by core's tables, though XPS allows only UTF-8 and UTF-16:
+// code pages 437 and 850, and GB18030 as the Encoding Standard has it
+// (0xA3A0 an ideographic space, 0xA6D9 a vertical comma).
+func TestXPSDeclaredEncoding(t *testing.T) {
+	for _, c := range []struct{ enc, text, want string }{
+		{"ibm437", "Caf\x82", "Caf\u00e9"},
+		{"cp850", "Caf\x82", "Caf\u00e9"},
+		{"gb18030", "A\xa3\xa0B\xa6\xd9", "A\u3000B\ufe10"},
+	} {
+		glyphs := `<Glyphs Fill="#FF000000" FontUri="` + xpstest.FontName + `" FontRenderingEmSize="16" OriginX="96" OriginY="120" UnicodeString="` + c.text + `"/>`
+		page := `<?xml version="1.0" encoding="` + c.enc + `"?>` + xpstest.Page(xpstest.XPS, 816, 1056, glyphs)
+		doc := xpsExtract(t, nil, xpstest.Document(xpstest.XPS, page).Bytes())
+		if got := strings.TrimSpace(doc.Text()); got != c.want || len(doc.Parts[0].Warnings) != 0 {
+			t.Errorf("%s: %+q, warnings %v; want %+q", c.enc, got, doc.Parts[0].Warnings, c.want)
+		}
+	}
+}

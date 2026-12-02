@@ -371,7 +371,7 @@
 //
 //   - A script that an action of a page or of an annotation on it would
 //     run is a code block on that page, after its other blocks: stored
-//     "macro", with Attrs["language"] "javascript".
+//     "macro", with Language "javascript".
 //   - What belongs to the file and to no page is in one part of kind
 //     stored, after the pages and numbered after them: the scripts that
 //     the document names or that its own actions and its form would run

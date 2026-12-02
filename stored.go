@@ -154,7 +154,7 @@ func scriptBlocks(r *reader, scripts []script, seen map[string]bool) (blocks []g
 		seen[src] = true
 		r.rm.add(int(controls))
 		b := gofastcore.Block{Kind: gofastcore.KindCode, Text: src, Origin: gofastcore.OriginNative}
-		b.Attrs = map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrLanguage: "javascript"}
+		b.Language, b.Attrs = "javascript", map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}
 		if s.name != "" {
 			b.Attrs[gofastcore.AttrName] = clipName(r.f, s.name)
 			r.rm.add(int(s.controls))

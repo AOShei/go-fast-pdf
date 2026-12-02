@@ -493,7 +493,7 @@ func TestActiveContentAndExternalReferences(t *testing.T) {
 				for _, b := range doc.AllBlocks() {
 					if b.Kind == gofastcore.KindCode {
 						scripts++
-						if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Display != 0 || b.Attrs[gofastcore.AttrLanguage] != "javascript" {
+						if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Display != 0 || b.Language != "javascript" {
 							t.Errorf("a script: %+v", b)
 						}
 					}

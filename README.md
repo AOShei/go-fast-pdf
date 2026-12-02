@@ -1,6 +1,6 @@
 # GoFast PDF 🛸
 
-[![Go Version](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)](https://golang.org/)
+[![Go Version](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go)](https://golang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A Go library that extracts the text and structure of PDF files, fast, for retrieval, knowledge graphs
@@ -67,7 +67,7 @@ what each workload reads, the processor time and the number of collections are i
 go get github.com/AOShei/go-fast-pdf
 ```
 
-Go 1.25 or later.
+Go 1.26 or later.
 
 ## Usage
 

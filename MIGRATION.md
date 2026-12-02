@@ -68,4 +68,4 @@ decoder for it is `encoding/json` into `gofastcore.Document`.
 
 ## Minimum Go version
 
-Go 1.25, as go-fast-core.
+Go 1.26, as go-fast-core.

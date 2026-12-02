@@ -65,7 +65,7 @@ jobs:
       matrix:
         # linux/amd64, linux/arm64, darwin/arm64 and windows/amd64.
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
-        go: ['1.25.x', stable]
+        go: ['1.26.x', stable]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

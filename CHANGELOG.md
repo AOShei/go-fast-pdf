@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Requires Go 1.26** (was 1.25), the oldest Go release still supported, as every module of the series now does (go-fast-core's README, Series conventions: the minimum follows Go's supported releases). CI tests Go 1.26 and the latest stable release.
 - **Faster, with the same output** (post-release performance round). Measured with the instruction counter,
   one worker, best of 6 rounds per file (10 for the small sets), with spans; a same-build rerun moves the
   tuning set by up to 0.2%. Base `b9bc4c9` to this change: the public corpus's tuning set (1,089 files,

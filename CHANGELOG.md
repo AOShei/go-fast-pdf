@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.7.0 (2026-12-02)
 
 - **go-fast-core v0.2.2**, in place of v0.2.0 (v0.2.1 came between). Of its changes, `xmlscan`, with which
   the parts of XPS and OpenXPS documents are read, now matches an end tag to its start tag byte for byte and

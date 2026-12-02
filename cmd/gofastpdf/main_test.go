@@ -468,3 +468,20 @@ func TestSpans(t *testing.T) {
 		}
 	}
 }
+
+// TestRemarks: the line on standard error names a document's warnings
+// of severity error only (go-fast-core's Document.Remarks), as in every
+// go-fast command; input.decrypted (info) is in the JSON, not there.
+func TestRemarks(t *testing.T) {
+	stdout, stderr, status := command(t, filepath.Join(fixtures, "enc-aes-128.pdf"))
+	if status != 0 || stderr != "" {
+		t.Fatalf("status %d, stderr %q", status, stderr)
+	}
+	found := false
+	for _, w := range document(t, stdout).Warnings {
+		found = found || w.Code == gofastcore.WarnInputDecrypted
+	}
+	if !found {
+		t.Error("no input.decrypted in the JSON")
+	}
+}

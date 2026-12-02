@@ -260,6 +260,12 @@ type interp struct {
 	// patternImage is where each image object listed for a pattern is in
 	// images: listed once on a page, whatever pattern tiles it.
 	patternImage map[int64]int
+	// noImage are the tiling patterns of noImageFile whose cell can draw
+	// no image, kept from page to page of the file (pattern.go).
+	noImage     map[uint32]bool
+	noImageFile *file.File
+	cellBuf     []byte // the content of a cell or form looked through
+	lastPattern lastPattern
 	// withAF are the XObjects whose associated files were noted.
 	withAF map[uint32]bool
 
@@ -377,9 +383,17 @@ type Worker struct{ in *interp }
 // Release gives the state the Worker holds to the pool.
 func (w *Worker) Release() {
 	if w.in != nil {
+		w.in.forgetFile()
 		interps.Put(w.in)
 		w.in = nil
 	}
+}
+
+// forgetFile lets go of what the interpreter keeps of a file from page to
+// page, as it goes back to the pool.
+func (in *interp) forgetFile() {
+	clear(in.noImage)
+	in.noImageFile, in.cellBuf = nil, nil
 }
 
 // Page extracts one page. It never panics: a failure inside the
@@ -415,8 +429,9 @@ func Page(f *file.File, p *file.Page, opts Options) (res Result) {
 		in.f, in.res, in.opts = nil, nil, Options{}
 		in.trim()
 		if worker != nil {
-			worker.in = in
+			worker.in = in // the file's next page: what it knows of the file stays
 		} else {
+			in.forgetFile()
 			interps.Put(in)
 		}
 	}()
@@ -499,6 +514,7 @@ func (in *interp) finish() {
 // trim drops buffers that one unusually large page grew, so that the
 // pool does not hold on to them.
 func (in *interp) trim() {
+	in.lastPattern = lastPattern{} // of the document's resources
 	const keep = 4 << 20
 	for _, bufs := range [][][]byte{in.pageBufs, in.formBufs} {
 		for i := range bufs {
@@ -580,7 +596,11 @@ func (in *interp) trim() {
 func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.f, in.opts, in.res = f, opts, res
 	in.qOver, in.mcOver = 0, 0
-	in.pathHave, in.patternFill = false, nil
+	in.pathHave, in.patternFill, in.lastPattern = false, nil, lastPattern{}
+	if in.noImageFile != f {
+		clear(in.noImage)
+		in.noImageFile = f
+	}
 	clear(in.withAF)
 	clear(in.patternAt)
 	clear(in.patternImage)
@@ -958,10 +978,14 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 	case "sc", "g", "rg", "k":
 		g.fillPattern = ""
 	case "scn":
-		if len(args) > 0 && args[len(args)-1].Kind == content.Name {
-			g.fillPattern = string(in.decodeName(scan.Raw(args[len(args)-1])))
-		} else {
-			g.fillPattern = ""
+		// Only a tiling pattern can paint an image: the path is followed
+		// for one alone (a shading pattern is a pattern too).
+		g.fillPattern = ""
+		if n := len(args); n > 0 && args[n-1].Kind == content.Name {
+			name := in.decodeName(scan.Raw(args[n-1]))
+			if in.tilingPattern(name).Kind == syntax.Stream {
+				g.fillPattern = string(name)
+			}
 		}
 	case "sh":
 		in.painted()

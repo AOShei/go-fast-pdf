@@ -57,16 +57,27 @@
   listed once. Over the tuning set, 38 images in 16 files: 2 a page in the charts of PDF.js's tracemonkey
   paper and its variants, one a page in a table of `govdocs1-000/000012.pdf`. The cell is read once per
   pattern on a page (at most 256), for its images only: the text of a cell repeats where the tiling puts
-  it and is not read, nor its paths. Listing costs little: paths are followed for their box only while a
-  pattern is the fill colour.
+  it and is not read, nor its paths. Listing costs little: the fill colour is resolved
+  at `scn` and the path followed only while a tiling pattern is the fill colour (a shading pattern is
+  none); a cell that can draw no image (no inline image in its content, and no XObject it names that is
+  an image or a form that can draw one) is not run, and the file's later pages know it. Against
+  following every pattern and running every cell (best of 3, one worker): PDF.js's
+  `tiling-pattern-box.pdf` -26.5%, `perf_shadings_axial_radial.pdf` -31.7%, `issue15716.pdf` -39.2%,
+  `tiling_patterns_variations.pdf` -6.1%, `transfer_maps.pdf` -4.3%, `issue18816.pdf` -3.2%,
+  `perf_patterns_tiling_colored.pdf` -1.8%; the benchmarks within 0.2% (Resolve +1.0%); the output is
+  the same, byte for byte.
 - **The command has `-spans`**, as every go-fast command does: bold, italic and links as spans, and the
   names of destinations as anchors (`Options.Spans`).
 - **An image that is a link has `Image.Href`**, with `Options.Spans` or without (core v0.2.0: it belongs
   to the image, as its ID does). In a tagged PDF, the link annotation that the `Link` element holding the
   image's `Figure` refers to (OBJR); otherwise a link annotation that covers the image by the rule that
   makes a word the text of a link, of several the one that covers the most of it. In an XPS document, a
-  path or canvas with a `NavigateUri` around the image. The links of a page are now read without spans
-  too, for this.
+  path or canvas with a `NavigateUri` around the image. Without spans, the links of a PDF page are read
+  only for a page with an image block, when the first image asks for its link: reading every page's links
+  for it cost PDF.js's `bug1978317.pdf` 13% more instructions and a third more allocations, and
+  `gutenprint-manual` looked up a named destination for every link. Measured against reading them all
+  (best of 3, one worker): `bug1978317.pdf` -7.4%, the benchmark `gutenprint-manual` -1.2%, the tuning
+  set and shared corpus as one batch -0.48%; the output is the same, byte for byte.
 - **The comment of a highlight, an underline, a strikeout or a squiggly line goes after the text it
   marks**, as go-fast-ooxml puts a comment after the paragraph it is on (rule 9: only notes at a point of
   the page go to its end). In a tagged PDF, after the content that comes before the annotation's `Annot`

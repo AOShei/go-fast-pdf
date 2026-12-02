@@ -413,3 +413,40 @@ func TestTilingPatternImages(t *testing.T) {
 		t.Errorf("images at %q, want %q", boxes, want)
 	}
 }
+
+// TestTilingPatternCells: a cell with an inline image and no XObject is
+// read for its image; one with neither is not run, here or on a later
+// page, and lists nothing; a shading pattern lists nothing; a cell that
+// draws a form is read when the form can draw an image.
+func TestTilingPatternCells(t *testing.T) {
+	inline := pdftest.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+		"q 20 0 0 20 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID x EI Q")
+	plain := pdftest.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+		"0 0 10 10 re f")
+	shading := "<< /Type /Pattern /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >>"
+	// Cells that draw a form: one whose form draws an image, one whose
+	// form draws a path.
+	image := pdftest.Stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x00\x40\x80\xff")
+	withImage := pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im 4 0 R >> >>", "/Im Do")
+	withPath := pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << >>", "0 0 1 1 re f")
+	cell := func(form int) string {
+		return pdftest.Stream(fmt.Sprintf("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << /XObject << /Fm %d 0 R >> >>", form), "/Fm Do")
+	}
+	page := func(p string) synthPage {
+		return synthPage{Content: "BT /F1 12 Tf 72 700 Td (Text.) Tj ET\n/Pattern cs /" + p + " scn 100 400 200 100 re f\n",
+			Resources: "/Pattern << /In 1 0 R /Plain 2 0 R /Sh 3 0 R /FI 7 0 R /FP 8 0 R >>"}
+	}
+	doc := mustExtract(t, synthDoc{Objects: []string{inline, plain, shading, image, withImage, withPath, cell(5), cell(6)},
+		Pages: []synthPage{page("In"), page("Plain"), page("Plain"), page("Sh"), page("FI"), page("FP")}}.bytes(), nil)
+	for i, want := range []int{1, 0, 0, 0, 1, 0} {
+		n := 0
+		for _, b := range doc.Parts[i].Blocks {
+			if b.Kind == gofastcore.KindImage {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("page %d: %d images, want %d", i+1, n, want)
+		}
+	}
+}

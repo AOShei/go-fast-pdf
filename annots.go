@@ -91,11 +91,15 @@ type pageAnnots struct {
 	tipOf     map[string]bool // the fields whose alternate name was taken
 	extras    []extra
 	notesCut  bool
-	// The links, for spans and for images that are links, and what
-	// bounds cut of them.
-	dests *destinations
-	cuts  file.Cuts
-	links []layout.Link
+	// The links, for spans, or for images that are links (readLinks:
+	// annots is the page's list, and linksRead says it was read), and
+	// what bounds cut of them.
+	spans     bool
+	annots    []syntax.Value
+	linksRead bool
+	dests     *destinations
+	cuts      file.Cuts
+	links     []layout.Link
 	// linkObjs is the object number of each link's annotation, 0 for one
 	// written in the page's list.
 	linkObjs []int64
@@ -106,11 +110,12 @@ type pageAnnots struct {
 
 // newPageAnnots is the pageAnnots of page p, or nil when p has no
 // annotations: a page without them pays nothing for them.
-func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, dests *destinations) *pageAnnots {
-	if len(f.Resolve(p.Dict().Get("Annots")).Elems()) == 0 {
+func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, spans bool, dests *destinations) *pageAnnots {
+	annots := f.Resolve(p.Dict().Get("Annots")).Elems()
+	if len(annots) == 0 {
 		return nil
 	}
-	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, dests: dests}
+	return &pageAnnots{f: f, m: m, page: p.Number, notes: notes, spans: spans, dests: dests, annots: annots}
 }
 
 // merge gives the page what was taken from its annotations: their
@@ -130,6 +135,27 @@ func (pa *pageAnnots) merge(out *pageOut, limits *file.Cuts, notes *reader) {
 }
 
 // linksOf, extrasOf: what pa took, none when there is no pa.
+// link takes the link of annotation a, object number obj, if it is one.
+func (pa *pageAnnots) link(obj int64, a syntax.Value) {
+	if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
+		pa.links = append(pa.links, l)
+		pa.linkObjs = append(pa.linkObjs, obj)
+	}
+}
+
+// readLinks takes the links of the page's annotations, in the order of
+// its list and as far as annot is given them, when that did not: for an
+// image, without spans.
+func (pa *pageAnnots) readLinks() {
+	if pa.spans || pa.linksRead {
+		return
+	}
+	pa.linksRead = true
+	for _, ref := range pa.annots[:min(len(pa.annots), extract.MaxAnnotations)] {
+		pa.link(file.RefNumber(ref), pa.f.Resolve(ref))
+	}
+}
+
 // imageHref returns where an image at box links to: the link annotation
 // that a tagged PDF's Link element holds with the image's figure (objs,
 // the annotations the element refers to), else a link whose box covers
@@ -139,6 +165,7 @@ func (pa *pageAnnots) imageHref(box gofastcore.Rect, objs []int64) string {
 	if pa == nil {
 		return ""
 	}
+	pa.readLinks()
 	for _, obj := range objs {
 		for i, o := range pa.linkObjs {
 			if o == obj && obj != 0 {
@@ -185,11 +212,10 @@ func (pa *pageAnnots) extrasOf() ([]extra, bool) {
 // (0 for one written in the page's list), whose appearance showed text
 // when shown is set.
 func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
-	// The links: for spans, and for an image that is a link, whatever
-	// Options.Spans says.
-	if l, ok := pageLink(pa.f, a, pa.m, pa.dests, &pa.cuts, pa.notes.rm); ok {
-		pa.links = append(pa.links, l)
-		pa.linkObjs = append(pa.linkObjs, obj)
+	// The links, for spans. Without spans they are read only for a page
+	// that has an image, which can be a link (imageHref).
+	if pa.spans {
+		pa.link(obj, a)
 	}
 	if !pa.notesCut {
 		pa.note(a, shown)

@@ -1,6 +1,8 @@
 package extract
 
 import (
+	"bytes"
+
 	"github.com/AOShei/go-fast-pdf/internal/content"
 	"github.com/AOShei/go-fast-pdf/internal/syntax"
 )
@@ -81,13 +83,9 @@ func (in *interp) fillPattern() {
 	if !have || name == "" || in.patternFill != nil || !(box[2] >= box[0]) || !(box[3] >= box[1]) {
 		return
 	}
-	pats := in.f.Resolve(in.rs[in.level].dict.Get("Pattern"))
-	pat := in.f.Resolve(pats.Get(name))
-	if pat.Kind != syntax.Stream {
-		return
-	}
-	if t, _ := in.f.Resolve(pat.Get("PatternType")).Integer(); t != 1 {
-		return // a shading has no images
+	pat := in.tilingPattern([]byte(name))
+	if pat.Kind != syntax.Stream || pat.Obj != 0 && in.noImage[pat.Obj] {
+		return // no tiling pattern here, or one whose cell has no image
 	}
 	// A pattern that has filled before: its images move to this area if
 	// it is the largest.
@@ -105,6 +103,10 @@ func (in *interp) fillPattern() {
 		return
 	}
 	first := len(in.images)
+	// A cell that can draw no image is not run (mayDrawImage).
+	if !in.mayDrawImage(pat, 0) {
+		return
+	}
 	fill := matrix{box[2] - box[0], 0, 0, box[3] - box[1], box[0], box[1]}
 	in.patternFill = &fill
 	follow := in.followPaths
@@ -141,4 +143,94 @@ func (in *interp) fillPattern() {
 		}
 		in.patternAt[pat.Obj] = [2]int{first, kept}
 	}
+}
+
+// maxImageDepth bounds the forms inside forms that mayDrawImage looks
+// through.
+const maxImageDepth = 8
+
+// mayDrawImage reports whether a pattern's cell, or a form it draws,
+// stm, can draw an image: its content names an XObject that is an image
+// or a form that can (by its own resources: one without its own uses
+// those of what draws it, and is taken to), or has an inline image. What
+// it finds of an object is kept for the file's later pages (noImage).
+// Where it cannot tell, it says yes, and the cell is run.
+func (in *interp) mayDrawImage(stm syntax.Value, depth int) (may bool) {
+	if stm.Obj != 0 {
+		if no, ok := in.noImage[stm.Obj]; ok {
+			return !no
+		}
+		defer func() {
+			if in.noImage == nil {
+				in.noImage = map[uint32]bool{}
+			}
+			in.noImage[stm.Obj] = !may
+		}()
+	}
+	if depth >= maxImageDepth || stm.Kind != syntax.Stream {
+		return true
+	}
+	if in.cellBuf == nil {
+		// Never nil: Decode gives the file's own bytes for a nil buffer,
+		// which must not be written over.
+		in.cellBuf = make([]byte, 0, 4096)
+	}
+	data, err := in.f.Decode(stm, in.cellBuf[:0], in.f.Limits().MaxStreamBytes)
+	if cap(data) <= 1<<20 {
+		in.cellBuf = data[:0]
+	}
+	switch {
+	case err != nil:
+		return true
+	case bytes.Contains(data, []byte("BI")):
+		return true // an inline image, or what may be one
+	case !bytes.Contains(data, []byte("Do")):
+		return false
+	}
+	res := in.f.Resolve(stm.Get("Resources"))
+	if !res.IsDict() {
+		return true // the resources of what draws it
+	}
+	xobjs := in.f.Resolve(res.Get("XObject"))
+	for i := 0; i < xobjs.Entries(); i++ {
+		_, v := xobjs.Entry(i)
+		x := in.f.Resolve(v)
+		switch sub := in.f.Resolve(x.Get("Subtype")); {
+		case sub.IsName("Image"):
+			return true
+		case sub.IsName("Form") && in.mayDrawImage(x, depth+1):
+			return true
+		}
+	}
+	return false
+}
+
+// tilingPattern returns the pattern of the resources in force named
+// name, when it is a tiling pattern (PatternType 1, a stream); the null
+// value otherwise.
+func (in *interp) tilingPattern(name []byte) syntax.Value {
+	// The one looked up last, by its name in the same resources: a page
+	// names its pattern for each fill, and fills with it.
+	dict := in.rs[in.level].dict
+	var at *syntax.Value
+	if len(dict.List) > 0 {
+		at = &dict.List[0]
+	}
+	if c := &in.lastPattern; c.at == at && at != nil && string(name) == c.name {
+		return c.pat
+	}
+	pat := in.f.Resolve(in.f.Resolve(dict.Get("Pattern")).Get(string(name)))
+	if t, _ := in.f.Resolve(pat.Get("PatternType")).Integer(); pat.Kind != syntax.Stream || t != 1 {
+		pat = syntax.Value{}
+	}
+	in.lastPattern = lastPattern{at: at, name: string(name), pat: pat}
+	return pat
+}
+
+// lastPattern is the pattern tilingPattern looked up last: by the first
+// entry of the resources it was named in, and its name.
+type lastPattern struct {
+	at   *syntax.Value
+	name string
+	pat  syntax.Value
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The command says where embedded files of other formats are read.**
+  They are still listed only; the command's documentation and the README
+  now name the umbrella command `gofast` of go-fast, which reads documents
+  with files of other formats in them. Library commands hand embedded
+  files only to the extractors they already import, one way
+  (go-fast-core's README, Dependencies). Documentation only.
+
 ## v0.7.0 (2026-12-02)
 
 - **go-fast-core v0.2.2**, in place of v0.2.0 (v0.2.1 came between). Of its changes, `xmlscan`, with which

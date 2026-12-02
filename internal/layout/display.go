@@ -188,7 +188,7 @@ func (b *builder) markDuplicates() {
 		b.sorted = append(b.sorted, int32(i))
 	}
 	// Copies start at the same point.
-	sortStable(b.sorted, func(i, j int32) bool { return b.pieces[i].sx < b.pieces[j].sx })
+	b.sortKeyed(b.sorted, func(i int32) (float64, float64) { return b.pieces[i].sx, 0 })
 	b.twins()
 }
 

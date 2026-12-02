@@ -257,6 +257,8 @@ type builder struct {
 	// part of the page to weigh their directions (order.go).
 	rtlLines int
 	dirLines []int32
+	// What sortKeyed sorts with (order.go).
+	keyA, keyT []keyed
 
 	controls int
 }
@@ -553,6 +555,9 @@ func (b *builder) trim() {
 	if cap(b.order) > keep {
 		b.order, b.sorted, b.sortB, b.pred, b.claims = nil, nil, nil, nil, nil
 	}
+	if cap(b.keyA) > keep || cap(b.keyT) > keep {
+		b.keyA, b.keyT = nil, nil
+	}
 	if cap(b.lines) > keep {
 		b.lines, b.lidx, b.dirLines = nil, nil, nil
 	}
@@ -638,11 +643,7 @@ func (b *builder) group() {
 	}
 	// The text without a display reason, then that of each cell, then
 	// the text with each set of reasons.
-	sortStable(b.order, func(i, j int32) bool {
-		p, q := &b.pieces[i], &b.pieces[j]
-		if p.display != q.display {
-			return p.display < q.display
-		}
-		return p.cell < q.cell
+	b.sortKeyed(b.order, func(i int32) (float64, float64) {
+		return float64(b.pieces[i].display), float64(b.pieces[i].cell)
 	})
 }

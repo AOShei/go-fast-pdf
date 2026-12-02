@@ -82,13 +82,7 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 	for i := range lines {
 		b.sorted = append(b.sorted, int32(i))
 	}
-	sortStable(b.sorted, func(i, j int32) bool {
-		a, c := &lines[i], &lines[j]
-		if a.v != c.v {
-			return a.v < c.v
-		}
-		return a.u0 < c.u0
-	})
+	b.sortKeyed(b.sorted, func(i int32) (float64, float64) { return lines[i].v, lines[i].u0 })
 	order := b.sorted
 
 	// What the file declares each line to be in, where it declares

@@ -43,8 +43,12 @@ func pageLink(f *file.File, a syntax.Value, m [6]float64, dests *destinations, l
 	switch {
 	case act.IsDict() && f.Resolve(act.Get("S")).IsName("URI"):
 		if uri := f.Resolve(act.Get("URI")); uri.Kind == syntax.String {
-			href, controls = cleanCounted(strings.ToValidUTF8(string(uri.Data), ""))
-			href = strings.TrimSpace(href)
+			if plainHref(uri.Data) {
+				href = string(uri.Data) // nothing to remove or trim
+			} else {
+				href, controls = cleanCounted(strings.ToValidUTF8(string(uri.Data), ""))
+				href = strings.TrimSpace(href)
+			}
 		}
 	case a.Has("Dest") || act.IsDict() && f.Resolve(act.Get("S")).IsName("GoTo"):
 		if dests != nil {
@@ -87,6 +91,19 @@ func pageLink(f *file.File, a syntax.Value, m [6]float64, dests *destinations, l
 	}
 	rm.add(int(controls))
 	return l, true
+}
+
+// plainHref reports whether an address is printable ASCII, without a
+// space: what pageLink removes from an address (bytes that are not
+// UTF-8, control characters) and trims from its ends (white space) is
+// not in it, and it is kept as it is written.
+func plainHref(b []byte) bool {
+	for _, c := range b {
+		if c <= ' ' || c >= 0x7F {
+			return false
+		}
+	}
+	return true
 }
 
 // cutSpans keeps the spans of a block whose first n bytes of text were

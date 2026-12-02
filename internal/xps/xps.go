@@ -386,7 +386,8 @@ func (d *Document) MIME() string {
 // face returns the font of a FontUri written in the part source: the
 // program of the part it names, the face its fragment numbers when the
 // program is a collection. It is nil for a font that cannot be read.
-func (d *Document) face(source string, uri []byte) *font.Face {
+// part is the name of the part, which fontBytesOf takes.
+func (d *Document) face(source string, uri []byte) (face *font.Face, part string) {
 	target, index := string(uri), 0
 	if i := strings.IndexByte(target, '#'); i >= 0 {
 		for _, c := range target[i+1:] {
@@ -404,24 +405,19 @@ func (d *Document) face(source string, uri []byte) *font.Face {
 	if e == nil {
 		if len(d.fonts) >= maxFonts {
 			d.mu.Unlock()
-			return nil
+			return nil, key.part
 		}
 		e = &fontEntry{}
 		d.fonts[key] = e
 	}
 	d.mu.Unlock()
 	e.once.Do(func() { e.face, e.size = d.readFace(key) })
-	return e.face
+	return e.face, key.part
 }
 
-// fontBytesOf returns how many bytes were read of the font program that
-// a FontUri written in the part source names, once it has been read.
-func (d *Document) fontBytesOf(source string, uri []byte) (part string, size int64) {
-	target := string(uri)
-	if i := strings.IndexByte(target, '#'); i >= 0 {
-		target = target[:i]
-	}
-	part = opc.Resolve(source, target)
+// fontBytesOf returns how many bytes were read of the font program of
+// the part named part (face), once it has been read.
+func (d *Document) fontBytesOf(part string) (size int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for k, e := range d.fonts {
@@ -430,7 +426,7 @@ func (d *Document) fontBytesOf(source string, uri []byte) (part string, size int
 			size = max(size, e.size)
 		}
 	}
-	return part, size
+	return size
 }
 
 func (d *Document) readFace(key fontKey) (*font.Face, int64) {

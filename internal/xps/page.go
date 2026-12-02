@@ -670,11 +670,12 @@ func (r *reader) show() bool {
 	if w.faceKnown && w.faceSource == source && bytes.Equal(w.faceURI, g.fontURI) {
 		face = w.face
 	} else {
-		face = d.face(source, g.fontURI)
+		var part string
+		face, part = d.face(source, g.fontURI)
 		w.face, w.faceSource, w.faceKnown = face, source, true
 		w.faceURI = append(w.faceURI[:0], g.fontURI...)
 		// The program, counted once for the page.
-		part, size := d.fontBytesOf(source, g.fontURI)
+		size := d.fontBytesOf(part)
 		seen := false
 		for k := range r.info.Fonts {
 			seen = seen || r.info.Fonts[k].Part == part

@@ -264,7 +264,8 @@ type interp struct {
 	// no image, kept from page to page of the file (pattern.go).
 	noImage     map[uint32]bool
 	noImageFile *file.File
-	cellBuf     []byte // the content of a cell or form looked through
+	cellBuf     []byte    // the content of a cell or form looked through
+	nums        []float64 // the numbers of the array of a TJ
 	lastPattern lastPattern
 	// withAF are the XObjects whose associated files were noted.
 	withAF map[uint32]bool
@@ -525,6 +526,9 @@ func (in *interp) trim() {
 	}
 	if cap(in.text) > keep {
 		in.text = nil
+	}
+	if cap(in.nums) > keep/8 {
+		in.nums = nil
 	}
 	if len(in.external) > 1024 {
 		in.external = nil // a map keeps its room when cleared
@@ -868,8 +872,9 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 		}
 	case "TD":
 		if a := last(args, 2); a != nil {
-			g.tl = -finite(scan.Float(a[1]))
-			in.moveLine(finite(scan.Float(a[0])), finite(scan.Float(a[1])))
+			ty := finite(scan.Float(a[1]))
+			g.tl = -ty
+			in.moveLine(finite(scan.Float(a[0])), ty)
 		}
 	case "Tm":
 		if a := last(args, 6); a != nil {
@@ -891,22 +896,33 @@ func (in *interp) operator(scan *content.Scanner, op []byte, args []content.Oper
 			// a space: the program set the spacing for one space of the
 			// line, a tab, and not for the others (show).
 			in.tabSpaces = false
+			// The numbers of the array are read once: where they are
+			// looked through first, they are kept for what follows.
+			elems, nums := scan.Elems(a[0]), in.nums[:0]
 			if g.tw > 0 && g.size > 0 {
 				back := g.tw / g.size * 1000
-				for _, e := range scan.Elems(a[0]) {
+				for _, e := range elems {
 					if e.IsNumber() {
-						if v := finite(scan.Float(e)); v > 0.98*back && v < 1.02*back {
-							in.tabSpaces = true
-							break
-						}
+						v := finite(scan.Float(e))
+						nums = append(nums, v)
+						in.tabSpaces = in.tabSpaces || v > 0.98*back && v < 1.02*back
 					}
 				}
+				in.nums = nums
 			}
-			for _, e := range scan.Elems(a[0]) {
+			k := 0
+			for _, e := range elems {
 				if e.IsNumber() {
 					// Thousandths of the font size, against the
 					// direction of writing.
-					shift := -finite(scan.Float(e)) / 1000 * g.size
+					var v float64
+					if k < len(nums) {
+						v = nums[k]
+						k++
+					} else {
+						v = finite(scan.Float(e))
+					}
+					shift := -v / 1000 * g.size
 					if g.font != nil && g.font.Vertical {
 						in.advance(0, shift)
 					} else {

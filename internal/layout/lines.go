@@ -278,13 +278,7 @@ func (b *builder) rejoin(first int) {
 	for i := first; i < len(b.lines); i++ {
 		b.sorted = append(b.sorted, int32(i))
 	}
-	sortStable(b.sorted, func(i, j int32) bool {
-		a, c := &b.lines[i], &b.lines[j]
-		if a.v != c.v {
-			return a.v < c.v
-		}
-		return a.u0 < c.u0
-	})
+	b.sortKeyed(b.sorted, func(i int32) (float64, float64) { return b.lines[i].v, b.lines[i].u0 })
 	// The rows: lines on one baseline, from left to right. Most pages
 	// have one line to a row and nothing to do.
 	var rows [][2]int
@@ -309,7 +303,7 @@ func (b *builder) rejoin(first int) {
 		}
 		if j-i > 1 {
 			row := b.sorted[i:j]
-			sortStable(row, func(x, y int32) bool { return b.lines[x].u0 < b.lines[y].u0 })
+			b.sortKeyed(row, func(i int32) (float64, float64) { return b.lines[i].u0, 0 })
 		}
 		rows = append(rows, [2]int{i, j})
 		i = j
@@ -410,7 +404,7 @@ func (b *builder) merge(a, c *line) {
 	b.lidx = append(b.lidx, b.lidx[c.lo:c.hi]...)
 	hi := int32(len(b.lidx))
 	list := b.lidx[lo:hi]
-	sortStable(list, func(i, j int32) bool { return b.pieces[i].u0 < b.pieces[j].u0 })
+	b.sortKeyed(list, func(i int32) (float64, float64) { return b.pieces[i].u0, 0 })
 	for k := range list {
 		p := &b.pieces[list[k]]
 		p.sep, p.gap = 0, 0

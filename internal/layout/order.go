@@ -37,6 +37,106 @@ func sortStable(s []int32, less func(a, b int32) bool) {
 	})
 }
 
+// keyed is an element of a slice that sortKeyed sorts, with its keys.
+type keyed struct {
+	k, k2 float64
+	e     int32
+}
+
+// keyLess orders by the first key, then by the second.
+func keyLess(x, y *keyed) bool { return x.k < y.k || x.k == y.k && x.k2 < y.k2 }
+
+// sortKeyed sorts s stably by the keys that key gives each element: by
+// the first, and where that is the same by the second. It gives the order
+// that sortStable gives with the less that asks
+//
+//	k != l ? k < l : k2 < l2
+//
+// of the keys of two elements (TestSortKeyed). Each key is computed once
+// and the comparisons are made on a copy of the keys side by side, not
+// through a function and the elements themselves.
+//
+// Without a NaN among the keys that less is a strict weak order: one
+// order is sorted by it with what is equal kept in place, whatever sort
+// finds it. Here a merge sort finds it, which takes what is already in
+// order as it is. With a NaN the less is not transitive, and the order
+// sortStable gives depends on the comparisons it makes: sortStable sorts.
+func (b *builder) sortKeyed(s []int32, key func(e int32) (float64, float64)) {
+	n := len(s)
+	if n < 2 {
+		return
+	}
+	if cap(b.keyA) < n {
+		b.keyA = make([]keyed, max(n, 2*cap(b.keyA), 64))
+	}
+	a := b.keyA[:n]
+	sorted, nan := true, false
+	for j, e := range s {
+		k, k2 := key(e)
+		a[j] = keyed{k, k2, e}
+		nan = nan || k != k || k2 != k2
+		if j > 0 && keyLess(&a[j], &a[j-1]) {
+			sorted = false
+		}
+	}
+	switch {
+	case nan:
+		sortStable(s, func(x, y int32) bool {
+			k, k2 := key(x)
+			l, l2 := key(y)
+			if k != l {
+				return k < l
+			}
+			return k2 < l2
+		})
+		return
+	case sorted:
+		return
+	}
+	// Runs sorted by insertion, then merged in pairs, wider and wider.
+	const run = 24
+	if n > run && cap(b.keyT) < n {
+		b.keyT = make([]keyed, max(n, 2*cap(b.keyT)))
+	}
+	t := b.keyT[:cap(b.keyT)]
+	for lo := 0; lo < n; lo += run {
+		hi := min(lo+run, n)
+		for i := lo + 1; i < hi; i++ {
+			x := a[i]
+			j := i
+			for ; j > lo && keyLess(&x, &a[j-1]); j-- {
+				a[j] = a[j-1]
+			}
+			a[j] = x
+		}
+	}
+	for w := run; w < n; w *= 2 {
+		for lo := 0; lo+w < n; lo += 2 * w {
+			mid, hi := lo+w, min(lo+2*w, n)
+			if !keyLess(&a[mid], &a[mid-1]) {
+				continue // in order already
+			}
+			left := t[:w]
+			copy(left, a[lo:mid])
+			i, j, k := 0, mid, lo
+			for i < w && j < hi {
+				if keyLess(&a[j], &left[i]) {
+					a[k] = a[j]
+					j++
+				} else {
+					a[k] = left[i]
+					i++
+				}
+				k++
+			}
+			copy(a[k:], left[i:])
+		}
+	}
+	for j := range s {
+		s[j] = a[j].e
+	}
+}
+
 // cutBox is the box of a block for the purpose of finding white space
 // between blocks: a little less than the full height of its lines, so
 // that tightly set blocks do not touch.
@@ -63,7 +163,7 @@ func (b *builder) readingOrder(idx []int32) {
 	if len(idx) < 2 {
 		return
 	}
-	sortStable(idx, func(i, j int32) bool { return b.blocks[i].key < b.blocks[j].key })
+	b.sortKeyed(idx, func(i int32) (float64, float64) { return float64(b.blocks[i].key), 0 })
 	if len(idx) > maxOrdered {
 		return
 	}
@@ -87,7 +187,7 @@ func (b *builder) readingOrder(idx []int32) {
 					b.blocks[d[0]].key = d[1]
 				}
 			}()
-			sortStable(idx, func(i, j int32) bool { return b.blocks[i].key < b.blocks[j].key })
+			b.sortKeyed(idx, func(i int32) (float64, float64) { return float64(b.blocks[i].key), 0 })
 		}
 	}
 	b.cut(idx, 0)
@@ -205,7 +305,7 @@ func (b *builder) cut(idx []int32, depth int) {
 		for k := range x.ord {
 			x.ord[k] = int32(k)
 		}
-		sortStable(x.ord, func(i, j int32) bool { return lo(i) < lo(j) })
+		b.sortKeyed(x.ord, func(k int32) (float64, float64) { return lo(k), 0 })
 		reach := hi(x.ord[0])
 		for s := 1; s < n; s++ {
 			if g := lo(x.ord[s]) - reach; g > least {

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Faster, with the same output** (post-release performance round). Measured with the instruction counter,
+  one worker, best of 6 rounds per file (10 for the small sets), with spans; a same-build rerun moves the
+  tuning set by up to 0.2%. Base `b9bc4c9` to this change: the public corpus's tuning set (1,089 files,
+  4,661 pages) 17.73 to 17.40 billion instructions (-1.9%; -1.7% without spans), its held-out set (561
+  files, run and counted only) -2.1%, the shared corpus's PDFs -1.0%, its XPS documents (11 files) -1.0%
+  and 10.9% fewer allocations (336,929 to 300,361), its 3 held-out XPS files within the noise;
+  allocations of the PDF sets unchanged. Over the
+  tuning and held-out sets, the shared corpus's PDF and XPS files and the fixtures (1,749 files) as JSON
+  with spans, JSON and Markdown, the output is byte for byte the same.
+  - The layout sorts lines, pieces and blocks by keys copied side by side (`sortKeyed`): each key is read
+    once, the comparisons are made on the copy, and what is in order already is taken as it is. With a
+    NaN among the keys the order is not a strict weak one and the sort that was used sorts as before; a
+    test holds the two to the same order on random keys, NaN among them. Tuning set -1.5%, shared PDFs
+    -1.2%, shared XPS -0.4%; in a profile of the tuning set, sorting went from 2.5% to 1.0% of the
+    processor time. A layout builder keeps up to two buffers of 24 bytes for each element of the longest
+    list it sorted, dropped past 65,536 elements as its other buffers are.
+  - The numbers of a `TJ` array are read once where the word spacing is set (they were read to look
+    for a tab and again to place the text), and the second operand of `TD` once. Of the 3.8 million
+    numbers read on the tuning set, 240,000 were these second reads: -0.08% to -0.22% over five runs, near
+    the noise. The interpreter keeps the numbers of the longest such array, dropped past 4 MB.
+  - An XPS FontUri is resolved to its part once where it was resolved twice (the font, and the bytes read
+    of it): XPS -0.6%, 10.9% fewer allocations, 1.4% fewer bytes.
+  - A link address of printable ASCII without spaces is kept as written without the passes that clean
+    and trim it (32,919 of the 32,920 addresses of the tuning set); no measurable change.
+
 - **Pins go-fast-core v0.2.3. The command's line on standard error names
   only warnings of severity error**, as every go-fast command does
   (go-fast-core's `Document.Remarks`): `file.pdf: warnings:

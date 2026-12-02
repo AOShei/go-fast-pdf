@@ -302,7 +302,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// form fields, the text of which notes takes; the files attached and
 	// the actions, after those of the page itself.
 	notes := reader{f: f, room: maxPageNoteBytes, rm: &controls}
-	pa := newPageAnnots(f, p, m, notes, w.dests)
+	pa := newPageAnnots(f, p, m, notes, opts.Spans, w.dests)
 	var annot func(int, int64, syntax.Value, bool)
 	if pa != nil {
 		annot = pa.annot

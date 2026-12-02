@@ -65,8 +65,12 @@
   to the image, as its ID does). In a tagged PDF, the link annotation that the `Link` element holding the
   image's `Figure` refers to (OBJR); otherwise a link annotation that covers the image by the rule that
   makes a word the text of a link, of several the one that covers the most of it. In an XPS document, a
-  path or canvas with a `NavigateUri` around the image. The links of a page are now read without spans
-  too, for this.
+  path or canvas with a `NavigateUri` around the image. Without spans, the links of a PDF page are read
+  only for a page with an image block, when the first image asks for its link: reading every page's links
+  for it cost PDF.js's `bug1978317.pdf` 13% more instructions and a third more allocations, and
+  `gutenprint-manual` looked up a named destination for every link. Measured against reading them all
+  (best of 3, one worker): `bug1978317.pdf` -7.4%, the benchmark `gutenprint-manual` -1.2%, the tuning
+  set and shared corpus as one batch -0.48%; the output is the same, byte for byte.
 - **The comment of a highlight, an underline, a strikeout or a squiggly line goes after the text it
   marks**, as go-fast-ooxml puts a comment after the paragraph it is on (rule 9: only notes at a point of
   the page go to its end). In a tagged PDF, after the content that comes before the annotation's `Annot`

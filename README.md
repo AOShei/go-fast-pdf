@@ -118,9 +118,10 @@ The flags for Markdown and text are those of every go-fast command: `--furniture
 `--part-markers`, `--exclude-display[=reasons]`, and `--children` (on by default: a line naming each
 attached file; `--children=false` leaves them out). The command reads no attached file: each is listed
 only, and the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads documents with files of other formats in them (a Factur-X invoice's XML, for one). JSON always has everything, with what the file
-declares about each block. Warnings of a file that
-was read are named on standard error (`--quiet` leaves that out); a file that cannot be
-read is reported there and makes the exit status 1.
+declares about each block. A file that was read with warnings of severity error gets a line on standard
+error naming them (`file.pdf: warnings: limit.exceeded (2)`, go-fast-core's `Document.Remarks`, as in every
+go-fast command; `--quiet` leaves that out); a file that cannot be read is reported there and makes the
+exit status 1.
 
 ### Library
 

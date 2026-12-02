@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Pins go-fast-core v0.2.3. The command's line on standard error names
+  only warnings of severity error**, as every go-fast command does
+  (go-fast-core's `Document.Remarks`): `file.pdf: warnings:
+  limit.exceeded (2)`. It named every warning code, info included
+  (`gofastpdf: file.pdf: input.decrypted`), in its own form. Every
+  warning is still in the JSON. `-quiet`'s help says what it does in the
+  other commands' words.
 - **The command says where embedded files of other formats are read.**
   They are still listed only; the command's documentation and the README
   now name the umbrella command `gofast` of go-fast, which reads documents

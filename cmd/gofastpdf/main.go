@@ -105,7 +105,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// The flags for the renderers, which every go-fast command has.
 	renderFlags := gofastcore.AddRenderFlags(flags)
 	flags.Lookup("stored").Usage += "; a PDF file has macro, custom_property, custom_xml, form_field and after_end"
-	quiet := flags.Bool("quiet", false, "do not report the warnings of files that were read")
+	quiet := flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: gofastpdf [flags] <file or directory>...")
@@ -222,8 +222,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			failed(path, err)
 			continue
 		}
-		if !*quiet {
-			report(stderr, path, doc)
+		if note := doc.Remarks(); note != "" && !*quiet {
+			fmt.Fprintf(stderr, "%s: %s\n", path, note)
 		}
 		switch *format {
 		case "json":
@@ -249,29 +249,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return status
-}
-
-// report says on w which warnings a document that was read has: one
-// line for the file, with each code and how often it occurs.
-func report(w io.Writer, path string, doc *gofastcore.Document) {
-	counts := map[string]int{}
-	for _, warning := range doc.AllWarnings() {
-		counts[warning.Code]++
-	}
-	if len(counts) == 0 {
-		return
-	}
-	codes := make([]string, 0, len(counts))
-	for code := range counts {
-		codes = append(codes, code)
-	}
-	sort.Strings(codes)
-	for i, code := range codes {
-		if counts[code] > 1 {
-			codes[i] = fmt.Sprintf("%s (%d)", code, counts[code])
-		}
-	}
-	fmt.Fprintf(w, "gofastpdf: %s: %s\n", path, strings.Join(codes, ", "))
 }
 
 // readable reports whether ext is the extension of a format the command

@@ -17,7 +17,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -211,6 +210,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	several := len(inputs) > 1 || len(flags.Args()) > 1
 	extractor := &gofastpdf.Extractor{NoOffPageText: *offPage}
+	// JSON: indented for one input, one line per document for several.
+	var jsonOpts *gofastcore.JSONOptions
+	if !several {
+		jsonOpts = &gofastcore.JSONOptions{Indent: "  "}
+	}
+	var buf []byte // see jsonBufferLimit
 
 	for _, path := range inputs {
 		if ctx.Err() != nil {
@@ -227,12 +232,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		switch *format {
 		case "json":
-			enc := json.NewEncoder(out)
-			enc.SetEscapeHTML(false)
-			if !several {
-				enc.SetIndent("", "  ")
+			buf, err = doc.AppendJSON(buf[:0], jsonOpts)
+			if err == nil {
+				buf = append(buf, '\n')
+				_, err = out.Write(buf)
 			}
-			err = enc.Encode(doc)
+			if cap(buf) > jsonBufferLimit {
+				buf = nil
+			}
 		case "markdown":
 			if several {
 				fmt.Fprintf(out, "<!-- %s -->\n\n", path)
@@ -250,6 +257,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	return status
 }
+
+// jsonBufferLimit is the largest JSON buffer kept from one document to
+// the next. Each goroutine that writes JSON appends a document's JSON to a
+// buffer of its own, reused for every document it writes; a buffer larger
+// than this after a document is dropped, so that one huge document does
+// not hold its memory for the rest of the run.
+const jsonBufferLimit = 64 << 20 // 64 MiB
 
 // readable reports whether ext is the extension of a format the command
 // reads. A file given by its name is read whatever it is called: what a

@@ -41,6 +41,28 @@
   with files of other formats in them. Library commands hand embedded
   files only to the extractors they already import, one way
   (go-fast-core's README, Dependencies). Documentation only.
+- **Pins go-fast-core v0.2.4; the command writes JSON with
+  `Document.AppendJSON`** (core's README, JSON) in place of a
+  `json.Encoder`, with the same options (no HTML escaping; indented by
+  two spaces for one input, one line per document for several) and the
+  same newline after each document. The JSON is appended to one buffer,
+  reused from one document to the next and let go after a document that
+  leaves it larger than 64 MiB: between documents the command keeps at
+  most that much, as much as the largest JSON written so far (16 MiB,
+  indented, for the largest of the files below). The output is the same
+  byte for byte: over the public corpus's tuning and held-out sets, the
+  shared corpus's PDF and XPS files and the fixtures (1,749 files,
+  held-out files run and counted only), as JSON with one input and with
+  several, each with spans and without, and as Markdown with one input
+  and with several, standard output, standard error and the exit status
+  are those of the command before. Measured with the processor's
+  instruction counter over the whole process (every thread),
+  `gofastpdf -workers 1` over the 1,749 files as JSON with
+  `GOMAXPROCS=1`, the code before, the code before with only core
+  v0.2.4, and this change in turns, best of 5: 36.43 to 33.82 billion
+  instructions (-7.2%): core v0.2.4 alone -1.2%, and `AppendJSON` a
+  further -6.0%. Peak resident memory, least of 5 runs: 194.8 to
+  196.3 MiB, where the runs of one build differ by up to 55 MiB.
 
 ## v0.7.0 (2026-12-02)
 

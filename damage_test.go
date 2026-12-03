@@ -146,7 +146,18 @@ func TestDamageSuite(t *testing.T) {
 				if len(got.Pages) != len(want.Pages) {
 					t.Fatalf("%d pages, want %d", len(got.Pages), len(want.Pages))
 				}
+				// The catalog of the tagged fixture, which names its
+				// structure tree, is in the last kilobyte: without the
+				// tree the paragraphs it ends are the layout's, and the
+				// words are compared.
+				words := name == "multilingual" && dname == "last kilobyte cut off"
 				for i := range want.Pages {
+					if words {
+						if g, w := strings.Fields(got.Pages[i].Text), strings.Fields(want.Pages[i].Text); strings.Join(g, " ") != strings.Join(w, " ") {
+							t.Fatalf("page %d: other words: starts %.50q, want %.50q", i+1, got.Pages[i].Text, want.Pages[i].Text)
+						}
+						continue
+					}
 					if got.Pages[i].Text != want.Pages[i].Text {
 						t.Fatalf("page %d differs: starts %.50q, want %.50q", i+1, got.Pages[i].Text, want.Pages[i].Text)
 					}

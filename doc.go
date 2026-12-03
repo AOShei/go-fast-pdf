@@ -164,6 +164,18 @@
 // so both are worked out from where the text is, and every text block
 // has OriginInferred.
 //
+// A tagged PDF says which paragraph (P) its text is in, and that is
+// taken where it ends a paragraph: lines that the layout would join are
+// two paragraphs where the tree puts them in two, or one in a paragraph
+// and one in none, and the first ends a sentence (its last character, past
+// closing quotation marks and brackets, is a full stop, a question or an
+// exclamation mark of any script, a colon or a semicolon). Where the
+// first line does not end a sentence the layout's paragraph stands, and
+// lines of one P are joined only as the layout joins them: files tag
+// each line as a paragraph, or a heading or a label with the paragraph
+// beside it, and say no more than that there. The blocks stay
+// OriginInferred.
+//
 // A table of a tagged PDF, which the structure tree says is one (Table,
 // with rows TR and cells TD and TH), is a block of kind table with
 // OriginNative. Its grid is the tree's: a cell takes the first column

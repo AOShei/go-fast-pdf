@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.9.2 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.9.3 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -223,7 +223,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Text** - fonts with and without ToUnicode maps, composite fonts, the standard encodings, the Adobe
   Glyph List; ligatures and Arabic presentation forms are written as their letters
 - **Paragraphs and reading order** - lines are joined into paragraphs, and an entry of a table of contents
-  that has a leader is one of its own; a word broken at the end of a line is whole again where the document
+  that has a leader is one of its own; in a tagged PDF a paragraph (P) of the structure tree ends one where
+  its last line ends a sentence; a word broken at the end of a line is whole again where the document
   has it whole elsewhere, and keeps its hyphen where nothing says; columns, tables drawn by rows, and pages drawn out of order are put
   in reading order; in a tagged PDF the order of the structure tree decides where the white space of the
   page leaves it open; text written from right to left (Hebrew, Arabic) reads in the order it is written,

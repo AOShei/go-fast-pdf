@@ -119,7 +119,7 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 		for back := 1; back <= lookBack && oi-back >= 0; back++ {
 			at := order[oi-back]
 			up := &lines[at]
-			if ln.li < 0 && up.li == ln.li {
+			if ln.li < 0 && up.li == ln.li && !b.opts.ParaBreaksOnly {
 				// The nearest line before it of the paragraph that the
 				// file declares both to be in, wherever it stands.
 				b.pred[li] = at
@@ -189,7 +189,7 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 		ln := &lines[li]
 		ln.pred, ln.start = -1, true
 		p := b.pred[li]
-		if p >= 0 && ln.li < 0 && ln.li == lines[p].li {
+		if p >= 0 && ln.li < 0 && ln.li == lines[p].li && !b.opts.ParaBreaksOnly {
 			// One paragraph by what the file declares.
 			ln.pred, ln.start = p, false
 			continue
@@ -258,8 +258,13 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 		// not in one, are two paragraphs. So are an entry of a table of
 		// contents and what follows it; rows stay together as rows.
 		// And lines of two paragraphs that the file declares, or of one
-		// and what is in none, are two (Options.Para).
-		if !ln.item && ln.li == up.li && b.continues(upC, lnC, before, lines, leading, right) &&
+		// and what is in none, are two (Options.Para); with
+		// ParaBreaksOnly, only where the first ends a sentence.
+		apart := ln.li != up.li
+		if apart && b.opts.ParaBreaksOnly && ln.li <= 0 && up.li <= 0 {
+			apart = endsSentence(b.text[up.tlo:up.thi])
+		}
+		if !ln.item && !apart && b.continues(upC, lnC, before, lines, leading, right) &&
 			(upC.tab || !EndsEntry(b.text[up.tlo:up.thi])) {
 			ln.pred, ln.start = p, false
 		}
@@ -972,4 +977,24 @@ func trimSpace(t []byte) []byte {
 func rightToLeft(r rune) bool {
 	return r >= 0x0590 && r <= 0x08FF || r >= 0xFB1D && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFC ||
 		r >= 0x10800 && r <= 0x10FFF || r >= 0x1E800 && r <= 0x1EFFF
+}
+
+// endsSentence reports whether a line's text ends a sentence: its last
+// character, past white space and closing quotation marks and brackets,
+// is a sentence terminal (Unicode's Sentence_Terminal: . ! ? 。 ؟ । and
+// the like), a colon or a semicolon, which end the lead-in of a list and
+// its items.
+func endsSentence(t []byte) bool {
+	for len(t) > 0 {
+		r, size := utf8.DecodeLastRune(t)
+		switch {
+		case unicode.IsSpace(r) || unicode.In(r, unicode.Pe, unicode.Pf) || r == '"' || r == '\'':
+			t = t[:len(t)-size]
+			continue
+		case unicode.Is(unicode.Sentence_Terminal, r), r == ':', r == ';', r == '\uFF1A', r == '\uFF1B':
+			return true
+		}
+		return false
+	}
+	return false
 }

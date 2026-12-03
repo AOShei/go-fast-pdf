@@ -485,3 +485,34 @@ func TestRemarks(t *testing.T) {
 		t.Error("no input.decrypted in the JSON")
 	}
 }
+
+// -key opens a file encrypted for a certificate (the public-key security
+// handler): with the key that opens it the text is read; without, or
+// with a file that holds no key, the command says why.
+func TestKeyFlag(t *testing.T) {
+	dir := os.Getenv("GOFASTPDF_CACHE")
+	if dir == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			t.Skip("no cache directory")
+		}
+		dir = filepath.Join(base, "gofastpdf-corpus")
+	}
+	dir = filepath.Join(dir, ".pubsec")
+	file, key := filepath.Join(dir, "AESkeylength128.pdf"), filepath.Join(dir, "PDFBOX-4421.pem")
+	if _, err := os.Stat(file); err != nil {
+		t.Skipf("no files encrypted for a certificate in %s; run testdata/fetch.sh pubsec", dir)
+	}
+	stdout, stderr, status := command(t, "-key", key, "-format", "text", file)
+	if status != 0 || !strings.Contains(stdout, "Key length: 128") {
+		t.Errorf("with its key: status %d, %q, %s", status, stdout, stderr)
+	}
+	if stdout, stderr, status := command(t, "-format", "text", file); status == 0 || strings.Contains(stdout, "Key length") {
+		t.Errorf("without a key: status %d, %q, %s", status, stdout, stderr)
+	}
+	notKey := filepath.Join(t.TempDir(), "not-a-key.pem")
+	os.WriteFile(notKey, []byte("SECRET"), 0o600)
+	if _, stderr, status := command(t, "-key", notKey, file); status == 0 || !strings.Contains(stderr, "not-a-key.pem") || strings.Contains(stderr, "SECRET") {
+		t.Errorf("a file with no key: status %d, %s", status, stderr)
+	}
+}

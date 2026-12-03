@@ -96,6 +96,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	format := flags.String("format", "json", "what to write: json, markdown or text")
 	output := flags.String("o", "", "write to this `file` and not to standard output")
 	password := flags.String("password", "", "the password of an encrypted file")
+	keys := gofastcore.AddKeyFlag(flags)
 	pages := flags.String("pages", "", "the pages to read: 3, 2-5, 4- or -7 (default: all)")
 	images := flags.String("images", "meta", "images: meta (a block for each, with where it is and how large), data (their bytes too) or none")
 	workers := flags.Int("workers", 0, "pages read at a time (default: one per processor)")
@@ -130,7 +131,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	opts := &gofastcore.Options{Workers: *workers, Password: *password, Spans: *spans}
+	opts := &gofastcore.Options{Workers: *workers, Password: *password, Keys: keys.Keys(), Spans: *spans}
 	render := &gofastcore.RenderOptions{}
 	renderFlags.Apply(render)
 	switch *format {

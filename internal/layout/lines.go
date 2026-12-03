@@ -118,7 +118,7 @@ func (b *builder) layoutGroup(idx []int32) {
 		// (aligned.go). A table has the display reason of its text.
 		var taken []line
 		var tables []int32
-		if PageText(display) && b.pieces[idx[0]].cell == 0 && !b.opts.NoTables {
+		if PageText(display) && b.pieces[idx[0]].cell == 0 && !b.pieces[idx[0]].pagination && !b.opts.NoTables {
 			// Tables drawn with rules first (ruled.go), then those found
 			// among the lines left.
 			taken, tables = b.findRuledTables(lo)

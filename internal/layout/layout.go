@@ -105,6 +105,11 @@ type Options struct {
 	OnPage bool
 }
 
+// PaginationBand is the share of the page height at the top and at the
+// bottom in which text that the file declares an artifact of pagination
+// is a header or a footer.
+const PaginationBand = 0.1
+
 // Result is the page as blocks.
 type Result struct {
 	// Blocks are in reading order. Text blocks are paragraphs with
@@ -320,15 +325,18 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 	for lo := 0; lo < len(b.order); {
 		hi := lo + 1
 		at := &b.pieces[b.order[lo]]
-		for hi < len(b.order) && b.pieces[b.order[hi]].display == at.display && b.pieces[b.order[hi]].cell == at.cell {
+		for hi < len(b.order) && b.pieces[b.order[hi]].display == at.display && b.pieces[b.order[hi]].pagination == at.pagination && b.pieces[b.order[hi]].cell == at.cell {
 			hi++
 		}
 		first := len(b.blocks)
 		b.layoutGroup(b.order[lo:hi])
 		switch {
-		case at.display != 0:
+		case at.display != 0 || at.pagination:
 			if hiddenFrom < 0 {
 				hiddenFrom = first
+			}
+			for i := first; i < len(b.blocks); i++ {
+				b.blocks[i].pagination = at.pagination
 			}
 		case at.cell != 0:
 			if cellsFrom < 0 {
@@ -368,7 +376,7 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 	final := visible
 	for lo := hiddenFrom; lo < hiddenTo; {
 		hi := lo + 1
-		for hi < hiddenTo && b.blocks[hi].display == b.blocks[lo].display {
+		for hi < hiddenTo && b.blocks[hi].display == b.blocks[lo].display && b.blocks[hi].pagination == b.blocks[lo].pagination {
 			hi++
 		}
 		set := make([]int32, hi-lo)
@@ -392,11 +400,25 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 		case bl.grid != nil:
 			kind = gofastcore.KindTable
 		}
+		origin := gofastcore.OriginInferred
+		if bl.pagination {
+			// What the file declares a running header or footer, where
+			// such stands: in the tenth of the page at its top or its
+			// bottom. Programs mark other text so as well (the end of a
+			// cell that runs past the page, a watermark): elsewhere it is
+			// text of the page.
+			switch h := b.page.Height; {
+			case bl.y1 <= PaginationBand*h:
+				kind, origin = gofastcore.KindHeader, gofastcore.OriginNative
+			case bl.y0 >= (1-PaginationBand)*h:
+				kind, origin = gofastcore.KindFooter, gofastcore.OriginNative
+			}
+		}
 		res.Blocks = append(res.Blocks, gofastcore.Block{
 			Kind:    kind,
 			Text:    bl.text,
 			Table:   bl.grid,
-			Origin:  gofastcore.OriginInferred,
+			Origin:  origin,
 			Display: bl.display,
 			Loc:     gofastcore.Location{BBox: rect(bl.x0, bl.y0, bl.x1, bl.y1)},
 		})
@@ -596,9 +618,12 @@ func (b *builder) trim() {
 type piece struct {
 	run     int32
 	display gofastcore.Display
-	cell    int32 // one more than the cell of a table it is in, 0 for none
-	class   uint8 // direction of writing, in steps of five degrees
-	dup     bool  // the same text is printed here by an earlier run
+	// pagination is set when it is in an artifact of pagination
+	// (extract.Run.Pagination): laid out apart, as a header or footer.
+	pagination bool
+	cell       int32 // one more than the cell of a table it is in, 0 for none
+	class      uint8 // direction of writing, in steps of five degrees
+	dup        bool  // the same text is printed here by an earlier run
 	// apart is set when the piece and the one before it on its line are
 	// not drawn one after the other: the line was put together.
 	apart bool
@@ -644,14 +669,15 @@ func (b *builder) group() {
 			continue
 		}
 		b.order = append(b.order, int32(i))
-		mixed = mixed || b.pieces[i].display != 0 || b.pieces[i].cell != 0
+		mixed = mixed || b.pieces[i].display != 0 || b.pieces[i].cell != 0 || b.pieces[i].pagination
 	}
 	if !mixed {
 		return
 	}
 	// The text without a display reason, then that of each cell, then
-	// the text with each set of reasons.
+	// the text with each set of reasons; the artifacts of pagination
+	// after the rest of their set.
 	b.sortKeyed(b.order, func(i int32) (float64, float64) {
-		return float64(b.pieces[i].display), float64(b.pieces[i].cell)
+		return 2*float64(b.pieces[i].display) + float64(btoi(b.pieces[i].pagination)), float64(b.pieces[i].cell)
 	})
 }

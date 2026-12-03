@@ -45,6 +45,7 @@ const (
 type blk struct {
 	x0, y0, x1, y1 float64
 	display        gofastcore.Display
+	pagination     bool  // its text is in an artifact of pagination
 	key            int32 // its first run in the order drawn
 	size           float64
 	text           string

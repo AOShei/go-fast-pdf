@@ -380,9 +380,10 @@ func checkContract(doc *gofastcore.Document, opts *gofastcore.Options) error {
 			// The value of a form field and a note are what the file says
 			// they are.
 			// And so is the header or the footer that an XPS document
-			// declares a fragment of a page to be.
+			// declares a fragment of a page to be, or a PDF an artifact
+			// of pagination.
 			_, field := b.Attrs[gofastcore.AttrField]
-			declared := doc.Source.Format != gofastpdf.Format && (b.Kind == gofastcore.KindHeader || b.Kind == gofastcore.KindFooter) && b.Origin == gofastcore.OriginNative
+			declared := (b.Kind == gofastcore.KindHeader || b.Kind == gofastcore.KindFooter) && b.Origin == gofastcore.OriginNative
 			if native := field || declared || b.Kind == gofastcore.KindNote || b.Kind == gofastcore.KindListItem && b.Origin == gofastcore.OriginNative; native != (b.Origin == gofastcore.OriginNative) || !native && b.Origin != gofastcore.OriginInferred {
 				return fmt.Errorf("%s: a %s block with origin %s (the value of a form field: %v)", where, b.Kind, b.Origin, field)
 			}

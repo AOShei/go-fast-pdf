@@ -298,8 +298,15 @@
 //
 // Running headers and footers are blocks of kind header and footer: text
 // that the pages repeat at their top or bottom, a title, a date, a page
-// number, found by comparing each page with up to four pages on each
-// side of it. The renderers of the shared model leave them out unless
+// number. Where the file declares them, text in an artifact of
+// pagination (marked content /Artifact with /Type /Pagination) standing
+// in the tenth of the page at its top or bottom, they are laid out apart
+// from the page's text and have OriginNative, on every page, one read by
+// itself too; such an artifact elsewhere on the page (programs mark the
+// end of a cell that runs past the page so, or a watermark) is text of
+// the page. Otherwise they are found by comparing each page with up to
+// four pages on each side of it, among which the declared ones count.
+// The renderers of the shared model leave them out unless
 // RenderOptions.Furniture asks for them. A paragraph that a page break
 // splits is marked Continued on the page where it goes on, and the
 // renderers run its two pieces into one. The footnotes under the first
@@ -308,7 +315,8 @@
 // whole and the footnotes after it.
 // Both are decided as the pages
 // are put in order, by Extract, File.Parts and File.Document; a page read
-// by itself with File.Page is compared with nothing and has neither.
+// by itself with File.Page is compared with nothing and has neither, but
+// for the headers and footers it declares.
 //
 // What the annotations of a page display is part of the page: the
 // value shown in a form field, a note written on the page, a stamp.

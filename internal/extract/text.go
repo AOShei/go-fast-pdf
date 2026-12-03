@@ -76,6 +76,11 @@ type Run struct {
 	// the page's own content, by which the structure tree of a tagged
 	// PDF refers to it; -1 for none.
 	MCID int32
+	// Pagination is set when the run is drawn in an artifact of
+	// pagination: marked content /Artifact whose properties have /Type
+	// /Pagination, which programs write around running headers, footers
+	// and page numbers.
+	Pagination bool
 	// Glyphs is the number of character codes shown. Unmapped is how
 	// many of them have no text, and Assumed how many have the text of
 	// their code because the font does not say what its glyph is.
@@ -705,7 +710,7 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 		Mode: g.mode, Clip: clip, FillAlpha: g.fillAlpha, StrokeAlpha: g.strokeAlpha,
 		OptionalOff: in.offDepth > 0,
 		Sep:         sep, ActualText: replaced, Glyphs: int32(sh.Glyphs), Unmapped: int32(sh.Unmapped), Assumed: int32(sh.Assumed),
-		MCID: in.mcid, RTL: rtl, Trail: trail,
+		MCID: in.mcid, RTL: rtl, Trail: trail, Pagination: in.pagination > 0,
 	})
 	in.checkTextLimit()
 }

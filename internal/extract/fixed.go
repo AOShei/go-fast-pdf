@@ -160,7 +160,7 @@ func (x *Fixed) ShowBack(str []byte, glyphs, unmapped int, px, py, advance float
 		X0: lx, Y0: ly, X1: rx, Y1: ry, LX: lx, LY: ly, RX: rx, RY: ry, Dx: ge.dx, Dy: ge.dy, Nx: ge.nx, Ny: ge.ny,
 		Size: ge.size, SizeX: ge.sizeX, SpaceWidth: ge.space, Font: f,
 		Mode: g.mode, FillAlpha: g.fillAlpha, StrokeAlpha: g.strokeAlpha,
-		Sep: sep, Glyphs: int32(glyphs), Unmapped: int32(unmapped), MCID: in.mcid,
+		Sep: sep, Glyphs: int32(glyphs), Unmapped: int32(unmapped), MCID: in.mcid, Pagination: in.pagination > 0,
 		Back: true, RTL: font.HasRightToLeft(text[start:]),
 	})
 	in.sealed = true

@@ -433,7 +433,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		for k := range min(len(part.Blocks), len(lay.Styles)) {
 			b := &part.Blocks[k]
 			mc := lay.Styles[k].Marked - 1
-			if mc < 0 || int(mc) >= len(m.Marks) || b.Kind != gofastcore.KindParagraph || b.Display != 0 {
+			if mc < 0 || int(mc) >= len(m.Marks) || b.Kind != gofastcore.KindParagraph || !layout.PageText(b.Display) {
 				continue
 			}
 			switch m.Marks[mc].Kind {

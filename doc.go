@@ -194,8 +194,10 @@
 // but for a fifth of their cells: bold used for emphasis here and there
 // makes no header. Tables of the same columns set side by side, lists of
 // different lengths each with a name and a value, are a table each, read
-// down. Only text without a display reason, in no cell of a tagged
-// table, is looked at.
+// down. Only the page's text is looked at, in no cell of a tagged table:
+// text without a display reason, and text drawn with no ink, as a
+// scan's, which keeps its reason on the table (see What the file
+// declares).
 //
 // Before that, a table drawn with rules is found by them, and its block
 // has OriginInferred too. The thin lines and bars a page paints along
@@ -675,13 +677,18 @@
 //
 // The searchable text of a scanned page is text in render mode 3 over
 // the picture of the page: it is no_ink, and leaving out no_ink leaves
-// out a scan's text.
+// out a scan's text. Text drawn with no ink is the page's text as text
+// without a reason is: its headings, tables, lists, notes, running
+// headers and footers and words broken at the end of a line are found
+// as theirs are, and its blocks keep the reason. Text that the file
+// switches off (hidden) is laid out, and none of that is looked for in
+// it.
 //
 // Not judged: colour against what is under the text, its size, where it
 // is on the page or outside it, what is painted over it, clipping
 // paths, soft masks and blend modes, how much of the page an image
-// covers. Text with a reason is laid out apart from the rest, so that
-// the other blocks are what they would be without it. The absence of a
+// covers. Text with a reason is laid out apart from the rest: its lines
+// are never joined with those of text with other reasons, or none. The absence of a
 // reason says nothing about whether text can be seen. Characters are
 // kept as the file gives them, zero-width characters, tag characters
 // and bidirectional controls included. Judging text by what it may do

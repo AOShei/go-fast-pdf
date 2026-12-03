@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+
+	"github.com/AOShei/go-fast-pdf/internal/layout"
 )
 
 // Running headers and footers, and paragraphs that a page break splits.
@@ -111,15 +113,17 @@ func runningLine(text string) bool {
 }
 
 // bodyText reports whether a block is text that the page sets: a
-// paragraph laid out from the page's content, in view.
+// paragraph laid out from the page's content, of the page's text
+// (layout.PageText: with no display reason, or drawn with no ink).
 func bodyText(b *gofastcore.Block) bool {
-	return b.Kind == gofastcore.KindParagraph && b.Origin == gofastcore.OriginInferred && b.Display == 0 && b.Text != ""
+	return b.Kind == gofastcore.KindParagraph && b.Origin == gofastcore.OriginInferred && layout.PageText(b.Display) && b.Text != ""
 }
 
 // flowText reports whether a block is text that runs from page to page:
-// a paragraph or a list item laid out from the page's content, in view.
+// a paragraph or a list item laid out from the page's content, of the
+// page's text.
 func flowText(b *gofastcore.Block) bool {
-	return bodyText(b) || b.Kind == gofastcore.KindListItem && b.Origin == gofastcore.OriginInferred && b.Display == 0
+	return bodyText(b) || b.Kind == gofastcore.KindListItem && b.Origin == gofastcore.OriginInferred && layout.PageText(b.Display)
 }
 
 // comparable is text as it is compared with the text of other pages: in

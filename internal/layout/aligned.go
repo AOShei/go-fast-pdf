@@ -591,6 +591,7 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 	var tlines []int32
 	seen := map[int32]bool{}
 	texts := make([][]string, len(grid))
+	empty := true
 	for i := range grid {
 		texts[i] = make([]string, cols)
 		for k := range grid[i].cells {
@@ -607,7 +608,14 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 			}
 			c.text = strings.Join(parts, " ")
 			texts[i][k] = c.text
+			empty = empty && c.text == ""
 		}
+	}
+	if empty {
+		// The pieces counted above hold nothing that is text once
+		// cleaned (white space of other kinds): a table of nothing is
+		// no table.
+		return blk{}, 0, false
 	}
 	if split {
 		if period := b.sideBySide(texts, grid, cols); period > 0 {

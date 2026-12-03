@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.9.1 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.9.2 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -256,7 +256,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Anchors** - the identifiers of the elements of a tagged PDF, and with `Options.Spans` the names of
   its destinations, on the blocks they name (`Loc.Anchor`)
 - **What the file declares** - text that the file switches off or draws with no ink keeps its reason
-  (`hidden`, `no_ink`) and is never dropped: see below
+  (`hidden`, `no_ink`) and is never dropped: see below. The text of a scan, drawn with no ink, has its
+  headings, tables, lists and running headers and footers found as other text has
 - **Encryption** - RC4, AES-128 and AES-256, with user and owner passwords, and files encrypted for a
   certificate, with the private key (`Options.Keys`)
 - **Damaged files** - broken cross-reference data is rebuilt; a page that cannot be read is reported in
@@ -397,7 +398,7 @@ an image covers. **Characters are kept** as the file gives them: zero-width char
 characters and bidirectional controls stay in the text.
 
 Nothing is left out: you decide, for instance with `RenderOptions.ExcludeDisplay`. Text with a reason is
-laid out apart from the rest, so that the other paragraphs are what they would be without it. The stored
+laid out apart from the rest: its lines are never joined with those of text with other reasons, or none. The stored
 part, the document information, the outline and the names of attached files are not shown on a page and
 have no reason: where they are says what they are.
 

@@ -325,9 +325,10 @@ func checkContract(doc *gofastcore.Document, opts *gofastcore.Options) error {
 			case gofastcore.KindTable:
 				// A table of a tagged PDF, which the structure tree says
 				// is one, or found by how its text lines up. Its cells
-				// are the text.
+				// are the text. A table found among text drawn with no
+				// ink, as a scan's, has that reason, and no other.
 				text = true
-				if b.Table == nil || b.Text != "" || b.Display != 0 {
+				if b.Table == nil || b.Text != "" || b.Display&^gofastcore.DisplayNoInk != 0 {
 					return fmt.Errorf("%s: a table with origin %s, text %q and display %q", where, b.Origin, b.Text, b.Display)
 				}
 				continue
@@ -337,9 +338,10 @@ func checkContract(doc *gofastcore.Document, opts *gofastcore.Options) error {
 				text = true
 			case gofastcore.KindFootnote:
 				// A small paragraph under the text that starts with the
-				// mark of a note: the mark is its marker.
+				// mark of a note: the mark is its marker. One found among
+				// text drawn with no ink, as a scan's, has that reason.
 				text = true
-				if b.Marker == "" || b.Text == "" || b.Display != 0 {
+				if b.Marker == "" || b.Text == "" || b.Display&^gofastcore.DisplayNoInk != 0 {
 					return fmt.Errorf("%s: a footnote with marker %q, text %q and display %q", where, b.Marker, b.Text, b.Display)
 				}
 			case gofastcore.KindCode:

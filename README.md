@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.9.4 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.9.5 (2026-12-03), on go-fast-core v0.3.4 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -93,6 +93,9 @@ gofastpdf --images data document.pdf
 
 # An encrypted file
 gofastpdf --password secret document.pdf
+
+# A file encrypted for a certificate, with the private key that opens it (RSA; PEM or DER)
+gofastpdf --key private.pem document.pdf
 
 # Text the file declares not shown, or drawn with no ink, left out of what is written
 gofastpdf --exclude-display --format text document.pdf

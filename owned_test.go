@@ -45,7 +45,11 @@ func TestOwnedBytes(t *testing.T) {
 	if a, b := docJSON(t, copied), docJSON(t, owned); a != b {
 		t.Fatalf("owned bytes give another document:\n%s\n%s", a, b)
 	}
-	if withCopy < inPlace+uint64(len(data)) {
+	// A copy allocates the whole input at least: in place, what is
+	// allocated besides (the document, buffers, the runtime's own) is a
+	// small part of it. The two reads' other allocations differ by a few
+	// kilobytes from run to run, so they are not compared byte for byte.
+	if inPlace >= uint64(len(data))/2 || withCopy < uint64(len(data)) {
 		t.Errorf("owned bytes copied: %d bytes allocated, %d with a reader that copies, the input is %d", inPlace, withCopy, len(data))
 	}
 }

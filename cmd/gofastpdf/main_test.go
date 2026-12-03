@@ -516,3 +516,25 @@ func TestKeyFlag(t *testing.T) {
 		t.Errorf("a file with no key: status %d, %s", status, stderr)
 	}
 }
+
+// -children=separate writes each attached file as a document of its own
+// after its PDF, with where it stands.
+func TestChildrenSeparate(t *testing.T) {
+	dir := t.TempDir()
+	base := pdftest.New()
+	file := base.AddStream("/Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 11 >>", []byte("hello world"))
+	spec := base.Add(fmt.Sprintf("<< /Type /Filespec /F (notes.txt) /EF << /F %d 0 R >> >>", file))
+	data := pdftest.Doc(pdftest.DocOptions{Base: base}, pdftest.PageSpec{Content: pdftest.TextPage("Page."),
+		Extra: fmt.Sprintf("/Annots [<< /Type /Annot /Subtype /FileAttachment /Rect [10 10 30 30] /FS %d 0 R >>]", spec)}).Bytes()
+	path := filepath.Join(dir, "a.pdf")
+	os.WriteFile(path, data, 0o600)
+	stdout, stderr, status := command(t, "-children=separate", path)
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if status != 0 || len(lines) != 2 {
+		t.Fatalf("status %d, %d documents: %s %s", status, len(lines), stdout, stderr)
+	}
+	child := document(t, lines[1])
+	if o := child.Source.Origin; o == nil || o.Path != "1" || o.Parent != "a.pdf" || o.Part != 1 || child.Source.Name != "notes.txt" {
+		t.Errorf("child %+v", child.Source)
+	}
+}

@@ -227,7 +227,15 @@ func (pa *pageAnnots) annot(i int, obj int64, a syntax.Value, shown bool) {
 		self = place{host: at.host, at: at.at}
 	}
 	unreadAnnot(pa.f, a, self, &pa.acts.unread)
+	n0 := len(pa.acts.attachments)
 	annotActions(pa.f, a, &pa.acts, at)
+	if len(pa.acts.attachments) > n0 {
+		// The files it attaches stand where it does on the page.
+		box := rectOnPage(pa.f, a.Get("Rect"), pa.m)
+		for i := n0; i < len(pa.acts.attachments); i++ {
+			pa.acts.attachments[i].page, pa.acts.attachments[i].box = pa.page, box
+		}
+	}
 }
 
 // note takes the text of a note, or the value and the options of a form

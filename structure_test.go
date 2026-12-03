@@ -598,3 +598,23 @@ func TestAssociatedFiles(t *testing.T) {
 		t.Errorf("children %q, want %q", children, want)
 	}
 }
+
+// A file attached by an annotation stands where the annotation does: its
+// page and its box (Source.Origin), a file the catalog lists too
+// included; one only the catalog lists has no place.
+func TestAttachmentOrigins(t *testing.T) {
+	doc := mustExtract(t, attachmentDoc().bytes(), nil)
+	got := map[string]*gofastcore.ChildPlace{}
+	for _, c := range doc.Children {
+		got[c.Source.Name] = c.Source.Origin
+	}
+	for name, page := range map[string]int{"notes.txt": 1, "table.csv": 2} {
+		o := got[name]
+		if o == nil || o.Part != page || o.Loc.BBox.X0 != 10 || o.Loc.BBox.X1 != 30 || o.Loc.BBox.Y1-o.Loc.BBox.Y0 != 20 {
+			t.Errorf("%s: origin %+v, want page %d and the annotation's box", name, o, page)
+		}
+	}
+	if o := got["inner.pdf"]; o != nil {
+		t.Errorf("inner.pdf, attached to the document only: origin %+v", o)
+	}
+}

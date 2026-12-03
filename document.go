@@ -188,6 +188,13 @@ func (f *File) describe() *described {
 // of the catalog first and then those of the pages, each once.
 func (st *state) attach(ctx context.Context, doc *gofastcore.Document, list []attachment) {
 	seen := map[int64]bool{}
+	// Where a file stands on a page, for one listed in the catalog too.
+	onPage := map[int64]*attachment{}
+	for i := range list {
+		if n := file.RefNumber(list[i].spec); n != 0 && list[i].page > 0 && onPage[n] == nil {
+			onPage[n] = &list[i]
+		}
+	}
 	for i := range list {
 		if ctx.Err() != nil {
 			break
@@ -204,6 +211,15 @@ func (st *state) attach(ctx context.Context, doc *gofastcore.Document, list []at
 			seen[n] = true
 		}
 		if child := st.child(ctx, a); child != nil {
+			// Where it stands: the page and the box of the annotation that
+			// attaches it, where one does.
+			where := a
+			if p := onPage[file.RefNumber(a.spec)]; p != nil {
+				where = p
+			}
+			if where.page > 0 && child.Source.Origin == nil {
+				child.Source.Origin = &gofastcore.ChildPlace{Part: where.page, Loc: gofastcore.Location{BBox: where.box}}
+			}
 			doc.Children = append(doc.Children, child)
 		}
 	}
@@ -639,6 +655,11 @@ func outline(f *file.File, dests *destinations, outlines syntax.Value, most int6
 type attachment struct {
 	name string
 	spec syntax.Value // the file specification
+	// page and box: where an annotation that attaches it stands (its page
+	// from 1, its rectangle as displayed); page 0 for a file attached to
+	// the document.
+	page int
+	box  gofastcore.Rect
 }
 
 // attach makes the child document of one attached file. The file's data

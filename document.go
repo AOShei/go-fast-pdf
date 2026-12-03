@@ -724,7 +724,9 @@ func (st *state) child(ctx context.Context, a *attachment) (doc *gofastcore.Docu
 	// text it makes against what this document has left of both, which
 	// the context tells it, and what it used is gone when it returns.
 	st.settle()
-	child := opts.ExtractChild(ctx, name, mime, bytes.NewReader(data), int64(len(data)))
+	// Decode made data for the file alone (dst is not nil), so the child
+	// is given it, not a copy.
+	child := opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data)))
 	st.budget = min(st.budget, st.dec.Left())
 	return child
 }

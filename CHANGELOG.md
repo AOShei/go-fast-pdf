@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.1 (2026-12-03)
+
+- **A PDF already in memory is read without a second copy.** `Extract` and `OpenReaderAt` read their whole input into memory; bytes handed over with go-fast-core v0.3.1's `OwnedBytes` (a PDF another library decoded from an email attachment, an embedded object or an invoice, for one) are now read in place, as `OpenBytes` reads them. Any other reader is copied as before. A PDF's own attached files are handed to `ExtractChild` that way too. Measured with a prototype over 1,089 emails each carrying one PDF of the tuning set as a base64 attachment: 15.0% fewer bytes allocated (16.2% over the 561 held-out PDFs, run and counted only), time and instructions within 1%, output identical. `TestOwnedBytes` checks the document is the same and the input not copied.
+
 ## v0.9.0 (2026-12-03)
 
 - **A document script's language is `Block.Language` (go-fast-core v0.3.0, schema 0.4)**, `"language"` on the block in JSON, where it was `Attrs["language"]`: the JavaScript of actions, stored as `macro` code blocks.

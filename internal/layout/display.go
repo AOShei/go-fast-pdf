@@ -115,10 +115,11 @@ func (b *builder) prepare() {
 			p.class = uint8(int(math.Round(deg/5)+72) % 72)
 		}
 		p.display = display(r)
+		p.pagination = r.Pagination
 		// Text in a cell of a table is the table's, unless the file
 		// declares it not shown: that stays out of the table, laid out
 		// with the rest of its set.
-		if b.opts.Cell != nil && p.display == 0 {
+		if b.opts.Cell != nil && p.display == 0 && !p.pagination {
 			if k := b.opts.Cell(r.MCID); k >= 0 && int(k) < len(b.opts.CellTable) && b.opts.CellTable[k] >= 0 && int(b.opts.CellTable[k]) < b.opts.Tables {
 				p.cell = k + 1
 			}

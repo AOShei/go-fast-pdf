@@ -13,9 +13,13 @@ import (
 // Running headers and footers, and paragraphs that a page break splits.
 //
 // A running header or footer is text that the pages of a document repeat
-// in their margins: a title, a chapter name, a date, a page number. It
-// is told from the text of a page by comparing the page with the pages
-// around it, as they are handed on in page order. A block is a header
+// in their margins: a title, a chapter name, a date, a page number. Where
+// the file declares it, text in an artifact of pagination standing in
+// those margins, it is one with OriginNative, on any page, one read by
+// itself too (layout.PaginationBand). Otherwise it is told from the text
+// of a page by comparing the page with the pages around it, as they are
+// handed on in page order; the headers and footers the pages around
+// declare count there as well. A block is a header
 // (at the top of the page) or a footer (at the bottom) when it is short,
 // stands in the tenth of the page at that edge, and its text stands at
 // about the same height on at least two of the neighbouring pages, with
@@ -49,8 +53,9 @@ const furnitureReach = 4
 const furnitureMaxBytes = 160
 
 // furnitureBand is the share of the page height at the top and at the
-// bottom in which headers and footers stand.
-const furnitureBand = 0.1
+// bottom in which headers and footers stand: that in which a header or
+// footer that the file declares is taken as one (layout.PaginationBand).
+const furnitureBand = layout.PaginationBand
 
 // mark is a block of a page that may be a header or a footer: its text
 // as it is compared, and where it stands.
@@ -60,6 +65,10 @@ type mark struct {
 	top   bool
 	// at is how far the block is from its edge of the page, in points.
 	at float64
+	// native is set for a header or footer that the file declares, an
+	// artifact of pagination: it is not decided again, and it is
+	// evidence for the pages around it, which may not declare theirs.
+	native bool
 }
 
 // marks are the blocks in the margins of a part that may be headers or
@@ -73,17 +82,18 @@ func marks(part *gofastcore.Part) []mark {
 	body := false // text of the page outside its margins
 	for i := range part.Blocks {
 		b := &part.Blocks[i]
-		if !bodyText(b) {
+		native := (b.Kind == gofastcore.KindHeader || b.Kind == gofastcore.KindFooter) && b.Origin == gofastcore.OriginNative
+		if !bodyText(b) && !native {
 			continue
 		}
 		r := b.Loc.BBox
 		short := len(b.Text) <= furnitureMaxBytes && strings.Count(b.Text, "\n") <= 1 && runningLine(b.Text)
 		switch {
 		case short && r.Y1 <= furnitureBand*h:
-			out = append(out, mark{block: i, text: comparable(b.Text), top: true, at: r.Y0})
+			out = append(out, mark{block: i, text: comparable(b.Text), top: true, at: r.Y0, native: native})
 		case short && r.Y0 >= (1-furnitureBand)*h:
-			out = append(out, mark{block: i, text: comparable(b.Text), at: h - r.Y1})
-		default:
+			out = append(out, mark{block: i, text: comparable(b.Text), at: h - r.Y1, native: native})
+		case !native:
 			body = true
 		}
 	}
@@ -269,6 +279,9 @@ func (w *furnitureWindow) next(emit func(*pageOut) bool) bool {
 	for _, m := range own {
 		if need == 0 {
 			break
+		}
+		if m.native {
+			continue
 		}
 		tol := max(6, 0.015*part.Height)
 		seen := 0

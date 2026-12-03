@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.9.3 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.9.4 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -230,7 +230,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   page leaves it open; text written from right to left (Hebrew, Arabic) reads in the order it is written,
   with numbers and Latin words in it from left to right, and its columns from right to left
 - **Running headers and footers** - titles, dates and page numbers that the pages repeat in their margins
-  are tagged, and the renderers leave them out; a paragraph split by a page break is joined again
+  are tagged, and the renderers leave them out; those the file declares (Pagination artifacts in the margins)
+  are taken as declared, on every page, a single page read by itself too; a paragraph split by a page break is joined again
 - **Footnotes** - a small paragraph under the text of a page that starts with the mark of a note is a
   footnote block, with its mark as its marker; a paragraph that goes on to the next page is continued
   past the notes under it

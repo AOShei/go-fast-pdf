@@ -235,6 +235,8 @@ type marked struct {
 	// mcid is the marked-content identifier of a sequence of the page's
 	// own content, -1 for none.
 	mcid int32
+	// pagination is set for an artifact of pagination (Run.Pagination).
+	pagination bool
 }
 
 // interp holds the state of one page's interpretation. Its buffers are
@@ -304,11 +306,13 @@ type interp struct {
 	// Text object state: not part of the graphics state.
 	tm, tlm matrix
 
-	mc       []marked
-	mcid     int32  // that of the innermost sequence that has one, -1 for none
-	offDepth int    // marked sequences and forms that are switched off
-	actual   []byte // the /ActualText of the open sequences
-	inActual int    // open sequences with /ActualText
+	mc   []marked
+	mcid int32 // that of the innermost sequence that has one, -1 for none
+	// pagination counts the open artifacts of pagination (Run.Pagination).
+	pagination int32
+	offDepth   int    // marked sequences and forms that are switched off
+	actual     []byte // the /ActualText of the open sequences
+	inActual   int    // open sequences with /ActualText
 
 	// rtlLine is set once letters written from right to left are shown
 	// on the line being drawn (text.go).
@@ -620,7 +624,7 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	in.geomValid = false
 	in.stack = in.stack[:0]
 	in.tm, in.tlm = identity, identity
-	in.mc, in.offDepth, in.actual, in.inActual, in.mcid = in.mc[:0], 0, in.actual[:0], 0, -1
+	in.mc, in.offDepth, in.actual, in.inActual, in.mcid, in.pagination = in.mc[:0], 0, in.actual[:0], 0, -1, 0
 	in.text, in.runs = in.text[:0], in.runs[:0]
 	clear(in.images) // the dictionaries and data of inline images
 	in.gaps, in.joins, in.images, in.clusters = in.gaps[:0], in.joins[:0], in.images[:0], in.clusters[:0]
@@ -1191,7 +1195,36 @@ func (in *interp) beginMarked(scan *content.Scanner, tag []byte, props content.O
 	if m.mcid >= 0 {
 		in.mcid = m.mcid
 	}
+	if string(tag) == "Artifact" {
+		switch props.Kind {
+		case content.Dict:
+			m.pagination = hasName(scan.Raw(props), "Pagination")
+		case content.Name:
+			d := in.f.Resolve(in.named(resProps, in.propertyDict(), in.decodeName(scan.Raw(props))))
+			m.pagination = in.f.Resolve(d.Get("Type")).IsName("Pagination")
+		}
+		if m.pagination {
+			in.pagination++
+		}
+	}
 	in.mc = append(in.mc, m)
+}
+
+// hasName reports whether a property list written in the stream has the
+// name /name: an artifact's /Type /Pagination, without parsing it.
+func hasName(raw []byte, name string) bool {
+	for i := 0; i < len(raw); {
+		k := bytes.Index(raw[i:], []byte("/"+name))
+		if k < 0 {
+			return false
+		}
+		end := i + k + 1 + len(name)
+		if end == len(raw) || !syntax.IsRegular(raw[end]) {
+			return true
+		}
+		i = end
+	}
+	return false
 }
 
 // mcidIn reads the /MCID of a property list written in the stream,
@@ -1234,6 +1267,9 @@ func (in *interp) popMarked() {
 	in.mc = in.mc[:n-1]
 	if m.off {
 		in.offDepth--
+	}
+	if m.pagination {
+		in.pagination--
 	}
 	if m.mcid >= 0 {
 		in.mcid = -1

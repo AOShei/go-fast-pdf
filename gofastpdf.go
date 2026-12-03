@@ -317,6 +317,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	var headingOf func(int32) uint8
 	var itemOf func(int32) (int64, bool)
 	var rankOf func(int32) int32
+	var paraOf func(int32) int32
 	if tags != nil {
 		headingOf = func(mcid int32) uint8 {
 			if mcid >= 0 && int(mcid) < len(tags) {
@@ -331,6 +332,14 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			return 0, false
 		}
 		rankOf = ordered.rank
+		// The paragraphs of the tree end paragraphs where a sentence
+		// ends (layout.Options.ParaBreaksOnly).
+		paraOf = func(mcid int32) int32 {
+			if mcid >= 0 && int(mcid) < len(tags) {
+				return tags[mcid].para
+			}
+			return 0
+		}
 	}
 	// The tables of a tagged PDF that the page's content is in.
 	tables := w.structure.pageTables(tags, &limits)
@@ -352,6 +361,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			lopts := layout.Options{
 				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
 				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
+				Para: paraOf, ParaBreaksOnly: true,
 				OnPage: e.NoOffPageText,
 			}
 			tables.options(tags, &lopts)

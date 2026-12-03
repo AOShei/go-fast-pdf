@@ -216,8 +216,9 @@ func TestRightToLeftActualText(t *testing.T) {
 // paragraph above, of Latin words for the most part or of Hebrew in bold,
 // stays apart from it, and reads as it is set, though its lines by
 // themselves read in two directions; and a sentence of English set from
-// left to right keeps its full stop at its end, though it is taken for
-// the end of the paragraph above, with which it shares its right edge.
+// left to right keeps its full stop at its end, and is a paragraph of its
+// own, as the structure tree says, though it shares its right edge with
+// the paragraph above, which ends a sentence (layout.endsSentence).
 func TestRightToLeftBetween(t *testing.T) {
 	src, err := os.ReadFile("testdata/src/rtl-he.txt")
 	if err != nil {
@@ -230,7 +231,7 @@ func TestRightToLeftBetween(t *testing.T) {
 	}{
 		{"rtl-he-between-heading-libreoffice", []string{paras[1], "PDF Tolstoy Austen Library Books הספרייה", paras[2]}},
 		{"rtl-he-between-bold-firefox", []string{paras[1], "הספרייה העירונית Tolstoy הספרייה", paras[2]}},
-		{"rtl-he-between-latin-firefox", []string{paras[1] + " Contact the library for details.", paras[2]}},
+		{"rtl-he-between-latin-firefox", []string{paras[1], "Contact the library for details.", paras[2]}},
 	} {
 		data, err := os.ReadFile("testdata/fixtures/" + c.fixture + ".pdf")
 		if err != nil {

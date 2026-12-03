@@ -1,6 +1,7 @@
 package gofastpdf
 
 import (
+	"math"
 	"strings"
 	"sync"
 
@@ -19,10 +20,11 @@ import (
 // element it belongs to. Each element has its parent in /P, and a type
 // in /S, which /RoleMap may map to a standard type.
 //
-// Of all this, six things are read, for the content of each page as
+// Of all this, seven things are read, for the content of each page as
 // it is read: the headings, H1 to H6 and H (whose level is the number of
 // sections, Sect, around it), the alternative description of a figure,
 // the cells of tables (tables.go), the items of lists (lists.go), the
+// paragraphs, P, where they end (layout.Options.ParaBreaksOnly), the
 // identifiers of elements, /ID, and the order of the content in the
 // tree (treeorder.go). A block of text whose every run
 // is under one heading is that heading, with OriginNative; an image
@@ -137,6 +139,11 @@ type tag struct {
 	// tree among the content of the page, 0 when the tree does not place
 	// it (treeorder.go).
 	rank int32
+	// para is the object number of the paragraph, P, the content is in,
+	// 0 for none, for one that is not an object of its own or past the
+	// range of an int32, and for one in a cell of a table or in a list
+	// item, which are read as such (layout.Options.Para).
+	para int32
 }
 
 // pageTags returns, by MCID, what the structure tree says of the content
@@ -180,6 +187,9 @@ func (s *structure) pageTags(p *file.Page, limits *file.Cuts) ([]tag, *treePage)
 		if r.item != 0 {
 			t.item, t.label, t.numbering = r.item, r.label, r.numbering
 		}
+		if r.para > 0 && r.para <= math.MaxInt32 && r.cell == 0 && r.item == 0 {
+			t.para = int32(r.para)
+		}
 		if t != (tag{}) {
 			if out == nil {
 				out = make([]tag, len(elems))
@@ -216,6 +226,8 @@ type reach struct {
 	item      int64
 	label     bool
 	numbering numbering
+	// para is the nearest paragraph, P, by its object number.
+	para int64
 	// pathed is set once the element's path is looked for (walker.path),
 	// and placed when its way up reaches the root through elements that
 	// are objects and kids of their parents; the path is then
@@ -277,6 +289,8 @@ func (w *walker) reach(ref syntax.Value, depth int) reach {
 		r.numbering = w.s.listNumbering(el)
 	case t == "LI":
 		r.item, r.label = n, false
+	case t == "P":
+		r.para = n
 	case t == "Lbl":
 		r.label = r.item != 0
 	case t == "Figure":

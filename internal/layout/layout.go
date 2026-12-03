@@ -83,6 +83,14 @@ type Options struct {
 	// of two, or of one and content outside any. A PDF declares no such
 	// thing that is followed; the story fragments of an XPS document do.
 	Para func(mcid int32) int32
+	// ParaBreaksOnly takes from Para only where paragraphs end, as the
+	// paragraphs (P) of a tagged PDF are read: lines of two, or of one
+	// and content in none, that the layout would join are two paragraphs
+	// where the first line ends a sentence (endsSentence), and one where
+	// it does not; lines of one are joined only as the layout joins them.
+	// Files that tag each line as a paragraph of its own, or one
+	// paragraph across headings and labels, say no more than that.
+	ParaBreaksOnly bool
 	// Rank, when set, gives the place of the content under a
 	// marked-content identifier in the order of the structure tree of a
 	// tagged PDF, from 1; 0 for none. The blocks are then ordered with

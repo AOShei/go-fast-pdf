@@ -99,7 +99,9 @@ func OpenBytes(data []byte, opts *gofastcore.Options) (*File, error) {
 }
 
 // OpenReaderAt opens a PDF file of size bytes read from r. All of it is
-// read at once; r is not used after OpenReaderAt returns.
+// read at once; r is not used after OpenReaderAt returns. Bytes handed
+// over with gofastcore.OwnedBytes are read in place, as OpenBytes reads
+// them, without a copy.
 func OpenReaderAt(r io.ReaderAt, size int64, opts *gofastcore.Options) (*File, error) {
 	return new(Extractor).OpenReaderAt(r, size, opts)
 }
@@ -135,6 +137,9 @@ func (e *Extractor) OpenReaderAt(r io.ReaderAt, size int64, opts *gofastcore.Opt
 		// An extractor that only lists an embedded file may hand its
 		// child no reader. That is no document, and must not be a panic.
 		return nil, fmt.Errorf("%w: no input to read", gofastcore.ErrMalformed)
+	}
+	if data, ok := gofastcore.BytesOf(r, size); ok {
+		return e.OpenBytes(data, opts)
 	}
 	data := make([]byte, size)
 	if _, err := io.ReadFull(io.NewSectionReader(r, 0, size), data); err != nil {

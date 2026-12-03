@@ -116,6 +116,37 @@ func TestRunningHeadersAndFooters(t *testing.T) {
 	})
 }
 
+// The text of a scan, drawn with no ink over the picture of its pages,
+// has its running headers as text with no reason has, and keeps its
+// reason.
+func TestRunningHeadersOfAScan(t *testing.T) {
+	pages := make([]synthPage, 5)
+	for i := range pages {
+		pages[i].Content = "3 Tr " + line(72, 760, "Scanned report") + body(i+1)
+	}
+	doc := mustExtract(t, synthDoc{Font: fontCourier, Pages: pages}.bytes(), nil)
+	var want []string
+	for p := 1; p <= 5; p++ {
+		want = append(want, fmt.Sprintf("%d header %q", p, "Scanned report"))
+	}
+	var got []string
+	for _, s := range tagged(doc) {
+		if !strings.HasSuffix(s, "continued") {
+			got = append(got, s)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	for _, p := range doc.Parts {
+		for _, b := range p.Blocks {
+			if b.Display != gofastcore.DisplayNoInk {
+				t.Errorf("page %d: %s %q has display %v", p.Number, b.Kind, b.Text, b.Display)
+			}
+		}
+	}
+}
+
 func TestNotHeadersOrFooters(t *testing.T) {
 	cases := map[string]func(p int) string{
 		// A row of a table that every page repeats at its top.
@@ -136,8 +167,6 @@ func TestNotHeadersOrFooters(t *testing.T) {
 		"a long repeated paragraph": func(p int) string {
 			return line(72, 760, strings.Repeat("A long notice repeated on every page. ", 5)) + body(p)
 		},
-		// Hidden text in the margin.
-		"hidden in the margin": func(p int) string { return "3 Tr " + line(72, 760, "Hidden title") + "0 Tr " + body(p) },
 	}
 	for name, page := range cases {
 		pages := make([]synthPage, 5)
@@ -151,6 +180,24 @@ func TestNotHeadersOrFooters(t *testing.T) {
 			}
 		}
 	}
+
+	// Text in a layer that is off is not the page's text (layout.PageText).
+	t.Run("a layer that is off, in the margin", func(t *testing.T) {
+		pages := make([]synthPage, 5)
+		for i := range pages {
+			pages[i] = synthPage{Content: "/OC /Layer BDC " + line(72, 760, "Hidden title") + "EMC " + body(i+1), Resources: "/Properties << /Layer 1 0 R >>"}
+		}
+		doc := mustExtract(t, synthDoc{Font: fontCourier, Pages: pages, Objects: []string{"<< /Type /OCG /Name (Hidden layer) >>"},
+			Catalog: "/OCProperties << /OCGs [1 0 R] /D << /OFF [1 0 R] >> >>"}.bytes(), nil)
+		for _, s := range tagged(doc) {
+			if !strings.HasSuffix(s, "continued") {
+				t.Errorf("hidden in the margin: %s", s)
+			}
+		}
+		if b := doc.Parts[0].Blocks; len(b) == 0 || b[0].Display != gofastcore.DisplayHidden {
+			t.Errorf("the title is not hidden: %+v", b)
+		}
+	})
 
 	t.Run("one page; two pages", func(t *testing.T) {
 		one := mustExtract(t, synthDoc{Font: fontCourier, Pages: []synthPage{{Content: line(72, 760, "Report") + body(1)}}}.bytes(), nil)

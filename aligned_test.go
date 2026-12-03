@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+
+	"github.com/AOShei/go-fast-pdf/internal/pdftest"
 )
 
 // alignedDoc is a page of Courier, with Courier-Bold as /F2, whose
@@ -268,9 +270,11 @@ func TestAlignedTableLines(t *testing.T) {
 	}
 }
 
-// Text with a display reason is never a table's: a table is found among
-// the text without one, and what has a reason stays a block of its own
-// with it, as in a tagged table (tables_test.go).
+// A table is found among the text of one set of display reasons, never
+// across two: what has another reason than its table's stays a block of
+// its own with it, as in a tagged table (tables_test.go). Text with no
+// reason and text drawn with no ink, as a scan's, have tables; text in
+// a layer that is off has none (layout.PageText).
 func TestAlignedTableDisplay(t *testing.T) {
 	rows := []row{
 		{false, []string{"North Bay", "12.5", "140"}},
@@ -289,6 +293,23 @@ func TestAlignedTableDisplay(t *testing.T) {
 paragraph no_ink "211"
 `
 		if got := tableBlocks(t, d); got != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+	t.Run("a scan's table, drawn with no ink", func(t *testing.T) {
+		full := append([]row(nil), rows...)
+		full[2] = row{false, []string{"East Reef", "15.2", "211"}}
+		doc := mustExtract(t, alignedDoc(680, []int{72, 200, 300}, full, "3 Tr\n", "").bytes(), nil)
+		if b := doc.Parts[0].Blocks; len(b) != 1 || b[0].Table == nil || b[0].Display != gofastcore.DisplayNoInk {
+			t.Fatalf("not one table drawn with no ink: %s", tablesOf(doc.Parts[0]))
+		}
+		want := `table inferred continued=false header=0 merges=[]
+  | North Bay | 12.5 | 140 |
+  | South Cove | 8.0 | 97 |
+  | East Reef | 15.2 | 211 |
+  | West Point | 4.4 | 36 |
+`
+		if got := tablesOf(doc.Parts[0]); got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)
 		}
 	})
@@ -312,6 +333,49 @@ paragraph no_ink "211"
 		}
 	})
 }
+
+// Glyphs whose text is white space that cleaning takes off (here U+3000,
+// by the font's ToUnicode map) line up as cells do, but hold nothing:
+// they are in no cell. A table of nothing is no table, and the page has
+// no block; a row of them in a table is no row of it.
+func TestAlignedTableOfNothing(t *testing.T) {
+	blank := func(x, y int) string { return set("F3", 10, x, y, "AA") }
+	font := []string{pdftest.Stream("", toUnicodeCMap("<00> <FF>", "<41> <3000>"))}
+	const fonts = "/F3 << /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode 1 0 R >>"
+	t.Run("a table of nothing", func(t *testing.T) {
+		var sb strings.Builder
+		for i := 0; i < 4; i++ {
+			for _, x := range []int{72, 200, 300} {
+				sb.WriteString(blank(x, 680-14*i))
+			}
+		}
+		doc := mustExtract(t, synthDoc{Font: fontCourier, Objects: font, Pages: []synthPage{{Content: sb.String(), Fonts: fonts}}}.bytes(), nil)
+		if got := tablesOf(doc.Parts[0]); got != "" {
+			t.Errorf("got:\n%s", got)
+		}
+	})
+	t.Run("a row of nothing in a table", func(t *testing.T) {
+		d := alignedDoc(680, []int{72, 200, 300}, []row{
+			{false, []string{"North Bay", "12.5", "140"}},
+			{false, []string{"South Cove", "8.0", "97"}},
+			{false, []string{"East Reef", "15.2", "211"}},
+			{false, []string{"West Point", "4.4", "36"}},
+		}, "", blank(72, 659)+blank(200, 659)+blank(300, 659))
+		d.Objects = font
+		d.Pages[0].Fonts += " " + fonts
+		want := `table inferred continued=false header=0 merges=[]
+  | North Bay | 12.5 | 140 |
+  | South Cove | 8.0 | 97 |
+  | East Reef | 15.2 | 211 |
+  | West Point | 4.4 | 36 |
+`
+		if got := tablesOf(doc(t, d)); got != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+}
+
+func doc(t *testing.T, d synthDoc) gofastcore.Part { return mustExtract(t, d.bytes(), nil).Parts[0] }
 
 // Some programs move to the next cell of a row with a space set wide by
 // word spacing, and draw the cell where the space ends: no gap is left

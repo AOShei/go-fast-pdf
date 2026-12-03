@@ -2,6 +2,7 @@ package gofastpdf_test
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -113,9 +114,23 @@ func TestHeadingsByType(t *testing.T) {
 		}
 	})
 
-	t.Run("not hidden text, not when the body is bold", func(t *testing.T) {
-		hidden := "3 Tr " + set("F1", 20, 72, 700, "Hidden Large Title") + "0 Tr " + para(650, "Body")
-		d := mustExtract(t, synthDoc{Font: fontCourier, Pages: []synthPage{{Content: hidden}}}.bytes(), nil)
+	// The text of a scan is drawn with no ink: its headings are found as
+	// those of text with no reason are, and keep the reason.
+	t.Run("the text of a scan", func(t *testing.T) {
+		scan := "3 Tr " + set("F1", 20, 72, 700, "Scanned Large Title") + para(650, "Body")
+		d := mustExtract(t, synthDoc{Font: fontCourier, Pages: []synthPage{{Content: scan}}}.bytes(), nil)
+		if got, want := headingsOf(d), []string{`1 L1 "Scanned Large Title" inferred`}; !reflect.DeepEqual(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if b := d.Parts[0].Blocks[0]; b.Display != gofastcore.DisplayNoInk {
+			t.Errorf("display %v", b.Display)
+		}
+	})
+
+	t.Run("not text in a layer that is off, not when the body is bold", func(t *testing.T) {
+		hidden := "/OC /Layer BDC " + set("F1", 20, 72, 700, "Hidden Large Title") + "EMC " + para(650, "Body")
+		d := mustExtract(t, synthDoc{Font: fontCourier, Pages: []synthPage{{Content: hidden, Resources: "/Properties << /Layer 1 0 R >>"}},
+			Objects: []string{"<< /Type /OCG /Name (Hidden layer) >>"}, Catalog: "/OCProperties << /OCGs [1 0 R] /D << /OFF [1 0 R] >> >>"}.bytes(), nil)
 		if got := headingsOf(d); len(got) != 0 {
 			t.Errorf("hidden: %q", got)
 		}

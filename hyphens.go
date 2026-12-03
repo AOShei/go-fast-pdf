@@ -117,7 +117,7 @@ func pairHash(a, b uint64) uint64 {
 func (s *wordSet) add(part *gofastcore.Part, styles []layout.Style) {
 	for i := range part.Blocks {
 		b := &part.Blocks[i]
-		if b.Text == "" || b.Display != 0 {
+		if b.Text == "" || !layout.PageText(b.Display) {
 			continue
 		}
 		var marks []int32

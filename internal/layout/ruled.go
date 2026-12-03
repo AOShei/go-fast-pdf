@@ -39,8 +39,8 @@ import (
 // are not.
 //
 // Tables by their rules are looked for before tables by alignment, among
-// the same lines: text without a display reason, in no cell of a tagged
-// table.
+// the same lines: the page's text (PageText), one set of display reasons
+// at a time, in no cell of a tagged table.
 //
 // The cells of a table drawn with shades and few rules or none are found
 // the same way, by the edges of their grounds (shaded.go).

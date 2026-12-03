@@ -408,7 +408,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	part.Warnings = append(part.Warnings, res.Warnings...)
 	// The headings that the structure tree names.
 	for k := range part.Blocks {
-		if b := &part.Blocks[k]; k < len(lay.Styles) && lay.Styles[k].Heading > 0 && b.Kind == gofastcore.KindParagraph && b.Display == 0 {
+		if b := &part.Blocks[k]; k < len(lay.Styles) && lay.Styles[k].Heading > 0 && b.Kind == gofastcore.KindParagraph && layout.PageText(b.Display) {
 			setHeading(part, k, int(lay.Styles[k].Heading))
 			b.Origin = gofastcore.OriginNative
 		}

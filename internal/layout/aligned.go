@@ -79,6 +79,10 @@ type seg struct {
 	u0, u1, em float64
 	bold       bool
 	words      int32 // as the text of its runs has them
+	// text is set when its runs hold a character that is not white
+	// space: what cleaning leaves of a line. A segment without is no
+	// cell's (tableRows).
+	text bool
 }
 
 // trow is a row of text: the lines on one baseline, as segments.
@@ -316,12 +320,17 @@ func (b *builder) tableRows(first int) []trow {
 						continue
 					}
 				}
-				segs = append(segs, b.segment(li, start, k))
+				// What holds nothing once cleaned is no cell's.
+				if s := b.segment(li, start, k); s.text {
+					segs = append(segs, s)
+				}
 				start = k
 			}
 		}
 		r.hi = int32(len(segs))
-		rows = append(rows, r)
+		if r.hi > r.lo {
+			rows = append(rows, r)
+		}
 		i = j
 	}
 	// The segments of each row, now that the buffer stays where it is,
@@ -350,7 +359,8 @@ func (b *builder) segment(li, lo, hi int32) seg {
 		}
 		s.u0, s.u1 = min(s.u0, p.u0), max(s.u1, p.u1)
 		inWord := false
-		for _, c := range b.c.Text[r.Off : r.Off+r.Len] {
+		t := b.c.Text[r.Off : r.Off+r.Len]
+		for _, c := range t {
 			if c == ' ' {
 				inWord = false
 			} else if !inWord {
@@ -358,8 +368,29 @@ func (b *builder) segment(li, lo, hi int32) seg {
 				s.words++
 			}
 		}
+		s.text = s.text || hasText(t)
 	}
 	return s
+}
+
+// hasText reports whether t holds a character that is not white space,
+// as cleaning sees it (clean, trimSpace).
+func hasText(t []byte) bool {
+	for i := 0; i < len(t); {
+		if c := t[i]; c < utf8.RuneSelf {
+			if c != ' ' && (c < '\t' || c > '\r') {
+				return true
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRune(t[i:])
+		if !unicode.IsSpace(r) {
+			return true
+		}
+		i += size
+	}
+	return false
 }
 
 // gutter is a stretch across a region that its rows leave white.

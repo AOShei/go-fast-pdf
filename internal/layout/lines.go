@@ -114,10 +114,11 @@ func (b *builder) layoutGroup(idx []int32) {
 		}
 		b.stats.Lines += len(b.lines) - lo
 		// Tables found by alignment take their lines first, in the text
-		// without a display reason that is in no cell of a tagged table (aligned.go).
+		// of the page (PageText) that is in no cell of a tagged table
+		// (aligned.go). A table has the display reason of its text.
 		var taken []line
 		var tables []int32
-		if display == 0 && b.pieces[idx[0]].cell == 0 && !b.opts.NoTables {
+		if PageText(display) && b.pieces[idx[0]].cell == 0 && !b.opts.NoTables {
 			// Tables drawn with rules first (ruled.go), then those found
 			// among the lines left.
 			taken, tables = b.findRuledTables(lo)
@@ -128,6 +129,9 @@ func (b *builder) layoutGroup(idx []int32) {
 				}
 			}
 			taken, tables = append(taken, more...), append(tables, also...)
+			for _, k := range tables {
+				b.blocks[k].display = display
+			}
 		}
 		b.paragraphs(lo, display)
 		if len(taken) > 0 {

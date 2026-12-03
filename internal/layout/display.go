@@ -156,6 +156,17 @@ func display(r *extract.Run) gofastcore.Display {
 	return d
 }
 
+// PageText reports whether text with the display reasons d is the
+// page's text for the steps that find its structure (tables, headings,
+// lists, notes, running headers and footers, words broken at the end of
+// a line): text with no reason, and text drawn with no ink, as a scan
+// carries the text recognised in its picture. The reason stays on the
+// blocks; only text that the file switches off, or with a reason this
+// library does not know, is left as it was laid out.
+func PageText(d gofastcore.Display) bool {
+	return d&^gofastcore.DisplayNoInk == 0
+}
+
 // painted reports which parts of a glyph a text render mode paints.
 func painted(mode uint8) (fill, stroke bool) {
 	switch mode {

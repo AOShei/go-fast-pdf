@@ -50,7 +50,10 @@ var budgets = []struct {
 	// compared for headers, footers and headings. 315 allocations then.
 	{name: "layout-justified-libreoffice", data: fixtureBytes("layout-justified-libreoffice"), allocsPerPage: 395, bytesPerPage: 150000},
 	// 196 and 81.1 KB.
-	{name: "layout-cols2-firefox", data: fixtureBytes("layout-cols2-firefox"), allocsPerPage: 265, bytesPerPage: 111000},
+	// go-fast-core v0.4.0's Location holds a page, a path and character
+	// positions (source traceability): 40 bytes a block, 110.8 KB to
+	// 111.1 KB here.
+	{name: "layout-cols2-firefox", data: fixtureBytes("layout-cols2-firefox"), allocsPerPage: 265, bytesPerPage: 111500},
 	// 20 and 10.0 KB.
 	{name: "100 pages of 40 lines", data: func(*testing.T) []byte { return benchPages(100) }, allocsPerPage: 23, bytesPerPage: 13000},
 }

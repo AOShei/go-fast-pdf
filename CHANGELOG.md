@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.10.0 (2026-12-03)
+
+- **A file attached by an annotation says where it stands** (`Source.Origin`, go-fast-core v0.4; the source-traceability audit's fix 9): the page (`Part`) and the box of the annotation as displayed (`Loc.BBox`), a file the catalog also lists included. A file only the catalog lists has no place on a page and no origin. `TestAttachmentOrigins`.
+- **The command writes attached files as documents of their own with `-children=separate`**, each after its PDF with its `source.origin`; JSON one line per document. `TestChildrenSeparate`.
+- Pins go-fast-core v0.4.1. Its `Location` holds a page, a path and character positions: one page budget test goes from 110.8 KB to 111.1 KB per page, its ceiling raised to 111.5 KB.
+- Over the tune set and the dev Factur-X invoices: output the same but for the two files whose attachments stand on a page.
+
 ## v0.9.5 (2026-12-03)
 
 - **The command reads `-key`**: a file of a private key (RSA; PEM or DER, PKCS #1 or #8), for a file encrypted for a certificate (the public-key security handler) and for encrypted files embedded in it; may be given more than once. The library read `Options.Keys` already; the command could not give it any. The flag is go-fast-core v0.3.4's `AddKeyFlag`, as in every go-fast command, so keys are read and refused the same way everywhere (an error names the file and never shows what it holds). Command test `TestKeyFlag` on PDFBox's `AESkeylength128.pdf` (`testdata/fetch.sh pubsec`): read with its key, refused without, and a file with no key named in the error.

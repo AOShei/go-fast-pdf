@@ -231,26 +231,47 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if note := doc.Remarks(); note != "" && !*quiet {
 			fmt.Fprintf(stderr, "%s: %s\n", path, note)
 		}
-		switch *format {
-		case "json":
-			buf, err = doc.AppendJSON(buf[:0], jsonOpts)
-			if err == nil {
-				buf = append(buf, '\n')
-				_, err = out.Write(buf)
+		// With -children=separate, each attached file is a document of
+		// its own after its PDF, traced to where it stands.
+		docs := []*gofastcore.Document{doc}
+		if renderFlags.Separate() {
+			docs = doc.Separate()
+		}
+		for i, d := range docs {
+			if err != nil {
+				break
 			}
-			if cap(buf) > jsonBufferLimit {
-				buf = nil
+			switch *format {
+			case "json":
+				o := jsonOpts
+				if len(docs) > 1 {
+					o = nil // one line per document
+				}
+				buf, err = d.AppendJSON(buf[:0], o)
+				if err == nil {
+					buf = append(buf, '\n')
+					_, err = out.Write(buf)
+				}
+				if cap(buf) > jsonBufferLimit {
+					buf = nil
+				}
+			case "markdown":
+				if several && i == 0 {
+					fmt.Fprintf(out, "<!-- %s -->\n\n", path)
+				}
+				if i > 0 {
+					fmt.Fprintln(out)
+				}
+				err = d.WriteMarkdown(out, render)
+			case "text":
+				if several && i == 0 {
+					fmt.Fprintf(out, "==> %s <==\n", path)
+				}
+				if i > 0 {
+					fmt.Fprintln(out)
+				}
+				err = d.WriteText(out, render)
 			}
-		case "markdown":
-			if several {
-				fmt.Fprintf(out, "<!-- %s -->\n\n", path)
-			}
-			err = doc.WriteMarkdown(out, render)
-		case "text":
-			if several {
-				fmt.Fprintf(out, "==> %s <==\n", path)
-			}
-			err = doc.WriteText(out, render)
 		}
 		if err != nil {
 			failed(path, err)

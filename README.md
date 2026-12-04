@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.11.1 (2026-12-04), on go-fast-core v0.4.2 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.11.2 (2026-12-04), on go-fast-core v0.4.5 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -118,9 +118,11 @@ gofastpdf --stored=macro --format text document.pdf
 ```
 
 The flags for Markdown and text are those of every go-fast command: `--furniture`, `--stored[=kinds]`,
-`--part-markers`, `--exclude-display[=reasons]`, and `--children` (on by default: a line naming each
-attached file; `--children=false` leaves them out). The command reads no attached file: each is listed
-only, and the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads documents with files of other formats in them (a Factur-X invoice's XML, for one). JSON always has everything, with what the file
+`--part-markers`, `--loc-markers` (a line before each block giving its place, as the JSON's `loc` has it),
+`--exclude-display[=reasons]`, and `--children` (on by default: a line naming each attached file;
+`--children=false` leaves them out; `--children=separate` writes each attached file, in every format, as a
+document of its own after its PDF, with its `source.origin`, and JSON one line per document). The command
+reads no attached file: each is listed only, and the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads documents with files of other formats in them (a Factur-X invoice's XML, for one). JSON always has everything, with what the file
 declares about each block. A file that was read with warnings of severity error gets a line on standard
 error naming them (`file.pdf: warnings: limit.exceeded (2)`, go-fast-core's `Document.Remarks`, as in every
 go-fast command; `--quiet` leaves that out); a file that cannot be read is reported there and makes the
@@ -345,7 +347,7 @@ which every go-fast library that reads packages shares.
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "source": {"format": "pdf", "name": "manual.pdf", "mime": "application/pdf", "size": 48213},
   "metadata": {"title": "Technical Manual", "authors": ["A. Writer"], "extra": {"producer": "..."}},
   "outline": [{"title": "Introduction", "level": 1, "part": 1, "y": 72}],
@@ -436,7 +438,7 @@ file can be read from many goroutines, and the result is the same for any number
   decompressor is go-fast-core's, fuzzed there against `compress/zlib` on every input; here it is
   compared with `compress/zlib` on the 11,394 streams of the tuning set.
 - **Budgets**: the allocations per page of the benchmark documents, and the instructions a benchmark
-  executes against the last release.
+  executes against those of the last release, or of the last change made for speed (`bench/BASE`).
 - **XPS and OpenXPS**: documents built in memory for every feature, with a font made for the tests;
   the 14 public files of the shared go-fast corpus (3 of them held out, 3 encrypted and refused), the
   words of those that are read compared with what PyMuPDF reads, run as a separate program; the public
@@ -473,10 +475,10 @@ file can be read from many goroutines, and the result is the same for any number
   samples of other than 1, 2, 4, 8 or 16 bits, samples of 1, 2 or 4 bits under the TIFF predictor, a Pattern colour space, inks whose function cannot be
   read or would take too long, damaged data; the warning `image.unsupported_encoding` says why. CMYK is made RGB without a colour profile,
   and CalRGB is read as RGB, so their colours are near but not as a profile would make them. JPEG and JPEG 2000 are handed on without their masks
-- **Tagged PDF** - of the structure tree, headings, tables, lists and the descriptions of figures are
-  read, and its order where the white space of a page leaves the order open; where white space separates
-  blocks it decides, so a text box that a word processor puts in the tree where it is anchored is still
-  read where it stands. The tree's nesting of lists is not used: their levels are found by indent
+- **Tagged PDF** - of the structure tree, headings, tables, lists, the descriptions of figures, where its
+  paragraphs (P) end and the identifiers of its elements are read, and its order where the white space of
+  a page leaves the order open; where white space separates blocks it decides, so a text box that a word
+  processor puts in the tree where it is anchored is still read where it stands. The tree's nesting of lists is not used: their levels are found by indent
 - **No OCR** - a scan without a text layer gives its images and the warning `part.image_only`
 - **Media and dynamic XFA forms** - sounds, movies, renditions, RichMedia and 3D models are not read,
   only counted (`input.unread_content`). Of an XFA form, the filled-in data is read (stored part); its

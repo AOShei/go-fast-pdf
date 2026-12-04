@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 )
 
-// Run is a stretch of text set in one go: one font, size, colour and
-// line, with no gap inside it wider than a space.
+// Run is a stretch of text set in one go: one font and size, drawn the
+// same way (render mode, opacity, optional content), on one line, with no
+// gap inside it wider than a space.
 //
 // Positions and sizes are in the page's default user space, before
 // /Rotate and /UserUnit are applied.

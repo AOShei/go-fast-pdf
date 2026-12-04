@@ -669,7 +669,7 @@ type attachment struct {
 	at, n int64
 }
 
-// attach makes the child document of one attached file. The file's data
+// child makes the child document of one attached file. The file's data
 // is decoded only when there is a child extractor to give it to.
 func (st *state) child(ctx context.Context, a *attachment) (doc *gofastcore.Document) {
 	defer func() {

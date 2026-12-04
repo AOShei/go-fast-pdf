@@ -1,10 +1,10 @@
 // Package extract interprets a page's content streams and produces its
 // text and image list.
 //
-// The text comes out as runs: stretches set in one font, size and colour
-// on one line. Each run carries where it is on the page and what its
-// visibility depends on (render mode, size, colour, opacity, optional
-// content). Result.Text joins the runs in the order the page draws them,
+// The text comes out as runs: stretches set in one font and size, drawn
+// the same way, on one line. Each run carries where it is on the page and
+// what the file declares of how it is drawn (render mode, clipping,
+// opacity, optional content). Result.Text joins the runs in the order the page draws them,
 // with a space or a line break where their positions call for one.
 // Arranging runs into reading order and blocks is the job of the layout
 // step that follows this package.

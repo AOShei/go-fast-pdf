@@ -79,7 +79,8 @@ type Extractor struct {
 
 var _ gofastcore.Extractor = (*Extractor)(nil)
 
-// Formats returns the format this extractor handles: "pdf".
+// Formats returns the formats this extractor handles: "pdf", "xps" and
+// "oxps".
 func (*Extractor) Formats() []string { return []string{Format, FormatXPS, FormatOpenXPS} }
 
 // Extract reads a PDF file of size bytes from r and returns it as a

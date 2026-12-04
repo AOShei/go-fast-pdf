@@ -265,6 +265,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	part := &out.part
 	part.Kind, part.Number = gofastcore.PartPage, p.Number
 	defer part.Finish()
+	defer roundPart(part) // before Finish, after a recovered panic
 	defer func() {
 		if r := recover(); r != nil {
 			// A panic anywhere in the page: its layout, tables, notes. The

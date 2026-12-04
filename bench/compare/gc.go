@@ -228,7 +228,7 @@ func measureGC() error {
 	}
 
 	report, summary := renderGC(loads, settings, results)
-	if err := os.WriteFile(*gcOut, []byte(report), 0o644); err != nil {
+	if err := os.WriteFile(*gcOut, []byte(written(report, *gcOut, *gcOut)), 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "wrote", *gcOut)
@@ -237,7 +237,7 @@ func measureGC() error {
 		if err != nil {
 			return err
 		}
-		updated, err := betweenMarkers(string(old), gcBeginMarker, gcEndMarker, summary)
+		updated, err := betweenMarkers(string(old), gcBeginMarker, gcEndMarker, written(summary, *readmePath, *gcOut))
 		if err != nil {
 			return fmt.Errorf("%s: %v", *readmePath, err)
 		}
@@ -439,7 +439,7 @@ func renderGC(loads []workload, settings [][][2]string, results [][]batchResult)
 		sum.WriteString("\n")
 	}
 	fmt.Fprintf(&sum, "\nTime is the best run; memory is the most the process had resident, the median of %d processes. Measured on %s with %s, %s;\n", max(*rounds, 1), machine(), runtime.Version(), time.Now().Format("2006-01-02"))
-	sum.WriteString("what each workload reads, the processor time and the number of collections are in [bench/gc.md](bench/gc.md).\n")
+	sum.WriteString("what each workload reads, the processor time and the number of collections are in [bench/gc.md](" + reportLink + ").\n")
 
 	var sb strings.Builder
 	sb.WriteString("# The settings of the garbage collector\n\nWritten by `go run ./bench/compare -gc`. Do not edit: run it again.\n\n")

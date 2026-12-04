@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.0 (2026-12-04)
+
+- **Each row of a table says where it is on the page** (`Table.RowLocs`; the source-traceability audit's fix 8): a box across the table, as high as the text of the row, for ruled, aligned and tagged tables (and XPS's). A row with no text of its own (one a merged cell above reaches over) has none. `TestTableRowPlaces`.
+- Over the shared corpus's PDF and XPS files and the tune set (held-out run and counted only): output the same but for the row places; 124,037 of 124,804 rows have a box (the others have no text of their own).
 ## v0.10.1 (2026-12-04)
 
 - **Every attached file gives its data's bytes in the file** (`Source.Origin.Loc.Offset`/`Length`: its embedded file stream's data as written, still encoded): a file attached to the whole document, which has no page (a Factur-X or ZUGFeRD invoice's XML), now says where it stands; one attached on a page keeps its page and annotation area and gains its bytes. Offsets count from the first byte of the input, also when bytes come before the `%PDF-` header. `TestAttachmentOrigins`, with and without such bytes.

@@ -417,7 +417,7 @@ func (pt *pageTables) fill(blocks []gofastcore.Block, lay *layout.Result) {
 		}
 		t := lay.Tables[j]
 		j++
-		if !pt.table(b, t, lay.CellText) {
+		if !pt.table(b, t, lay.CellText, lay.CellBox) {
 			// No grid to give: the text of its cells, row by row, as a
 			// paragraph.
 			var rows []string
@@ -433,7 +433,7 @@ func (pt *pageTables) fill(blocks []gofastcore.Block, lay *layout.Result) {
 
 // table makes block b the table t of the page from the text of its
 // cells. It reports false when there is no grid to give.
-func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string) bool {
+func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes []gofastcore.Rect) bool {
 	g := pt.grids[t]
 	lo, hi := g.rows, int32(-1)
 	for c, tc := range pt.cellTable {
@@ -451,6 +451,9 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string) bool {
 	for r := range rows {
 		rows[r] = make([]string, g.cols)
 	}
+	// Each row's place: across the table, as high as the text of the
+	// cells it is the top row of.
+	heights := make([]gofastcore.Rect, len(rows))
 	type span struct{ row, col, rows, cols int32 }
 	var spans []span
 	for c, tc := range pt.cellTable {
@@ -459,6 +462,13 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string) bool {
 		}
 		at := g.cells[pt.cells[c]]
 		r, col := at.row-lo, at.col
+		if c < len(boxes) && boxes[c] != (gofastcore.Rect{}) {
+			if h := &heights[r]; *h == (gofastcore.Rect{}) {
+				*h = boxes[c]
+			} else {
+				h.Y0, h.Y1 = min(h.Y0, boxes[c].Y0), max(h.Y1, boxes[c].Y1)
+			}
+		}
 		if cell := &rows[r][col]; *cell == "" {
 			*cell = text[c]
 		} else {
@@ -503,5 +513,14 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string) bool {
 	}
 	b.Kind, b.Text, b.Origin, b.Continued = gofastcore.KindTable, "", gofastcore.OriginNative, continued
 	b.Table = &gofastcore.Table{HeaderRows: head, Rows: rows, Merges: merges}
+	for r, h := range heights {
+		if h == (gofastcore.Rect{}) {
+			continue
+		}
+		if b.Table.RowLocs == nil {
+			b.Table.RowLocs = make([]gofastcore.Location, len(rows))
+		}
+		b.Table.RowLocs[r] = gofastcore.Location{BBox: gofastcore.Rect{X0: b.Loc.BBox.X0, Y0: h.Y0, X1: b.Loc.BBox.X1, Y1: h.Y1}}
+	}
 	return true
 }

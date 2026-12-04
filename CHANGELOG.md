@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.2 (2026-12-04)
+
+- Pins go-fast-core v0.4.5: non-ASCII text is cleaned in whole stretches (French text about a fifth faster to clean, CJK text twice as fast); output unchanged (Markdown and text the same as v0.11.1 over 250 dev files).
+
 ## v0.11.1 (2026-12-04)
 
 - **Coordinates are given to two decimals** (0.01 point, about 3.5 µm: under a pixel at any resolution a page is shown at): the boxes of blocks, table rows and attached files, the pages' size and outline positions, for PDF and XPS. They are rounded as each page is finished, after the layout has used them in full, so what is read and how is unchanged; the digits the arithmetic left (`32.30000000000005`) are gone. Over the shared corpus and the tune set (3,190 files): every coordinate within 0.005 of before, nothing else changed; JSON 6% smaller.

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.1 (2026-12-04)
+
+- **Places in the Markdown and text output** (`-loc-markers`, go-fast-core v0.4.2; the source-traceability audit's fix 4): a line before each block that has a place, its part and its location as the JSON gives it (`<!-- loc body 1 offset=1234 length=310 -->` in Markdown, `[loc ...]` in text), so that a chunk of the rendered text keeps its citation. Off by default. Pins go-fast-core v0.4.2; output otherwise unchanged.
+
 ## v0.11.0 (2026-12-04)
 
 - **Each row of a table says where it is on the page** (`Table.RowLocs`; the source-traceability audit's fix 8): a box across the table, as high as the text of the row, for ruled, aligned and tagged tables (and XPS's). A row with no text of its own (one a merged cell above reaches over) has none. `TestTableRowPlaces`.

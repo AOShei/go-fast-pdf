@@ -603,18 +603,32 @@ func TestAssociatedFiles(t *testing.T) {
 // page and its box (Source.Origin), a file the catalog lists too
 // included; one only the catalog lists has no place.
 func TestAttachmentOrigins(t *testing.T) {
-	doc := mustExtract(t, attachmentDoc().bytes(), nil)
-	got := map[string]*gofastcore.ChildPlace{}
-	for _, c := range doc.Children {
-		got[c.Source.Name] = c.Source.Origin
-	}
-	for name, page := range map[string]int{"notes.txt": 1, "table.csv": 2} {
-		o := got[name]
-		if o == nil || o.Part != page || o.Loc.BBox.X0 != 10 || o.Loc.BBox.X1 != 30 || o.Loc.BBox.Y1-o.Loc.BBox.Y0 != 20 {
-			t.Errorf("%s: origin %+v, want page %d and the annotation's box", name, o, page)
+	inner := string(onePage("BT /F1 12 Tf 72 720 Td (Text of the attached document.) Tj ET").bytes())
+	// The same file with bytes before its header, which its offsets do
+	// not count: the places are in the input all the same.
+	for _, lead := range []string{"", "junk before the header\n"} {
+		data := append([]byte(lead), attachmentDoc().bytes()...)
+		doc := mustExtract(t, data, nil)
+		got := map[string]*gofastcore.ChildPlace{}
+		for _, c := range doc.Children {
+			got[c.Source.Name] = c.Source.Origin
 		}
-	}
-	if o := got["inner.pdf"]; o != nil {
-		t.Errorf("inner.pdf, attached to the document only: origin %+v", o)
+		for name, page := range map[string]int{"notes.txt": 1, "table.csv": 2} {
+			o := got[name]
+			if o == nil || o.Part != page || o.Loc.BBox.X0 != 10 || o.Loc.BBox.X1 != 30 || o.Loc.BBox.Y1-o.Loc.BBox.Y0 != 20 {
+				t.Errorf("%s: origin %+v, want page %d and the annotation's box", name, o, page)
+			}
+		}
+		// Each also gives its data's bytes in the file; a file attached
+		// to the document only has those alone.
+		for name, want := range map[string]string{"notes.txt": "hello world", "table.csv": "a,b\n1,2\n", "inner.pdf": inner} {
+			o := got[name]
+			if o == nil || o.Loc.Offset+o.Loc.Length > int64(len(data)) || string(data[o.Loc.Offset:o.Loc.Offset+o.Loc.Length]) != want {
+				t.Errorf("lead %q: %s: origin %+v is not its data", lead, name, o)
+			}
+		}
+		if o := got["inner.pdf"]; o == nil || o.Part != 0 || o.Loc.BBox != (gofastcore.Rect{}) {
+			t.Errorf("inner.pdf, attached to the document only: origin %+v", o)
+		}
 	}
 }

@@ -212,13 +212,15 @@ func (st *state) attach(ctx context.Context, doc *gofastcore.Document, list []at
 		}
 		if child := st.child(ctx, a); child != nil {
 			// Where it stands: the page and the box of the annotation that
-			// attaches it, where one does.
+			// attaches it, where one does, and its data's bytes in the
+			// file (a file attached to the whole document has only those).
 			where := a
 			if p := onPage[file.RefNumber(a.spec)]; p != nil {
 				where = p
 			}
-			if where.page > 0 && child.Source.Origin == nil {
-				child.Source.Origin = &gofastcore.ChildPlace{Part: where.page, Loc: gofastcore.Location{BBox: where.box}}
+			if (where.page > 0 || a.n > 0) && child.Source.Origin == nil {
+				child.Source.Origin = &gofastcore.ChildPlace{Part: where.page,
+					Loc: gofastcore.Location{BBox: where.box, Offset: a.at, Length: a.n}}
 			}
 			doc.Children = append(doc.Children, child)
 		}
@@ -660,6 +662,9 @@ type attachment struct {
 	// the document.
 	page int
 	box  gofastcore.Rect
+	// at and n: where the file's data is in the input, as written (its
+	// embedded file stream's data), once child has found it.
+	at, n int64
 }
 
 // attach makes the child document of one attached file. The file's data
@@ -698,6 +703,9 @@ func (st *state) child(ctx context.Context, a *attachment) (doc *gofastcore.Docu
 	}
 	if stream.Kind != syntax.Stream {
 		return nil // a reference to a file that is not in the document
+	}
+	if at, n, ok := f.StreamPlace(stream); ok {
+		a.at, a.n = at, n
 	}
 	mime := ""
 	if sub := f.Resolve(stream.Get("Subtype")); sub.Kind == syntax.Name {

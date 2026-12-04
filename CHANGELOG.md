@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.10.1 (2026-12-04)
+
+- **Every attached file gives its data's bytes in the file** (`Source.Origin.Loc.Offset`/`Length`: its embedded file stream's data as written, still encoded): a file attached to the whole document, which has no page (a Factur-X or ZUGFeRD invoice's XML), now says where it stands; one attached on a page keeps its page and annotation area and gains its bytes. Offsets count from the first byte of the input, also when bytes come before the `%PDF-` header. `TestAttachmentOrigins`, with and without such bytes.
+- Over the shared corpus's PDFs and the tune set: output the same but for origins (53 files); all 93 attached files have their bytes. No other change.
+
 ## v0.10.0 (2026-12-03)
 
 - **A file attached by an annotation says where it stands** (`Source.Origin`, go-fast-core v0.4; the source-traceability audit's fix 9): the page (`Part`) and the box of the annotation as displayed (`Loc.BBox`), a file the catalog also lists included. A file only the catalog lists has no place on a page and no origin. `TestAttachmentOrigins`.

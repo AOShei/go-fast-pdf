@@ -19,40 +19,62 @@ var ErrTruncated = fmt.Errorf("%w: decoded stream is larger than the limit", gof
 // rawStream returns the bytes of a stream as stored in the file, before
 // decryption and filters. The slice points into the input.
 func (f *File) rawStream(stm syntax.Value, depth int) ([]byte, error) {
-	start := stm.N
+	start, end, repaired, err := f.rawBounds(stm, depth)
+	if err != nil {
+		return nil, err
+	}
+	if repaired {
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			"some streams have a wrong /Length; their end was found by their endstream keyword")
+	}
+	return f.data[start:end], nil
+}
+
+// rawBounds returns where the data of a stream is in f.data, as written
+// (still encoded and encrypted); repaired says its /Length was wrong and
+// its end was found by its endstream keyword.
+func (f *File) rawBounds(stm syntax.Value, depth int) (start, end int64, repaired bool, err error) {
+	start = stm.N
 	if stm.Kind != syntax.Stream || start < 0 || start > int64(len(f.data)) {
-		return nil, errors.New("not a stream")
+		return 0, 0, false, errors.New("not a stream")
 	}
 	length, ok := f.resolve(stm.Get("Length"), depth+1).Integer()
 	declared := ok && length >= 0 && start+length <= int64(len(f.data))
 	if declared {
 		// The length is right if endstream follows the data.
-		if end := syntax.SkipSpace(f.data, int(start+length)); syntax.HasPrefixAt(f.data, end, "endstream") {
-			return f.data[start : start+length], nil
+		if e := syntax.SkipSpace(f.data, int(start+length)); syntax.HasPrefixAt(f.data, e, "endstream") {
+			return start, start + length, false, nil
 		}
 	}
 	// /Length is missing, not a number, or wrong: the stream ends where
 	// endstream says it does.
-	end := bytes.Index(f.data[start:], []byte("endstream"))
-	if end < 0 {
+	i := bytes.Index(f.data[start:], []byte("endstream"))
+	if i < 0 {
 		if declared {
-			return f.data[start : start+length], nil // the file is cut off; nothing better is known
+			return start, start + length, false, nil // the file is cut off; nothing better is known
 		}
-		return nil, errors.New("stream has no usable /Length and no endstream")
+		return 0, 0, false, errors.New("stream has no usable /Length and no endstream")
 	}
-	raw := f.data[start : start+int64(end)]
+	end = start + int64(i)
 	// The end-of-line before endstream is not part of the data.
-	if n := len(raw); n > 0 && raw[n-1] == '\n' {
-		raw = raw[:n-1]
+	if end > start && f.data[end-1] == '\n' {
+		end--
 	}
-	if n := len(raw); n > 0 && raw[n-1] == '\r' {
-		raw = raw[:n-1]
+	if end > start && f.data[end-1] == '\r' {
+		end--
 	}
-	if declared {
-		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
-			"some streams have a wrong /Length; their end was found by their endstream keyword")
+	return start, end, declared, nil
+}
+
+// StreamPlace returns where the data of a stream is in the input, as
+// written (still encoded and encrypted): its offset from the first byte
+// of the input, and its length. ok is false when it cannot be told.
+func (f *File) StreamPlace(stm syntax.Value) (offset, length int64, ok bool) {
+	start, end, _, err := f.rawBounds(stm, 0)
+	if err != nil || end <= start {
+		return 0, 0, false
 	}
-	return raw, nil
+	return f.base + start, end - start, true
 }
 
 // Decode appends the decoded data of a stream to dst and returns the

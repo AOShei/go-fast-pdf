@@ -109,6 +109,7 @@ type entry struct {
 // File is an opened PDF file.
 type File struct {
 	data    []byte
+	base    int64 // where data begins in the input (the %PDF- header, or 0)
 	limits  Limits
 	xref    []entry
 	trailer syntax.Value
@@ -193,7 +194,7 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 	}
 	var first error
 	for _, base := range bases {
-		f := &File{data: data[base:], limits: limits, encObj: -1, password: password, keys: keys}
+		f := &File{data: data[base:], base: int64(base), limits: limits, encObj: -1, password: password, keys: keys}
 		err := f.load()
 		if err == nil {
 			return f.finish(), nil
@@ -205,7 +206,7 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 			first = err
 		}
 	}
-	f := &File{data: data[header:], limits: limits, encObj: -1, password: password, keys: keys}
+	f := &File{data: data[header:], base: int64(header), limits: limits, encObj: -1, password: password, keys: keys}
 	if err := f.rebuild(); err != nil {
 		if !errors.Is(err, gofastcore.ErrMalformed) {
 			return nil, err

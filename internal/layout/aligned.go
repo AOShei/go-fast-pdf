@@ -810,6 +810,15 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 	if b.overPicture(box{bl.x0, bl.y0, bl.x1, bl.y1}) {
 		return blk{}, 0, false // labels on a picture, a map or a diagram
 	}
+	heights := make([]rowText, len(grid))
+	for r := range grid {
+		for k := range grid[r].cells {
+			for _, s := range grid[r].cells[k].segs {
+				heights[r].add(b, s)
+			}
+		}
+	}
+	t.RowLocs = rowLocs(heights, bl.x0, bl.x1)
 	return bl, 0, true
 }
 
@@ -1080,4 +1089,40 @@ func (b *builder) segText(s seg) string {
 	b.lineText(&ln)
 	b.stats = stats
 	return strings.TrimSpace(b.clean(b.text[ln.tlo:ln.thi]))
+}
+
+// rowText is the height of the text of a table's row (rowLocs).
+type rowText struct {
+	y0, y1 float64
+	any    bool
+}
+
+// add takes in the pieces of a segment of text in the row.
+func (r *rowText) add(b *builder, s seg) {
+	for k := s.lo; k < s.hi; k++ {
+		p := &b.pieces[b.lidx[k]]
+		if !r.any {
+			r.y0, r.y1, r.any = p.y0, p.y1, true
+		} else {
+			r.y0, r.y1 = min(r.y0, p.y0), max(r.y1, p.y1)
+		}
+	}
+}
+
+// rowLocs returns each row's place (Table.RowLocs): a box across the
+// table, from x0 to x1, as high as the text in the row; nothing for a row
+// with no text of its own (one a cell above reaches down over). Nil when
+// no row has text.
+func rowLocs(rows []rowText, x0, x1 float64) []gofastcore.Location {
+	var locs []gofastcore.Location
+	for i, r := range rows {
+		if !r.any {
+			continue
+		}
+		if locs == nil {
+			locs = make([]gofastcore.Location, len(rows))
+		}
+		locs[i] = gofastcore.Location{BBox: rect(x0, r.y0, x1, r.y1)}
+	}
+	return locs
 }

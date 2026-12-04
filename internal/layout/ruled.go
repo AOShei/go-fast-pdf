@@ -776,6 +776,18 @@ func (b *builder) ruledTable(first int, g grid) (blk, []int32, bool) {
 	}
 	t.HeaderRows = head
 
+	// Each row's place: its text's height across the table. A cell's
+	// text is its top row's.
+	heights := make([]rowText, nr)
+	for k := range cells {
+		if sp := spans[k]; sp.r1 >= sp.r0 && sp.c1 >= sp.c0 {
+			for _, s := range cells[k].segs {
+				heights[sp.r0].add(b, s)
+			}
+		}
+	}
+	t.RowLocs = rowLocs(heights, X0, X1)
+
 	firstLine := &b.lines[mine[0]]
 	bl := blk{grid: t, tlines: mine, line: -1, key: firstLine.key, size: firstLine.size,
 		x0: X0, y0: Y0, x1: X1, y1: Y1}

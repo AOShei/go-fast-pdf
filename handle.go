@@ -491,6 +491,7 @@ func (st *state) stored() (part gofastcore.Part, ok, whole bool) {
 		part.Warnings = append(part.Warnings, w)
 	}
 	whole = st.charge(&part)
+	roundPart(&part)
 	part.Finish()
 	return part, true, whole
 }

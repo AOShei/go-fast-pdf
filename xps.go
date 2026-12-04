@@ -288,6 +288,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	part := &out.part
 	part.Kind, part.Number = gofastcore.PartPage, i+1
 	defer part.Finish()
+	defer roundPart(part) // before Finish, after a recovered panic
 	defer func() {
 		if r := recover(); r != nil {
 			width, height := part.Width, part.Height

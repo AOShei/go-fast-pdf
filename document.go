@@ -219,8 +219,10 @@ func (st *state) attach(ctx context.Context, doc *gofastcore.Document, list []at
 				where = p
 			}
 			if (where.page > 0 || a.n > 0) && child.Source.Origin == nil {
+				box := where.box
+				roundRect(&box)
 				child.Source.Origin = &gofastcore.ChildPlace{Part: where.page,
-					Loc: gofastcore.Location{BBox: where.box, Offset: a.at, Length: a.n}}
+					Loc: gofastcore.Location{BBox: box, Offset: a.at, Length: a.n}}
 			}
 			doc.Children = append(doc.Children, child)
 		}
@@ -637,7 +639,7 @@ func outline(f *file.File, dests *destinations, outlines syntax.Value, most int6
 			return out, true
 		}
 		part, y := target(item)
-		out = append(out, gofastcore.OutlineItem{Title: title, Level: e.level, Part: part, Y: y})
+		out = append(out, gofastcore.OutlineItem{Title: title, Level: e.level, Part: part, Y: round2(y)})
 		// The entries under this one come before the one after it.
 		if next := item.Get("Next"); !next.IsNull() {
 			stack = append(stack, entry{next, e.level})

@@ -4,20 +4,20 @@ Written by `go run ./bench/compare`. Do not edit: run it again.
 
 | | Pages per second | Time against go-fast-pdf | Most memory | Words as pdftotext's (F1) |
 |---|---:|---:|---:|---:|
-| go-fast-pdf | 9,387 | 1 | 33 MB | 0.986 |
-| go-fast-pdf, all processors | 19,330 | 0.49 times | 57 MB | 0.986 |
-| gofastpdf (the command) | 7,424 | 1.26 times | 23 MB | 0.986 |
-| pdftotext (poppler) | 2,016 | 4.66 times | 20 MB | the reference |
-| PyMuPDF | 2,226 | 4.22 times | 64 MB | 0.986 |
-| pypdfium2 (PDFium) | 2,149 | 4.37 times | 32 MB | 0.974 |
-| pypdf | 350 | 26.8 times | 73 MB | 0.970 |
-| pdfplumber | 57 | 165 times | 54 MB | 0.964 |
-| pdf_oxide (Rust) | 325 | 28.9 times | 29 MB | 0.974 |
-| pdf-extract (Rust) | 2,058 | 4.56 times | 25 MB | 0.970 |
-| lopdf (Rust) | 6,297 | 1.49 times | 25 MB | 0.900 |
+| go-fast-pdf | 9,628 | 1 | 36 MB | 0.986 |
+| go-fast-pdf, all processors | 17,787 | 0.54 times | 58 MB | 0.986 |
+| gofastpdf (the command) | 7,135 | 1.35 times | 25 MB | 0.986 |
+| pdftotext (poppler) | 1,992 | 4.83 times | 22 MB | the reference |
+| PyMuPDF | 2,219 | 4.34 times | 64 MB | 0.986 |
+| pypdfium2 (PDFium) | 2,183 | 4.41 times | 31 MB | 0.974 |
+| pypdf | 352 | 27.3 times | 76 MB | 0.970 |
+| pdfplumber | 57 | 169 times | 57 MB | 0.964 |
+| pdf_oxide (Rust) | 320 | 30.1 times | 30 MB | 0.974 |
+| pdf-extract (Rust) | 2,030 | 4.74 times | 28 MB | 0.970 |
+| lopdf (Rust) | 6,302 | 1.53 times | 32 MB | 0.900 |
 
 8 documents, 530 pages, 9.7 MB: the long documents of the public corpus's tuning set and one small one.
-Each program reads each document 5 times and its best time counts; the table is the sum over the documents, as a batch of them would take, and on one document the order can differ. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-11-27.
+Each program reads each document 5 times and its best time counts; the table is the sum over the documents, as a batch of them would take, and on one document the order can differ. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-12-04.
 The last column is how far each program's words agree with pdftotext's, not how correct they are: 1 is the same words.
 The method, the versions, the time for each document, and how far each pair of programs agree, each as the reference in turn, are in [bench/comparison.md](bench/comparison.md).
 
@@ -27,9 +27,9 @@ Each program reads a file from the disk and gives the text of all its pages.
 
 | Program | Version | What is timed |
 |---|---|---|
-| go-fast-pdf | commit 3cd05e3, modified | library, one worker |
-| go-fast-pdf, all processors | commit 3cd05e3, modified | library, 24 workers |
-| gofastpdf (the command) | commit 3cd05e3, modified | command, text output, one worker; the time of the process |
+| go-fast-pdf | commit 1bb8896 | library, one worker |
+| go-fast-pdf, all processors | commit 1bb8896 | library, 24 workers |
+| gofastpdf (the command) | commit 1bb8896 | command, text output, one worker; the time of the process |
 | pdftotext (poppler) | 26.10.0 | command; the time of the process |
 | PyMuPDF | 2.1 | Python library; the time of its calls, without starting Python |
 | pypdfium2 (PDFium) | 5.15.2 | Python library; the time of its calls, without starting Python |
@@ -68,23 +68,23 @@ Milliseconds, best run.
 
 | Document | Pages | go-fast-pdf | go-fast-pdf, all processors | gofastpdf (the command) | pdftotext (poppler) | PyMuPDF | pypdfium2 (PDFium) | pypdf | pdfplumber | pdf_oxide (Rust) | pdf-extract (Rust) | lopdf (Rust) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| english.pdf (in the repository) | 3 | 0.093 | 0.133 | 1.55 | 4.76 | 1.02 | 1.24 | 4.06 | 34.5 | 0.898 | 0.461 | 0.241 |
-| govdocs1-000/000762.pdf | 112 | 13.7 | 3.50 | 16.2 | 54.8 | 52.6 | 56.5 | 410 | 2,087 | 120 | 50.6 | 18.9 |
-| govdocs1-000/000153.pdf | 108 | 9.73 | 6.98 | 12.0 | 39.3 | 35.3 | 41.3 | 270 | 1,294 | 234 | 37.7 | 12.3 |
-| govdocs1-000/000359.pdf | 77 | 14.3 | 5.99 | 16.9 | 43.4 | 37.3 | 37.1 | 348 | 1,571 | 1,025 | 65.3 | 23.8 |
-| govdocs1-000/000578.pdf | 75 | 3.60 | 2.41 | 4.80 | 31.6 | 33.3 | 29.1 | 112 | 1,217 | 67.3 | 17.2 | 6.21 |
-| govdocs1-000/000807.pdf | 58 | 6.13 | 3.03 | 8.16 | 36.1 | 29.1 | 26.1 | 159 | 792 | 65.3 | 46.8 | 7.35 |
-| govdocs1-000/000358.pdf | 52 | 2.98 | 2.36 | 4.49 | 19.8 | 19.7 | 23.2 | 82.1 | 995 | 38.8 | 13.3 | 3.75 |
-| govdocs1-000/000325.pdf | 45 | 5.93 | 3.02 | 7.35 | 33.1 | 29.8 | 32.0 | 130 | 1,348 | 78.2 | 26.2 | 11.7 |
+| english.pdf (in the repository) | 3 | 0.095 | 0.246 | 1.90 | 5.45 | 1.01 | 1.22 | 3.91 | 34.4 | 0.944 | 0.458 | 0.227 |
+| govdocs1-000/000762.pdf | 112 | 13.1 | 3.72 | 16.1 | 55.3 | 52.4 | 56.5 | 408 | 2,086 | 122 | 50.4 | 19.9 |
+| govdocs1-000/000153.pdf | 108 | 10.0 | 7.38 | 12.7 | 40.9 | 34.9 | 40.8 | 267 | 1,270 | 236 | 38.0 | 11.9 |
+| govdocs1-000/000359.pdf | 77 | 14.1 | 5.51 | 17.6 | 44.5 | 39.1 | 37.3 | 345 | 1,587 | 1,047 | 66.8 | 23.4 |
+| govdocs1-000/000578.pdf | 75 | 3.50 | 3.11 | 4.96 | 32.6 | 33.3 | 28.4 | 110 | 1,210 | 67.9 | 17.3 | 6.24 |
+| govdocs1-000/000807.pdf | 58 | 5.92 | 3.72 | 8.56 | 35.0 | 29.0 | 24.8 | 162 | 784 | 65.8 | 48.8 | 7.50 |
+| govdocs1-000/000358.pdf | 52 | 3.00 | 2.05 | 4.98 | 19.0 | 19.5 | 23.3 | 80.1 | 985 | 39.6 | 13.4 | 3.58 |
+| govdocs1-000/000325.pdf | 45 | 5.33 | 4.06 | 7.48 | 33.3 | 29.7 | 30.4 | 128 | 1,341 | 79.0 | 25.9 | 11.3 |
 
 Characters of text, as each program counts its own output:
 
 | Document | go-fast-pdf | go-fast-pdf, all processors | gofastpdf (the command) | pdftotext (poppler) | PyMuPDF | pypdfium2 (PDFium) | pypdf | pdfplumber | pdf_oxide (Rust) | pdf-extract (Rust) | lopdf (Rust) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | english.pdf (in the repository) | 4313 | 4313 | 4313 | 4307 | 4276 | 4357 | 4279 | 4298 | 4309 | 4290 | 4280 |
-| govdocs1-000/000762.pdf | 204460 | 204460 | 204460 | 205317 | 212874 | 211667 | 212564 | 205574 | 210601 | 213787 | 213302 |
-| govdocs1-000/000153.pdf | 153737 | 153737 | 153737 | 151235 | 153131 | 154615 | 152068 | 149507 | 152703 | 155942 | 150577 |
-| govdocs1-000/000359.pdf | 142716 | 142716 | 142716 | 142026 | 148396 | 145411 | 147575 | 141030 | 142629 | 149000 | 146732 |
+| govdocs1-000/000762.pdf | 204119 | 204119 | 204119 | 205317 | 212874 | 211667 | 212564 | 205574 | 210601 | 213787 | 213302 |
+| govdocs1-000/000153.pdf | 153691 | 153691 | 153691 | 151235 | 153131 | 154615 | 152068 | 149507 | 152703 | 155942 | 150577 |
+| govdocs1-000/000359.pdf | 142703 | 142703 | 142703 | 142026 | 148396 | 145411 | 147575 | 141030 | 142629 | 149000 | 146732 |
 | govdocs1-000/000578.pdf | 151055 | 151055 | 151055 | 150859 | 151621 | 153152 | 151461 | 151271 | 151427 | 152328 | 148996 |
 | govdocs1-000/000807.pdf | 89800 | 89800 | 89800 | 89609 | 88720 | 87205 | 86917 | 86204 | 87083 | 87615 | 84876 |
 | govdocs1-000/000358.pdf | 119739 | 119739 | 119739 | 119773 | 120573 | 121132 | 120566 | 119363 | 121182 | 121007 | 118918 |
@@ -95,8 +95,8 @@ Words as pdftotext's (F1):
 | Document | go-fast-pdf | go-fast-pdf, all processors | gofastpdf (the command) | PyMuPDF | pypdfium2 (PDFium) | pypdf | pdfplumber | pdf_oxide (Rust) | pdf-extract (Rust) | lopdf (Rust) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | english.pdf (in the repository) | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| govdocs1-000/000762.pdf | 0.988 | 0.988 | 0.988 | 0.985 | 0.985 | 0.966 | 0.975 | 0.989 | 0.980 | 0.924 |
-| govdocs1-000/000153.pdf | 0.988 | 0.988 | 0.988 | 0.997 | 0.999 | 0.999 | 0.998 | 1.000 | 0.985 | 0.964 |
+| govdocs1-000/000762.pdf | 0.987 | 0.987 | 0.987 | 0.985 | 0.985 | 0.966 | 0.975 | 0.989 | 0.980 | 0.924 |
+| govdocs1-000/000153.pdf | 0.987 | 0.987 | 0.987 | 0.997 | 0.999 | 0.999 | 0.998 | 1.000 | 0.985 | 0.964 |
 | govdocs1-000/000359.pdf | 0.980 | 0.980 | 0.980 | 0.979 | 0.984 | 0.971 | 0.969 | 0.970 | 0.983 | 0.953 |
 | govdocs1-000/000578.pdf | 0.995 | 0.995 | 0.995 | 0.978 | 0.979 | 0.977 | 0.979 | 0.990 | 0.937 | 0.855 |
 | govdocs1-000/000807.pdf | 0.957 | 0.957 | 0.957 | 0.956 | 0.856 | 0.863 | 0.823 | 0.863 | 0.889 | 0.702 |
@@ -114,12 +114,12 @@ a line, or a superscript is a choice as much as a mistake.
 
 | | go-fast-pdf | pdftotext (poppler) | PyMuPDF | pypdfium2 (PDFium) | pypdf | pdfplumber | pdf_oxide (Rust) | pdf-extract (Rust) | lopdf (Rust) | Mean against the others |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **go-fast-pdf** | - | 0.986 | 0.992 | 0.977 | 0.975 | 0.968 | 0.975 | 0.964 | 0.904 | 0.968 |
+| **go-fast-pdf** | - | 0.986 | 0.991 | 0.977 | 0.975 | 0.968 | 0.975 | 0.964 | 0.903 | 0.967 |
 | **pdftotext (poppler)** | 0.986 | - | 0.986 | 0.974 | 0.970 | 0.964 | 0.974 | 0.970 | 0.900 | 0.966 |
-| **PyMuPDF** | 0.992 | 0.986 | - | 0.981 | 0.980 | 0.973 | 0.977 | 0.968 | 0.908 | 0.970 |
+| **PyMuPDF** | 0.991 | 0.986 | - | 0.981 | 0.980 | 0.973 | 0.977 | 0.968 | 0.908 | 0.970 |
 | **pypdfium2 (PDFium)** | 0.977 | 0.974 | 0.981 | - | 0.987 | 0.980 | 0.986 | 0.977 | 0.914 | 0.972 |
 | **pypdf** | 0.975 | 0.970 | 0.980 | 0.987 | - | 0.979 | 0.983 | 0.978 | 0.917 | 0.971 |
 | **pdfplumber** | 0.968 | 0.964 | 0.973 | 0.980 | 0.979 | - | 0.978 | 0.971 | 0.915 | 0.966 |
 | **pdf_oxide (Rust)** | 0.975 | 0.974 | 0.977 | 0.986 | 0.983 | 0.978 | - | 0.972 | 0.914 | 0.970 |
 | **pdf-extract (Rust)** | 0.964 | 0.970 | 0.968 | 0.977 | 0.978 | 0.971 | 0.972 | - | 0.912 | 0.964 |
-| **lopdf (Rust)** | 0.904 | 0.900 | 0.908 | 0.914 | 0.917 | 0.915 | 0.914 | 0.912 | - | 0.910 |
+| **lopdf (Rust)** | 0.903 | 0.900 | 0.908 | 0.914 | 0.917 | 0.915 | 0.914 | 0.912 | - | 0.910 |

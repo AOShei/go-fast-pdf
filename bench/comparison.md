@@ -4,17 +4,17 @@ Written by `go run ./bench/compare`. Do not edit: run it again.
 
 | | Pages per second | Time against go-fast-pdf | Most memory | Words as pdftotext's (F1) |
 |---|---:|---:|---:|---:|
-| go-fast-pdf | 9,628 | 1 | 36 MB | 0.986 |
-| go-fast-pdf, all processors | 17,787 | 0.54 times | 58 MB | 0.986 |
-| gofastpdf (the command) | 7,135 | 1.35 times | 25 MB | 0.986 |
-| pdftotext (poppler) | 1,992 | 4.83 times | 22 MB | the reference |
-| PyMuPDF | 2,219 | 4.34 times | 64 MB | 0.986 |
-| pypdfium2 (PDFium) | 2,183 | 4.41 times | 31 MB | 0.974 |
-| pypdf | 352 | 27.3 times | 76 MB | 0.970 |
-| pdfplumber | 57 | 169 times | 57 MB | 0.964 |
-| pdf_oxide (Rust) | 320 | 30.1 times | 30 MB | 0.974 |
-| pdf-extract (Rust) | 2,030 | 4.74 times | 28 MB | 0.970 |
-| lopdf (Rust) | 6,302 | 1.53 times | 32 MB | 0.900 |
+| go-fast-pdf | 9,404 | 1 | 35 MB | 0.986 |
+| go-fast-pdf, all processors | 19,935 | 0.47 times | 76 MB | 0.986 |
+| gofastpdf (the command) | 7,300 | 1.29 times | 27 MB | 0.986 |
+| pdftotext (poppler) | 2,010 | 4.68 times | 22 MB | the reference |
+| PyMuPDF | 2,237 | 4.20 times | 64 MB | 0.986 |
+| pypdfium2 (PDFium) | 2,217 | 4.24 times | 30 MB | 0.974 |
+| pypdf | 351 | 26.8 times | 76 MB | 0.970 |
+| pdfplumber | 57 | 164 times | 57 MB | 0.964 |
+| pdf_oxide (Rust) | 324 | 29.1 times | 31 MB | 0.974 |
+| pdf-extract (Rust) | 2,067 | 4.55 times | 28 MB | 0.970 |
+| lopdf (Rust) | 6,701 | 1.40 times | 28 MB | 0.900 |
 
 8 documents, 530 pages, 9.7 MB: the long documents of the public corpus's tuning set and one small one.
 Each program reads each document 5 times and its best time counts; the table is the sum over the documents, as a batch of them would take, and on one document the order can differ. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-12-04.
@@ -27,9 +27,9 @@ Each program reads a file from the disk and gives the text of all its pages.
 
 | Program | Version | What is timed |
 |---|---|---|
-| go-fast-pdf | commit 1bb8896 | library, one worker |
-| go-fast-pdf, all processors | commit 1bb8896 | library, 24 workers |
-| gofastpdf (the command) | commit 1bb8896 | command, text output, one worker; the time of the process |
+| go-fast-pdf | commit f1e7a79 | library, one worker |
+| go-fast-pdf, all processors | commit f1e7a79 | library, 24 workers |
+| gofastpdf (the command) | commit f1e7a79 | command, text output, one worker; the time of the process |
 | pdftotext (poppler) | 26.10.0 | command; the time of the process |
 | PyMuPDF | 2.1 | Python library; the time of its calls, without starting Python |
 | pypdfium2 (PDFium) | 5.15.2 | Python library; the time of its calls, without starting Python |
@@ -68,14 +68,14 @@ Milliseconds, best run.
 
 | Document | Pages | go-fast-pdf | go-fast-pdf, all processors | gofastpdf (the command) | pdftotext (poppler) | PyMuPDF | pypdfium2 (PDFium) | pypdf | pdfplumber | pdf_oxide (Rust) | pdf-extract (Rust) | lopdf (Rust) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| english.pdf (in the repository) | 3 | 0.095 | 0.246 | 1.90 | 5.45 | 1.01 | 1.22 | 3.91 | 34.4 | 0.944 | 0.458 | 0.227 |
-| govdocs1-000/000762.pdf | 112 | 13.1 | 3.72 | 16.1 | 55.3 | 52.4 | 56.5 | 408 | 2,086 | 122 | 50.4 | 19.9 |
-| govdocs1-000/000153.pdf | 108 | 10.0 | 7.38 | 12.7 | 40.9 | 34.9 | 40.8 | 267 | 1,270 | 236 | 38.0 | 11.9 |
-| govdocs1-000/000359.pdf | 77 | 14.1 | 5.51 | 17.6 | 44.5 | 39.1 | 37.3 | 345 | 1,587 | 1,047 | 66.8 | 23.4 |
-| govdocs1-000/000578.pdf | 75 | 3.50 | 3.11 | 4.96 | 32.6 | 33.3 | 28.4 | 110 | 1,210 | 67.9 | 17.3 | 6.24 |
-| govdocs1-000/000807.pdf | 58 | 5.92 | 3.72 | 8.56 | 35.0 | 29.0 | 24.8 | 162 | 784 | 65.8 | 48.8 | 7.50 |
-| govdocs1-000/000358.pdf | 52 | 3.00 | 2.05 | 4.98 | 19.0 | 19.5 | 23.3 | 80.1 | 985 | 39.6 | 13.4 | 3.58 |
-| govdocs1-000/000325.pdf | 45 | 5.33 | 4.06 | 7.48 | 33.3 | 29.7 | 30.4 | 128 | 1,341 | 79.0 | 25.9 | 11.3 |
+| english.pdf (in the repository) | 3 | 0.088 | 0.107 | 1.78 | 5.11 | 1.01 | 1.21 | 4.04 | 34.4 | 0.942 | 0.441 | 0.215 |
+| govdocs1-000/000762.pdf | 112 | 13.7 | 3.60 | 16.5 | 54.7 | 52.0 | 55.8 | 411 | 2,074 | 120 | 50.6 | 19.5 |
+| govdocs1-000/000153.pdf | 108 | 9.65 | 6.70 | 12.4 | 39.6 | 34.9 | 39.9 | 269 | 1,283 | 237 | 37.7 | 10.3 |
+| govdocs1-000/000359.pdf | 77 | 14.8 | 5.18 | 16.6 | 44.3 | 37.3 | 36.8 | 345 | 1,573 | 1,029 | 65.0 | 20.7 |
+| govdocs1-000/000578.pdf | 75 | 3.42 | 2.75 | 5.48 | 31.7 | 33.2 | 27.6 | 109 | 1,212 | 67.5 | 17.1 | 6.90 |
+| govdocs1-000/000807.pdf | 58 | 6.25 | 2.55 | 8.24 | 35.7 | 29.1 | 24.6 | 161 | 785 | 65.7 | 47.5 | 6.76 |
+| govdocs1-000/000358.pdf | 52 | 2.87 | 2.23 | 4.56 | 19.3 | 19.4 | 23.1 | 81.2 | 978 | 38.9 | 12.4 | 3.74 |
+| govdocs1-000/000325.pdf | 45 | 5.58 | 3.48 | 7.16 | 33.3 | 30.0 | 30.1 | 128 | 1,323 | 78.7 | 25.7 | 11.0 |
 
 Characters of text, as each program counts its own output:
 

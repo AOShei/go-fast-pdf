@@ -24,17 +24,17 @@ share.
 <!-- comparison:begin (written by go run ./bench/compare -readme README.md) -->
 | | Pages per second | Time against go-fast-pdf | Most memory | Words as pdftotext's (F1) |
 |---|---:|---:|---:|---:|
-| go-fast-pdf | 9,628 | 1 | 36 MB | 0.986 |
-| go-fast-pdf, all processors | 17,787 | 0.54 times | 58 MB | 0.986 |
-| gofastpdf (the command) | 7,135 | 1.35 times | 25 MB | 0.986 |
-| pdftotext (poppler) | 1,992 | 4.83 times | 22 MB | the reference |
-| PyMuPDF | 2,219 | 4.34 times | 64 MB | 0.986 |
-| pypdfium2 (PDFium) | 2,183 | 4.41 times | 31 MB | 0.974 |
-| pypdf | 352 | 27.3 times | 76 MB | 0.970 |
-| pdfplumber | 57 | 169 times | 57 MB | 0.964 |
-| pdf_oxide (Rust) | 320 | 30.1 times | 30 MB | 0.974 |
-| pdf-extract (Rust) | 2,030 | 4.74 times | 28 MB | 0.970 |
-| lopdf (Rust) | 6,302 | 1.53 times | 32 MB | 0.900 |
+| go-fast-pdf | 9,404 | 1 | 35 MB | 0.986 |
+| go-fast-pdf, all processors | 19,935 | 0.47 times | 76 MB | 0.986 |
+| gofastpdf (the command) | 7,300 | 1.29 times | 27 MB | 0.986 |
+| pdftotext (poppler) | 2,010 | 4.68 times | 22 MB | the reference |
+| PyMuPDF | 2,237 | 4.20 times | 64 MB | 0.986 |
+| pypdfium2 (PDFium) | 2,217 | 4.24 times | 30 MB | 0.974 |
+| pypdf | 351 | 26.8 times | 76 MB | 0.970 |
+| pdfplumber | 57 | 164 times | 57 MB | 0.964 |
+| pdf_oxide (Rust) | 324 | 29.1 times | 31 MB | 0.974 |
+| pdf-extract (Rust) | 2,067 | 4.55 times | 28 MB | 0.970 |
+| lopdf (Rust) | 6,701 | 1.40 times | 28 MB | 0.900 |
 
 8 documents, 530 pages, 9.7 MB: the long documents of the public corpus's tuning set and one small one.
 Each program reads each document 5 times and its best time counts; the table is the sum over the documents, as a batch of them would take, and on one document the order can differ. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-12-04.
@@ -53,11 +53,11 @@ What each setting costs and gives, on the documents of the table and on a batch 
 <!-- gc:begin (written by go run ./bench/compare -gc -readme README.md) -->
 | Setting | One worker: time | memory | 24 workers: time | memory | 24 documents at once: time | memory |
 |---|---:|---:|---:|---:|---:|---:|
-| `GOGC=100` (default) | 51.5 ms | 29 MB | 16.9 ms | 92 MB | 145 ms | 597 MB |
-| `GOGC=200` | 48.6 ms (-6%) | 43 MB (+47%) | 13.1 ms (-22%) | 140 MB (+53%) | 121 ms (-17%) | 1,217 MB (+104%) |
-| `GOGC=400` | 45.4 ms (-12%) | 55 MB (+89%) | 12.8 ms (-24%) | 234 MB (+155%) | 115 ms (-21%) | 2,109 MB (+253%) |
+| `GOGC=100` (default) | 57.4 ms | 32 MB | 18.6 ms | 64 MB | 155 ms | 606 MB |
+| `GOGC=200` | 52.0 ms (-9%) | 46 MB (+42%) | 15.6 ms (-16%) | 128 MB (+98%) | 131 ms (-16%) | 1,159 MB (+91%) |
+| `GOGC=400` | 49.2 ms (-14%) | 59 MB (+81%) | 14.9 ms (-20%) | 153 MB (+137%) | 126 ms (-19%) | 2,137 MB (+253%) |
 
-Time is the best run; memory is the most the process had resident, the median of 5 processes. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-11-23;
+Time is the best run; memory is the most the process had resident, the median of 5 processes. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-12-05;
 what each workload reads, the processor time and the number of collections are in [bench/gc.md](bench/gc.md).
 <!-- gc:end -->
 

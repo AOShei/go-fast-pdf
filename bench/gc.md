@@ -14,7 +14,7 @@ memory limit (GOMEMLIMIT, or debug.SetMemoryLimit). This is what each setting co
 | `GOGC=400` | 45.4 ms (-12%) | 55 MB (+89%) | 12.8 ms (-24%) | 234 MB (+155%) | 115 ms (-21%) | 2,109 MB (+253%) |
 
 Time is the best run; memory is the most the process had resident, the median of 5 processes. Measured on AMD Ryzen 9 9900X 12-Core Processor (24 threads, linux/amd64) with go1.27.3-X:nodwarf5, 2026-11-23;
-what each workload reads, the processor time and the number of collections are in [bench/gc.md](bench/gc.md).
+what each workload reads, the processor time and the number of collections are in [bench/gc.md](gc.md).
 
 ## What is read
 

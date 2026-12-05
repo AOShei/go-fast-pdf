@@ -86,7 +86,7 @@ var ErrClosed = errors.New("gofastpdf: the file is closed")
 // Open opens the PDF file at path. opts may be nil; see the package
 // documentation for what each option does. An error wraps one of the
 // errors of gofastcore: ErrMalformed, ErrPasswordRequired,
-// ErrWrongPassword, ErrUnsupported, ErrLimitExceeded,
+// ErrWrongPassword, ErrKeyRequired, ErrUnsupported, ErrLimitExceeded,
 // ErrNoPartsSelected.
 func Open(path string, opts *gofastcore.Options) (*File, error) {
 	return new(Extractor).Open(path, opts)
@@ -788,7 +788,8 @@ func (p *Page) Number() int { return p.n }
 // shows it too, where Document and Parts give the data once for the
 // document. The limits on decoded bytes and on text apply to the page
 // by itself. And it is compared with no other page: it has no running
-// headers or footers, no paragraph of it continues the page before, its
+// headers or footers but those it declares (artifacts of pagination in
+// its margins), no paragraph of it continues the page before, its
 // headings are found by the type of this page alone, and a hyphen at the
 // end of a line is the line break's only if this page has the word whole.
 func (p *Page) Part() (gofastcore.Part, error) {

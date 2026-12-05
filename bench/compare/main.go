@@ -285,7 +285,7 @@ func compare() error {
 	}
 
 	report, summary := render(tools, kept, docs, results, ref, agree)
-	if err := os.WriteFile(*outPath, []byte(report), 0o644); err != nil {
+	if err := os.WriteFile(*outPath, []byte(written(report, *outPath, *outPath)), 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "wrote", *outPath)
@@ -294,7 +294,7 @@ func compare() error {
 		if err != nil {
 			return err
 		}
-		updated, err := between(string(old), summary)
+		updated, err := between(string(old), written(summary, *readmePath, *outPath))
 		if err != nil {
 			return fmt.Errorf("%s: %v", *readmePath, err)
 		}
@@ -439,6 +439,22 @@ const (
 	beginMarker = "<!-- comparison:begin (written by go run ./bench/compare -readme README.md) -->"
 	endMarker   = "<!-- comparison:end -->"
 )
+
+// reportLink stands in a summary for the address of the report it
+// sums up. The summary is written into the report and into the README,
+// which are in different directories, and each gets the report's path
+// as seen from it (written).
+const reportLink = "\x00report\x00"
+
+// written is text as it is written into file: reportLink is the path of
+// report from the directory of file.
+func written(text, file, report string) string {
+	link, err := filepath.Rel(filepath.Dir(file), report)
+	if err != nil {
+		link = report
+	}
+	return strings.ReplaceAll(text, reportLink, filepath.ToSlash(link))
+}
 
 // between replaces what is between the comparison markers of a text.
 func between(text, summary string) (string, error) {
@@ -608,9 +624,9 @@ func render(tools []tool, kept []int, docs []document, results [][]result, ref i
 		fmt.Fprintf(&sum, "The last column is how far each program's words agree with pdftotext's, not how correct they are: 1 is the same words.\n")
 	}
 	if len(agree.programs) > 1 {
-		fmt.Fprintf(&sum, "The method, the versions, the time for each document, and how far each pair of programs agree, each as the reference in turn, are in [bench/comparison.md](bench/comparison.md).\n")
+		fmt.Fprintf(&sum, "The method, the versions, the time for each document, and how far each pair of programs agree, each as the reference in turn, are in [bench/comparison.md](%s).\n", reportLink)
 	} else {
-		fmt.Fprintf(&sum, "The method, the versions and the time for each document are in [bench/comparison.md](bench/comparison.md).\n")
+		fmt.Fprintf(&sum, "The method, the versions and the time for each document are in [bench/comparison.md](%s).\n", reportLink)
 	}
 
 	var sb strings.Builder

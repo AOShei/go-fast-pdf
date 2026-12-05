@@ -184,3 +184,28 @@ func TestCombine(t *testing.T) {
 		t.Errorf("a failed process: %+v", got)
 	}
 }
+
+// The summary is written into the report and into the README, which are
+// in different directories: in each, its link to the report is the
+// report's path as seen from that file.
+func TestReportLinks(t *testing.T) {
+	tools := []tool{{name: "ours"}}
+	docs := []document{{name: "a.pdf", pages: 10}}
+	results := [][]result{{{Seconds: 0.001}}}
+	report, summary := render(tools, []int{0}, docs, results, -1, agreement{})
+	settings, _ := parseSettings("GOGC=100")
+	gcReport, gcSummary := renderGC([]workload{{name: "Load A", short: "A", pages: 10}}, settings, [][]batchResult{{{Seconds: 0.1, Pages: 10}}})
+	for _, c := range []struct {
+		text, file, report, want string
+	}{
+		{report, "bench/comparison.md", "bench/comparison.md", "](comparison.md)"},
+		{summary, "README.md", "bench/comparison.md", "](bench/comparison.md)"},
+		{gcReport, "bench/gc.md", "bench/gc.md", "](gc.md)"},
+		{gcSummary, "README.md", "bench/gc.md", "](bench/gc.md)"},
+	} {
+		got := written(c.text, c.file, c.report)
+		if n := strings.Count(got, "]("); n != 1 || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %d links, want one to %q:\n%s", c.file, n, c.want, got)
+		}
+	}
+}

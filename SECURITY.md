@@ -90,7 +90,7 @@ Bounds that are fixed:
 | Text of one page | 16 MiB, in 524,288 pieces |
 | Images listed on one page | 100,000 |
 | Rules of tables recorded on one page | 65,536; 16,384 for one path. Past 131,072 path operators, or 32,768 segments along an axis, a page's paths are not followed further |
-| Work of finding the grids of rules on one page | 4,194,304 comparisons; 16,384 cells for one grid |
+| Work of finding the grids of rules on one page | 262,144 comparisons; 16,384 cells for one grid |
 | Pixels of an image whose data is handed on | 268,435,456; its pixels, at one byte each for gray or a table of colours and four with a mask or in colour, count against `MaxDecodedBytes` |
 | Width of a row of CCITT fax data | 1,048,576 pixels |
 | Functions of the colour spaces of images (Separation, DeviceN) | Each function object is read once for a reading of a document, and no deeper than 8 functions within functions; 1,024 functions stitched by one, 32 in an array; 4,194,304 values read from their dictionaries over the document. A sampled function has at most 4,194,304 samples and 12 inputs; a calculator program 1 MiB and 65,536 operators, a stack of 100. Samples and programs count against `MaxDecodedBytes`, and 64 MiB of them are kept for the functions referred to again |

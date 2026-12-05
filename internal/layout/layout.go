@@ -80,8 +80,9 @@ type Options struct {
 	// content under an identifier to be in, from 1; 0 for none. Lines of
 	// one such paragraph that stand one under the other are one
 	// paragraph, however they are set, and a paragraph never joins lines
-	// of two, or of one and content outside any. A PDF declares no such
-	// thing that is followed; the story fragments of an XPS document do.
+	// of two, or of one and content outside any. The story fragments of
+	// an XPS document are followed so; the paragraphs (P) of a tagged PDF
+	// only where they end (ParaBreaksOnly).
 	Para func(mcid int32) int32
 	// ParaBreaksOnly takes from Para only where paragraphs end, as the
 	// paragraphs (P) of a tagged PDF are read: lines of two, or of one

@@ -20,13 +20,15 @@ import (
 // element it belongs to. Each element has its parent in /P, and a type
 // in /S, which /RoleMap may map to a standard type.
 //
-// Of all this, seven things are read, for the content of each page as
+// Of all this, nine things are read, for the content of each page as
 // it is read: the headings, H1 to H6 and H (whose level is the number of
 // sections, Sect, around it), the alternative description of a figure,
 // the cells of tables (tables.go), the items of lists (lists.go), the
 // paragraphs, P, where they end (layout.Options.ParaBreaksOnly), the
-// identifiers of elements, /ID, and the order of the content in the
-// tree (treeorder.go). A block of text whose every run
+// identifiers of elements, /ID, the order of the content in the tree
+// (treeorder.go), the link annotations that a Link element holds with a
+// figure (linkAnnots), and the files associated with the elements
+// reached (/AF). A block of text whose every run
 // is under one heading is that heading, with OriginNative; an image
 // drawn under a figure has its description as its text. A page that has
 // a heading of the tree has none by type. An element with an identifier

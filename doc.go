@@ -44,8 +44,9 @@
 //
 // Settings that only PDF has are the fields of Extractor, whose methods
 // are the functions of this package: the size one stream may decode
-// to, how much of what was parsed is kept, and whether tables are looked
-// for by their rules.
+// to, how much of what was parsed is kept, whether tables are looked
+// for by their rules, and whether text wholly outside its page is left
+// out.
 //
 // The command gofastpdf, in cmd/gofastpdf, writes files as JSON,
 // Markdown or text.
@@ -571,9 +572,12 @@
 //
 // The text of a block follows the conventions of the shared model. The
 // lines of a paragraph are joined with one space. A hyphen at the end
-// of a line stays and the next line follows without a space, so that
-// "well-" and "known" are "well-known" and "inter-" and "national" are
-// "inter-national". A soft hyphen at the end of a line, between the
+// of a line is the line break's, and is left out, where the document
+// writes the word whole elsewhere and nowhere with the hyphen inside a
+// line: "décla-" and "ration" are "déclaration". Otherwise it stays and
+// the next line follows without a space, so that "well-" and "known" are
+// "well-known". A page read by itself (Page.Part) has only its own words
+// for this. A soft hyphen at the end of a line, between the
 // letters of a word, is dropped and the word joined again; anywhere else
 // it stays.
 // Ligatures are written as their letters, and so are the Arabic

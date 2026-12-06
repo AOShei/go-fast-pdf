@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +161,7 @@ func TestIsolation(t *testing.T) {
 					b[i] = 1
 				}
 				held = append(held, b)
+				runtime.KeepAlive(held)
 				time.Sleep(2 * time.Millisecond)
 			}
 		},

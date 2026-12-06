@@ -201,7 +201,7 @@ type reader struct {
 	// visual of the brush of another.
 	pathLevel int
 
-	fontMissing, invalid, tooDeep, resourcesCut, damaged bool
+	fontMissing, tooDeep, resourcesCut, damaged bool
 
 	// external is what goes to PageInfo.External, and seen its places.
 	external []Place

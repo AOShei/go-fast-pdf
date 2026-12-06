@@ -672,7 +672,7 @@ func TestLoad(t *testing.T) {
 		data := pdftest.Doc(pdftest.DocOptions{Base: b}, pdftest.PageSpec{}).Bytes()
 		f, _ := file.Open(data, file.Limits{})
 		ref := syntax.Value{Kind: syntax.Ref, N: int64(font)}
-		if Load(f, ref) != Load(f, ref) {
+		if a, b := Load(f, ref), Load(f, ref); a != b {
 			t.Error("two loads of one font object gave two fonts")
 		}
 	})

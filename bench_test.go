@@ -38,10 +38,11 @@ func benchExtract(b *testing.B, path string, o extractOpts) {
 	// A run with one worker stays on this thread, where the instructions
 	// it takes can be counted: a number that, unlike any time, is the
 	// same on a busy machine.
-	read, stop, counting := func() uint64 { return 0 }, func() {}, false
+	read, counting := func() uint64 { return 0 }, false
 	if o.Workers <= 1 {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
+		var stop func()
 		read, stop, counting = pdftest.CountInstructions()
 		defer stop()
 	}

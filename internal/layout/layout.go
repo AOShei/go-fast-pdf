@@ -236,7 +236,6 @@ type builder struct {
 	pred   []int32
 	claims []int32
 	hist   []int32
-	alt    []int32
 	out    []byte
 	hyph   []int32 // the hyphens at line ends in out
 	stats  Stats
@@ -628,11 +627,6 @@ type piece struct {
 	// apart is set when the piece and the one before it on its line are
 	// not drawn one after the other: the line was put together.
 	apart bool
-	// later is set when something painted after the piece touches it in
-	// a way that is not followed, so that what a reader sees of the
-	// piece is not known.
-	later bool
-
 	// What separates the piece from the one before it on its line, and
 	// how far apart they are along the line.
 	sep byte

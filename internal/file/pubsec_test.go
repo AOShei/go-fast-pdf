@@ -158,6 +158,7 @@ func makeEnvelope(t testing.TB, pub *rsa.PublicKey, content []byte, spec envelop
 		keyAlg = algorithmIdentifier{Algorithm: oidRSAOAEP, Parameters: asn1.RawValue{FullBytes: params}}
 		encryptedKey, err = rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, cek, nil)
 	} else {
+		//lint:ignore SA1019 files whose key is encrypted with rsaEncryption, as most are
 		encryptedKey, err = rsa.EncryptPKCS1v15(rand.Reader, pub, cek)
 	}
 	if err != nil {

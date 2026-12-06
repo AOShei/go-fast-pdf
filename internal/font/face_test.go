@@ -31,7 +31,7 @@ func TestFace(t *testing.T) {
 		t.Errorf("height %v", h)
 	}
 	// The same face and style give the same font.
-	if f.Font(false, true) != f.Font(false, true) || f.Font(false, false) == f.Font(false, true) {
+	if a, b := f.Font(false, true), f.Font(false, true); a != b || f.Font(false, false) == a {
 		t.Error("fonts of a face")
 	}
 	if ft := f.Font(false, true); !ft.Bold || !ft.Italic || ft.BaseFont != "Some Serif Bold" || ft.SpaceWidth != 0.25 {

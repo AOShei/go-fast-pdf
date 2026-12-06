@@ -277,6 +277,7 @@ func openEnvelope(der []byte, key crypto.Decrypter) ([]byte, error) {
 		var opts crypto.DecrypterOpts
 		switch {
 		case algOID.Equal(oidRSA):
+			//lint:ignore SA1019 the public-key handlers' rsaEncryption is PKCS #1 v1.5; those files must open
 			opts = &rsa.PKCS1v15DecryptOptions{}
 		case algOID.Equal(oidRSAOAEP):
 			var params asn1.RawValue

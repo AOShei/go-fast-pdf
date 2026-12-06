@@ -158,16 +158,6 @@ func btoi(v bool) int {
 	return 0
 }
 
-func remove(list []string, s string) []string {
-	out := []string{}
-	for _, v := range list {
-		if v != s {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
 // TestImages: image blocks, their identity, their place among the text
 // and their data.
 func TestImages(t *testing.T) {

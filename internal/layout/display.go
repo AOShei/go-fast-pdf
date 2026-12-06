@@ -16,8 +16,6 @@ const (
 
 type box struct{ x0, y0, x1, y1 float64 }
 
-func (a box) area() float64 { return max(a.x1-a.x0, 0) * max(a.y1-a.y0, 0) }
-
 func (a box) contains(x, y float64) bool { return x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1 }
 
 func hypot(x, y float64) float64 { return math.Sqrt(x*x + y*y) }

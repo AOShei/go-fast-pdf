@@ -151,3 +151,4 @@ jobs:
           name: failing-fuzz-inputs
           path: failing/
           if-no-files-found: ignore
+          retention-days: 14

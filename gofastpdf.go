@@ -186,12 +186,16 @@ const (
 
 // pageOut is what one page worker hands to the merge.
 type pageOut struct {
-	part    gofastcore.Part
-	done    bool
-	decoded int64
+	part gofastcore.Part
+	done bool
 	// textCut is set when the limit on text cut the page before it was
-	// laid out (extract.Result.TextCut).
+	// laid out (extract.Result.TextCut). It stands beside done, where it
+	// takes no room: the furniture window holds ten pageOut.
 	textCut bool
+	decoded int64
+	// textTicket holds the text of the page against the pool of the pages
+	// read side by side, until the page is counted (state.charge).
+	textTicket *extract.Ticket
 	// images says, for each image block of the part, which image it is.
 	images []imageRef
 	// styles says, for each block of the part, how its text is set; the
@@ -256,7 +260,15 @@ type want struct {
 	limit int64
 	// ticket is the page's share of what the pages read side by side may
 	// decode at once (extract.Pool); nil for a page read by itself.
-	ticket *extract.Ticket
+	// textTicket is its share of the text they may hold.
+	ticket, textTicket *extract.Ticket
+	// textDone is set once the limit on text has ended the document at a
+	// page: the pages of a PDF read after it collect no text
+	// (extract.Options.TextDone), which would not be handed on. Those of
+	// an XPS document are read as before: its reader stops reading a page
+	// whose text is full, and what else it finds on the page would then
+	// depend on when the page was read.
+	textDone *atomic.Bool
 }
 
 // page extracts one page into a part. It never fails: a page that
@@ -368,7 +380,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 		exWorker, layWorker = &ws.ex, &ws.lay
 	}
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
-		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts),
+		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts), TextTicket: w.textTicket, TextDone: w.textDone,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
 		Use: func(c *extract.Content) {
 			// The links of the page's annotations, read by now, make

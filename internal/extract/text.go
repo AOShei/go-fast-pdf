@@ -974,7 +974,33 @@ func (in *interp) sameDisplay(last *Run) bool {
 func (in *interp) checkTextLimit() {
 	if len(in.text) > maxTextPerPage || in.overText(0) {
 		in.tooMuchText()
+		return
 	}
+	if int64(len(in.text))+int64(len(in.runs))*gofastcore.BlockCost > in.textHeld {
+		in.holdText()
+	}
+}
+
+// textChunk is the least that holdText takes at a time.
+const textChunk = 64 << 10
+
+// holdText takes from Options.TextTicket what the text of the page now
+// counts beyond what it holds, and textChunk at least. A page that is
+// not the first of those read side by side waits for it; if the reading
+// has ended, the page is abandoned.
+func (in *interp) holdText() {
+	if in.opts.TextDone != nil && in.opts.TextDone.Load() {
+		in.full = true
+		return
+	}
+	cost := int64(len(in.text)) + int64(len(in.runs))*gofastcore.BlockCost
+	n := max(cost-in.textHeld, textChunk)
+	if !in.opts.TextTicket.take(n) {
+		in.stopped = true
+		in.full = true
+		return
+	}
+	in.textHeld += n
 }
 
 // overText reports whether the text of the page, with more runs than it

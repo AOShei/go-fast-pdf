@@ -145,6 +145,16 @@ type Options struct {
 	// on the text of a document (gofastcore.Limits.MaxTextBytes) bounds
 	// what any page of it holds before it is cut to what is left.
 	MaxTextBytes int64
+	// TextTicket, if set, is the page's share of a Pool of text: the
+	// text the page collects, counted as for MaxTextBytes, is taken from
+	// it as it grows, so that the pages read side by side hold no more
+	// than the pool together. It is given back by whoever holds the page
+	// once its text is counted (Ticket.Done), not when the page is done.
+	TextTicket *Ticket
+	// TextDone, once set, says that no more text of the page is wanted:
+	// the limit on text has ended the document at an earlier page. The
+	// page collects none from then on, and says nothing of it.
+	TextDone *atomic.Bool
 }
 
 // Result is what one page yields.
@@ -315,6 +325,8 @@ type interp struct {
 	fontUsed  map[fontKey]uint8
 	fontBytes int64
 	spent     bool
+	// textHeld is what the page has taken of Options.TextTicket.
+	textHeld int64
 	// lastFontNum and lastFont are the font object last loaded (loadFont).
 	lastFontNum int64
 	lastFont    *font.Font
@@ -664,6 +676,13 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	clear(in.fontUsed)
 	in.fontBytes, in.spent, in.programOf = 0, false, nil
 	in.lastFontNum, in.lastFont = 0, nil
+	in.textHeld = math.MaxInt64 // nothing to take
+	if opts.TextTicket != nil {
+		in.textHeld = 0
+	}
+	if opts.TextDone != nil && opts.TextDone.Load() {
+		in.full = true
+	}
 	clear(in.external)
 	in.level = 0
 	if p != nil {

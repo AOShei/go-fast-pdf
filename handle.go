@@ -473,12 +473,14 @@ func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	}
 	if st.admitted || st.embedded {
 		st.budget -= cost
+		out.textTicket.Done()
 		return false, true
 	}
 	w.limit = -1 // nothing
 	if st.budget > 0 {
 		w.limit = st.budget
 	}
+	out.textTicket.Done()
 	*out = st.f.readPage(out.part.Number-1, w, nil)
 	st.budget = -1
 	st.admitted = true
@@ -657,8 +659,13 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 //
 // The pages read side by side decode, all together, no more than budget
 // at once, besides the first that has not been handed to fn
-// (extract.Pool).
-func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pageOut) bool) error {
+// (extract.Pool). In the same way they collect no more than text of
+// text, counted as the limit on text counts it, which a page holds
+// until its text is counted (pageOut.textTicket): what they hold at once
+// follows the limits whatever the number of workers, and where the
+// limits cut the document is decided in page order, as each page alone
+// is cut by the same bounds.
+func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(out *pageOut) bool) error {
 	pages := f.hi - f.lo
 	// The links of the pages go where the destinations say: for spans,
 	// and for an image that is a link (Image.Href), which is given
@@ -672,8 +679,8 @@ func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pa
 	workers = min(workers, pages)
 
 	// The page being read is abandoned when the context ends.
-	var stop atomic.Bool
-	wp.stop = &stop
+	var stop, textDone atomic.Bool
+	wp.stop, wp.textDone = &stop, &textDone
 	w := *wp
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -690,6 +697,7 @@ func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pa
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			textDone.Store(textDone.Load() || out.textCut)
 			if !fn(&out) {
 				return nil
 			}
@@ -710,6 +718,9 @@ func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pa
 		defer pool.Close()
 		defer context.AfterFunc(ctx, pool.Close)()
 	}
+	texts := extract.NewPool(max(text, 0), f.lo)
+	defer texts.Close()
+	defer context.AfterFunc(ctx, texts.Close)()
 	jobs := make(chan job)
 	queue := make(chan chan pageOut, 2*workers)
 	var wg sync.WaitGroup
@@ -721,8 +732,10 @@ func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pa
 			defer ws.release()
 			for j := range jobs {
 				w := w
-				w.ticket = pool.Ticket(j.page)
-				j.out <- f.readPage(j.page, w, &ws)
+				w.ticket, w.textTicket = pool.Ticket(j.page), texts.Ticket(j.page)
+				out := f.readPage(j.page, w, &ws)
+				out.textTicket = w.textTicket
+				j.out <- out
 			}
 		}()
 	}
@@ -759,6 +772,8 @@ func (f *File) each(ctx context.Context, wp *want, budget int64, fn func(out *pa
 		}
 		head++
 		pool.Head(head)
+		texts.Head(head)
+		textDone.Store(textDone.Load() || out.textCut)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -800,6 +815,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			// handed out, not the pages that wait to be compared.
 			f.note(out)
 			whole := st.charge(&out.part, out.textCut)
+			out.textTicket.Done()
 			if !yield(out.part, nil) {
 				stopped = true
 				return false
@@ -811,7 +827,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			return whole
 		}
 		var w want
-		err := f.each(ctx, &w, st.budget, func(out *pageOut) bool {
+		err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
 			keep, cut := st.admit(out, w)
 			if keep {
 				st.finish(out)
@@ -961,6 +977,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	win := furnitureWindow{titles: titlesByPage(f.describe().outline), dests: f.namedDests()}
 	emit := func(out *pageOut) bool {
 		whole := st.charge(&out.part, out.textCut)
+		out.textTicket.Done()
 		if !whole {
 			cut = out.part.Number
 		}
@@ -968,7 +985,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		return whole
 	}
 	var w want
-	err := f.each(ctx, &w, st.budget, func(out *pageOut) bool {
+	err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
 		keep, cut := st.admit(out, w)
 		spent = spent || cut
 		if !keep {

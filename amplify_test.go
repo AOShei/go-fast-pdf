@@ -157,6 +157,62 @@ func textForm() limittest.Case {
 	}
 }
 
+// TestTextLimitOfPagesReadSideBySide: 200 pages, each of which draws a
+// form of fifty lines of text 8,000 times, read under a limit on text
+// alone (the limit on decoded bytes left at its default) with as many
+// workers as the machine has. Each page is cut at the limit before it is
+// laid out, and the first such page ends the document; the pages read
+// side by side together hold no more text than the limit, besides the
+// first of them (extract.Pool), so what is held does not grow with the
+// number of workers. It held 1,155 MiB under a limit of 4 MiB with 24
+// workers when each page was held to the limit by itself. The cases of
+// TestAmplification set both limits (policy A), and the limit on
+// decoded bytes then keeps the pages from being read side by side.
+func TestTextLimitOfPagesReadSideBySide(t *testing.T) {
+	data, stands := textPagesData()
+	limittest.Check(t, limittest.Case{
+		Name:   "many pages of text read side by side",
+		Stands: stands,
+		Run: func(limit int64) error {
+			doc, err := amplifyExtract(data, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: limit}})
+			if err != nil {
+				return err
+			}
+			if !limitWarned(doc) {
+				return fmt.Errorf("no %s warning in %d parts", gofastcore.WarnLimitExceeded, len(doc.Parts))
+			}
+			return nil
+		},
+	})
+}
+
+// textPagesData makes the file of textPages, and says what it stands for.
+func textPagesData() ([]byte, int64) {
+	const pages, draws, lines = 200, 8000, 50
+	var form strings.Builder
+	form.WriteString("BT /F1 10 Tf 72 700 Td 12 TL\n")
+	for range lines {
+		form.WriteString("(The same line of text, drawn again and again.) Tj T*\n")
+	}
+	form.WriteString("ET")
+	content := limittest.Repeat{Body: []byte("1 0 0 1 0 -1 cm /Fm1 Do\n"), Count: draws}
+	b := pdftest.New()
+	fm := b.Add(pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 612 792]", form.String()))
+	stm := b.Add(pdftest.Stream("/Filter /FlateDecode", string(content.Zlib())))
+	font := b.Add(pdftest.FontHelvetica)
+	catalog, tree := b.Reserve(), b.Reserve()
+	b.Root = catalog
+	b.Set(catalog, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", tree))
+	var kids strings.Builder
+	for range pages {
+		page := b.Add(fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 %d 0 R >> /XObject << /Fm1 %d 0 R >> >> /Contents %d 0 R >>",
+			tree, font, fm, stm))
+		fmt.Fprintf(&kids, "%d 0 R ", page)
+	}
+	b.Set(tree, fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids.String(), pages))
+	return b.Bytes(), pages * draws * int64(form.Len())
+}
+
 // repeatedContents: a page whose /Contents is an array that names one
 // compressed stream 128 times. The stream decodes to 64 MiB, so the page
 // stands for 8 GiB of content, from a file of some 70 KB.

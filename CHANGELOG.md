@@ -44,6 +44,13 @@ fixtures (81).
   524,288 pieces) and counted after layout. A page that passes it is cut there, with `limit.exceeded`,
   and ends the document. A form of text drawn over and over on a page, under a limit on text and on
   decoded bytes of 4 and 16 MiB: 786.8 / 812.0 MiB to 20.3 / 44.3 MiB.
+- **The pages read side by side hold no more text together than the limit on text**, besides the first
+  of them, as they share what they decode: each takes what its text counts from a pool of what is left
+  as the text grows, and gives it back when the page is counted; the pages of a PDF read after the page
+  that the limit cut collect no text. Each page was held to the limit by itself, so a reading held as
+  many times the limit as it had workers. 200 pages of text, each past the limit, under a limit on text
+  of 4 MiB alone, with 24 workers: 1,155 MiB to 68 MiB, and 214 MiB under 16 MiB
+  (`TestTextLimitOfPagesReadSideBySide`).
 - **XPS: a font part is decompressed once whatever face of it is named**, and no further than the limit
   allows. A part named by 4,096 fragments (`#0`, `#1`, ...) was decompressed once for each, and read in
   full before its size was checked. 55.1 / 99.7 MiB, no part, 9.1 s, to 30.4 / 37.3 MiB. An XPS page that

@@ -17,14 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - name: Install poppler and qpdf
         run: sudo apt-get update && sudo apt-get install -y poppler-utils qpdf
       - name: Restore the corpus cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/gofastpdf-corpus
           key: corpus-${{ hashFiles('testdata/fetch.sh') }}
@@ -43,7 +43,7 @@ jobs:
         run: GOFASTPDF_SOAK_OUT=soak.txt go test -run '^TestSoak$' -timeout 150m -v .
       - name: Keep the soak report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: soak
           path: soak.txt
@@ -56,17 +56,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - name: Compare with the base
         run: bench/compare.sh
       - name: Keep the numbers
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmarks
           path: bench-compare.txt
@@ -77,7 +77,9 @@ jobs:
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Fuzz targets the list leaves out
+        run: .github/scripts/fuzz-matrix.sh check
       - id: list
         run: echo "matrix=$(.github/scripts/fuzz-matrix.sh)" >> "$GITHUB_OUTPUT"
 
@@ -90,16 +92,49 @@ jobs:
         include: ${{ fromJson(needs.fuzz-targets.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write # to drop the cache entries this run's entry replaces
+    env:
+      CACHE_PREFIX: fuzz-${{ matrix.pkg }}-${{ matrix.target }}-
+      CACHE_KEY: fuzz-${{ matrix.pkg }}-${{ matrix.target }}-${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
-      - name: Fuzz for one hour
-        run: go test -run '^$' -fuzz "^${{ matrix.target }}\$" -fuzztime 1h "${{ matrix.pkg }}"
-      - name: Keep the failing input
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - name: Restore what earlier runs found
+        uses: actions/cache/restore@v6
         with:
-          name: fuzz-${{ matrix.target }}-${{ strategy.job-index }}
-          path: '**/testdata/fuzz/**'
+          path: ~/fuzz-corpus
+          key: ${{ env.CACHE_KEY }}
+          restore-keys: ${{ env.CACHE_PREFIX }}
+      - name: Fuzz for one hour
+        run: .github/scripts/fuzz.sh "${{ matrix.pkg }}" "${{ matrix.target }}" 1h ~/fuzz-corpus "${{ matrix.tags }}"
+      - name: Collect the failing input
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/failing"
+          git ls-files -z --others --exclude-standard -- ':(glob)**/testdata/fuzz/**' |
+            xargs -0 -r cp --parents -t "$RUNNER_TEMP/failing"
+      - name: Keep it
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failing-${{ matrix.target }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/failing
+          if-no-files-found: ignore
+      - name: Keep what was found for the next run
+        id: save
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ~/fuzz-corpus
+          key: ${{ env.CACHE_KEY }}
+      - name: Drop the older entries
+        if: always() && steps.save.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key "$CACHE_PREFIX" --limit 100 --json id,key --jq '.[] | select(.key != env.CACHE_KEY) | .id' |
+            while read -r id; do gh cache delete "$id"; done

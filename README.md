@@ -434,7 +434,8 @@ file can be read from many goroutines, and the result is the same for any number
 - **A soak run** over 3,186 files and 50,995 pages, each file in a process of its own under a time limit
   and a memory ceiling, with the default options and with `Spans`: no crash, no file over its
   limits, every result within the contract of the shared model.
-- **Fuzzing** of every target listed in `.github/fuzz-targets.txt`, 30 seconds each on every change and an hour each every night. The
+- **Fuzzing** of every target listed in `.github/fuzz-targets.txt`, 30 seconds each on every change and an hour each every night, each night going on from
+  what the earlier nights found. The
   decompressor is go-fast-core's, fuzzed there against `compress/zlib` on every input; here it is
   compared with `compress/zlib` on the 11,394 streams of the tuning set.
 - **Budgets**: the allocations per page of the benchmark documents, and the instructions a benchmark

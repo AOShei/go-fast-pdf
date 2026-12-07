@@ -47,7 +47,9 @@ fixtures (81).
 - **The pages read side by side hold no more text together than the limit on text**, besides the first
   of them, as they share what they decode: each takes what its text counts from a pool of what is left
   as the text grows, and gives it back when the page is counted; the pages of a PDF read after the page
-  that the limit cut collect no text. Each page was held to the limit by itself, so a reading held as
+  that the limit cut collect no text, and the pages after that page are no longer compared with it and
+  the pages before it for running headers, heading sizes and hyphens, since whether they had text
+  depended on when they were read. Each page was held to the limit by itself, so a reading held as
   many times the limit as it had workers. 200 pages of text, each past the limit, under a limit on text
   of 4 MiB alone, with 24 workers: 1,155 MiB to 68 MiB, and 214 MiB under 16 MiB
   (`TestTextLimitOfPagesReadSideBySide`).

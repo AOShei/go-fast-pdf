@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -42,9 +43,18 @@ func TestAmplification(t *testing.T) {
 	}
 }
 
+// amplifyWorkers is the number of workers the cases read with: 0, the
+// default, but for TestLimitCutsAreDeterministic, which also has the JSON
+// of each document read put in amplifyRecord.
+var (
+	amplifyWorkers int
+	amplifyRecord  *[]byte
+)
+
 // amplifyExtract reads a file with the options given and checks the
 // document it makes.
 func amplifyExtract(data []byte, opts *gofastcore.Options) (*gofastcore.Document, error) {
+	opts.Workers = amplifyWorkers
 	doc, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), opts)
 	if err != nil {
 		return nil, err
@@ -52,7 +62,10 @@ func amplifyExtract(data []byte, opts *gofastcore.Options) (*gofastcore.Document
 	if err := doc.Validate(); err != nil {
 		return nil, fmt.Errorf("the document is not valid: %v", err)
 	}
-	return doc, nil
+	if amplifyRecord != nil {
+		*amplifyRecord, err = json.Marshal(doc)
+	}
+	return doc, err
 }
 
 // decodeLimit reads a file under a limit on decoded bytes and wants the
@@ -560,5 +573,81 @@ func nestedAttachments() limittest.Case {
 			}
 			return nil
 		},
+	}
+}
+
+// TestLimitCutsAreDeterministic: where a limit cuts a document, and what
+// the document then says, do not depend on how many workers read it nor
+// on how they were scheduled. Each document is cut by one of the limits
+// that count in page order (decoded bytes over pages, fonts shared by
+// pages, object streams, a page tree in an object stream, the text a
+// page collects before it is laid out, XPS font parts, the text of the
+// document) and read with 1 worker and with 8, 20 times each (4 under
+// the race detector, which is slower tenfold); the JSON must be the same
+// byte for byte every time.
+func TestLimitCutsAreDeterministic(t *testing.T) {
+	defer func() { amplifyWorkers, amplifyRecord = 0, nil }()
+	rounds := 20
+	if pdftest.RaceEnabled {
+		rounds = 4
+	}
+	cases := []limittest.Case{
+		sharedForm(), textForm(), repeatedContents(), sharedFontProgram(),
+		kidsInObjectStream(), objectStreamCount(), xpsPageBomb(), xpsFontFragments(),
+	}
+	// Pages of 40 kB of content and of text each, cut in the middle of
+	// the document by the limit on decoded bytes and by the limit on
+	// text; and the pages of TestTextLimitOfPagesReadSideBySide, cut by
+	// the limit on text before they are laid out.
+	var pages []synthPage
+	for i := 1; i <= 60; i++ {
+		var text strings.Builder
+		for j := range 40 {
+			fmt.Fprintf(&text, "BT /F1 10 Tf 72 %d Td (Page %d, line %d: the same words again and again.) Tj ET\n", 760-18*j, i, j)
+		}
+		pages = append(pages, synthPage{Content: strings.Repeat("% a comment that decodes to nothing but bytes\n", 700) + text.String()})
+	}
+	long := synthDoc{Pages: pages}.bytes()
+	heavy, _ := textPagesData()
+	for _, c := range []struct {
+		name   string
+		data   []byte
+		limits gofastcore.Limits
+	}{
+		{"pages cut by the limit on decoded bytes", long, gofastcore.Limits{MaxDecodedBytes: 1 << 20}},
+		{"pages cut by the limit on text", long, gofastcore.Limits{MaxTextBytes: 40 << 10}},
+		{"pages of text cut before they are laid out", heavy, gofastcore.Limits{MaxTextBytes: limittest.Low}},
+	} {
+		cases = append(cases, limittest.Case{Name: c.name, Run: func(int64) error {
+			opts := &gofastcore.Options{Limits: c.limits}
+			doc, err := amplifyExtract(c.data, opts)
+			if err == nil && !limitWarned(doc) {
+				err = fmt.Errorf("no %s warning in %d parts", gofastcore.WarnLimitExceeded, len(doc.Parts))
+			}
+			return err
+		}})
+	}
+	for _, c := range cases {
+		limits := []int64{limittest.Low, limittest.High}
+		if c.Stands == 0 {
+			limits = limits[:1] // a case of its own limits
+		}
+		for _, limit := range limits {
+			var want, got []byte
+			amplifyRecord = &got
+			for round := range rounds {
+				for _, workers := range []int{1, 8} {
+					amplifyWorkers = workers
+					if err := c.Run(limit); err != nil {
+						t.Fatalf("%s, limit %d MiB, %d workers: %v", c.Name, limit>>20, workers, err)
+					}
+					if want == nil {
+						want = got
+					} else if !bytes.Equal(got, want) {
+						t.Fatalf("%s, limit %d MiB: %d workers, round %d, give another document", c.Name, limit>>20, workers, round+1)
+					}
+				}
+			}
+		}
 	}
 }

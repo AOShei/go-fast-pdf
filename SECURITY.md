@@ -65,8 +65,8 @@ Limits of `gofastcore.Limits`, set through `Options.Limits`:
 | Limit | Default | What happens at the limit |
 |---|---|---|
 | `MaxInputBytes` | 1 GiB | `ErrLimitExceeded`, before the input is read |
-| `MaxDecodedBytes` | 1 GiB | The document ends before the page that would pass it, with `limit.exceeded` |
-| `MaxTextBytes` | 256 MiB | The titles of the outline, the names of the parts, and for every block its text and 128 bytes are counted. The page that reaches the limit is cut before the block that does not fit, with `limit.exceeded`; nothing after it is read and attached files are listed only |
+| `MaxDecodedBytes` | 1 GiB | The document ends before the page that would pass it, with `limit.exceeded`. Counted in page order: the content of each page and what it draws, each font's CMaps and program once, with the first page that uses it, each object stream when it is first decoded, and 280 bytes for each page of the page tree. One page decodes no more than 512 MiB, nor more than the limit, and the pages read side by side no more than what is left of it together. The first page of a document that is not attached to another is read as far as the limit goes, with `limit.exceeded` on it, rather than leave the document with no part |
+| `MaxTextBytes` | 256 MiB | The titles of the outline, the names of the parts, and for every block its text and 128 bytes are counted. The page that reaches the limit is cut before the block that does not fit, with `limit.exceeded`; nothing after it is read and attached files are listed only. Before a page is laid out, its text with 128 bytes for each piece of it is held to the limit: a page that passes it is cut there, with `limit.exceeded`, and ends the document. The pages read side by side hold no more of such text together than the limit, besides the first of them |
 | `MaxParts` | none | The first pages of the range are returned, with `limit.exceeded` |
 | `MaxDepth` | 4 | Attached files further down are listed and not extracted |
 
@@ -75,19 +75,21 @@ Limits of `gofastpdf.Extractor`:
 | Field | Default | What happens at the limit |
 |---|---|---|
 | `MaxStreamBytes` | 64 MiB | A stream that decodes to more is cut there; its page gets `limit.exceeded` |
-| `ObjectStreamCacheBytes` | 64 MiB | Decoded object streams beyond it are decoded again when needed |
+| `ObjectStreamCacheBytes` | 64 MiB, or `MaxDecodedBytes` if less | Decoded object streams beyond it, with their tables, are decoded again when needed |
 | `ObjectCacheBytes` | 4 MiB | Parsed objects beyond it are let go and parsed again when needed |
 
 Bounds that are fixed:
 
 | What | Bound |
 |---|---|
-| Objects in a file | 8,388,607, the most the format allows |
+| Objects in a file | 8,388,607, the most the format allows. The table of where they are is no longer than 65,536 entries or eight times the entries the file gives, whichever is more; an object numbered beyond it is kept by itself |
+| Values of the arrays and dictionaries of one object, keys included | `MaxDecodedBytes` divided by 64 bytes, and 65,536 at least; past it the object is cut, with `limit.exceeded` |
+| Objects of one object stream | What its header holds: an object stream whose /N says more is read for the numbers it has, and decoded no further than `MaxDecodedBytes` allows |
 | Pages | 1,048,576 |
 | Nesting of arrays and dictionaries | 100 |
 | Nesting of forms drawn inside forms | 16, and 10,000 forms on one page |
 | Saved graphics states, open marked-content sequences | 4,096 each; of the states, nothing is reported (they place text and are not in it) |
-| Text of one page | 16 MiB, in 524,288 pieces |
+| Text of one page | 16 MiB, in 524,288 pieces, and `MaxTextBytes` as said above |
 | Images listed on one page | 100,000 |
 | Rules of tables recorded on one page | 65,536; 16,384 for one path. Past 131,072 path operators, or 32,768 segments along an axis, a page's paths are not followed further |
 | Work of finding the grids of rules on one page | 262,144 comparisons; 16,384 cells for one grid |
@@ -168,7 +170,8 @@ file holds for one, with these particulars.
   number, counted by the package.
 - **Further bounds**: 1,048,576 members of the archive and as many pages; 65,536 documents of the
   sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
-  a font program of 32 MiB, 4,096 fonts and 256 MiB of them together; 16,384 named resources and 64
+  a font program of 32 MiB, 4,096 fonts and 256 MiB of them together, a font part decompressed once
+  whatever face of it is named and no further than `MaxDecodedBytes` allows; 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
   visual brushes nested 256 deep; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
   of text; 64 MiB read of all images together to find their sizes. The text and the shapes of one page

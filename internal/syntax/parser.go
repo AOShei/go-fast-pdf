@@ -37,6 +37,35 @@ type Parser struct {
 	box   *[]Value
 	// opened is the number of containers that are open.
 	opened int
+	// maxElems bounds the elements of arrays and dictionaries, keys and
+	// values, that are read, all together (Limit); elems counts them.
+	maxElems, elems int
+	// Cut is set when maxElems was reached: the containers that were
+	// open are kept with what they had, and what follows is not read.
+	Cut bool
+}
+
+// errTooMany ends the reading of an object at Parser.maxElems.
+var errTooMany = errors.New("syntax: more elements than the limit")
+
+// Limit bounds the elements of arrays and dictionaries that the parser
+// reads, keys and values, all together, from the next object on: past n,
+// what was read is kept, Cut is set and the rest is not read. 0 is no
+// bound. An array of a million elements takes 64 MB, from 2 MB of input.
+func (p *Parser) Limit(n int) { p.maxElems, p.elems = n, 0 }
+
+// more counts one more element, and reports false, setting Cut, when the
+// bound is reached.
+func (p *Parser) more() bool {
+	if p.maxElems <= 0 {
+		return true
+	}
+	if p.elems >= p.maxElems {
+		p.Cut = true
+		return false
+	}
+	p.elems++
+	return true
 }
 
 // stacks keeps the room for elements between objects. Without it a
@@ -130,6 +159,9 @@ func (p *Parser) atContainer() bool {
 // it was.
 func (p *Parser) elem(depth int) error {
 	p.pos = SkipSpace(p.data, p.pos)
+	if p.opened > 1 && !p.more() {
+		return errTooMany
+	}
 	i := len(p.stack)
 	p.stack = append(p.stack, Value{})
 	var err error
@@ -391,6 +423,9 @@ func (p *Parser) array(i, depth int) error {
 			p.close(base)
 			return err
 		}
+		if err == errTooMany {
+			break
+		}
 		if err != nil {
 			p.pos++ // a byte that starts nothing
 			p.Skipped++
@@ -426,12 +461,17 @@ func (p *Parser) dict(i, depth int) error {
 			if err := p.elem(depth + 1); err == ErrTooDeep {
 				p.close(base)
 				return err
+			} else if err == errTooMany {
+				break
 			} else if err != nil {
 				p.pos++
 			}
 			p.pop(n)
 			p.Skipped++
 			continue
+		}
+		if !p.more() {
+			break
 		}
 		k := len(p.stack)
 		p.stack = append(p.stack, Value{})
@@ -445,12 +485,20 @@ func (p *Parser) dict(i, depth int) error {
 				p.close(base)
 				return err
 			}
+			if err == errTooMany {
+				p.pop(k) // a key without its value
+				break
+			}
 			if err != nil {
 				p.pos++
 				p.Skipped++
 				p.pop(k)
 			}
 			continue
+		}
+		if !p.more() {
+			p.pop(k)
+			break
 		}
 		p.stack = append(p.stack, Value{})
 	}

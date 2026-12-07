@@ -30,12 +30,13 @@ const type1Limit = 256 << 10
 //
 // standard is true for the first form. ok is false when neither is
 // found.
-func type1Encoding(f *file.File, descriptor syntax.Value) (names *[256]string, standard, ok bool) {
+func type1Encoding(f *file.File, descriptor syntax.Value, decoded *int64) (names *[256]string, standard, ok bool) {
 	stm := f.Resolve(descriptor.Get("FontFile"))
 	if stm.Kind != syntax.Stream {
 		return nil, false, false
 	}
 	data, _ := f.Decode(stm, nil, type1Limit)
+	*decoded += int64(len(data))
 	// The encrypted part follows "eexec"; nothing after it is text.
 	if i := bytes.Index(data, []byte("eexec")); i >= 0 {
 		data = data[:i]

@@ -113,8 +113,8 @@ func (x *Fixed) Show(text []byte, glyphs, unmapped int, px, py, advance float64,
 // other leftwards.
 func (x *Fixed) ShowBack(str []byte, glyphs, unmapped int, px, py, advance float64, spaces []Space, clusters []Cluster) {
 	in := x.in
-	if in.full || len(str) == 0 || len(in.runs) >= maxRunsPerPage {
-		if len(in.runs) >= maxRunsPerPage && !in.full {
+	if in.full || len(str) == 0 || len(in.runs) >= maxRunsPerPage || in.overText(1) {
+		if (len(in.runs) >= maxRunsPerPage || in.overText(1)) && !in.full {
 			in.tooMuchText()
 		}
 		return

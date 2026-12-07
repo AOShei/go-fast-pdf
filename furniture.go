@@ -194,6 +194,12 @@ type furnitureWindow struct {
 	behind  [][]mark // the marks of the pages handed on, the last furnitureReach of them
 	last    lastBody
 	done    bool // a page was refused; nothing more is handed on
+	// cut is set once a page that the limit on text cut before it was
+	// laid out (pageOut.textCut) is pushed: the document ends with it.
+	// The pages after it still wait here, so that it is handed on when
+	// it would have been, but nothing of them is compared: whether they
+	// have text depends on when they were read (want.textDone).
+	cut bool
 	// firstLater is set while the marks of the first page are not read:
 	// they are when a second page comes.
 	firstLater bool
@@ -239,8 +245,16 @@ func (w *furnitureWindow) push(out *pageOut, emit func(*pageOut) bool) bool {
 	if !alone && w.firstLater {
 		w.pmarks[0], w.firstLater = marks(&w.pending[0].part), false
 	}
-	w.sizes.add(&out.part, out.styles)
 	w.pending = append(w.pending, *out)
+	if w.cut {
+		w.pmarks = append(w.pmarks, nil)
+		if len(w.pending) > furnitureReach {
+			return w.next(emit)
+		}
+		return true
+	}
+	w.cut = out.textCut
+	w.sizes.add(&out.part, out.styles)
 	switch {
 	case w.words.on:
 		w.words.add(&out.part, out.styles)

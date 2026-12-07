@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"unsafe"
 
 	gofastcore "github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-pdf/internal/syntax"
@@ -85,32 +86,62 @@ type inherited struct {
 	rotate   syntax.Value
 }
 
+// PageCost is what one page of the page tree is counted as against
+// Limits.MaxDecodedBytes: its Page, and BlockCost for the part of the
+// document that is made of it. A page tree can name a page millions of
+// times in a few megabytes of an object stream.
+const PageCost = int64(unsafe.Sizeof(Page{})) + gofastcore.BlockCost
+
 // flattenPages walks the page tree once. /Count is not trusted.
+//
+// The walk holds, of each node it is in, the node's /Kids and how far it
+// has gone through them: what it holds besides the pages grows with the
+// depth of the tree, not with the number of its nodes.
 func (f *File) flattenPages(root syntax.Value) []Page {
-	type item struct {
-		ref syntax.Value
-		inh inherited
+	// A frame is a node's /Kids, or for the root, the root alone (kids
+	// nil, the root in one).
+	type frame struct {
+		kids []syntax.Value
+		one  syntax.Value
+		next int
+		inh  inherited
 	}
 	var pages []Page
 	seen := map[int64]bool{}
-	stack := []item{{ref: root}}
+	// Most trees are a few levels deep: their walk needs no allocation.
+	var buf [8]frame
+	stack := append(buf[:0], frame{one: root})
 	for len(stack) > 0 {
-		it := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
+		fr := &stack[len(stack)-1]
+		n := len(fr.kids)
+		if fr.kids == nil {
+			n = 1
+		}
+		if fr.next >= n {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		ref, inh := fr.one, fr.inh
+		if fr.kids != nil {
+			ref = fr.kids[fr.next]
+		}
+		fr.next++
 
-		num := RefNumber(it.ref)
+		num := RefNumber(ref)
 		if len(pages) >= f.limits.MaxPages {
 			f.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 				fmt.Sprintf("the page tree has more than %d pages", f.limits.MaxPages))
 			break
 		}
-		node := f.Resolve(it.ref)
+		node := f.Resolve(ref)
 		if node.Kind != syntax.Dict {
+			if !f.chargePage(len(pages)) {
+				break
+			}
 			pages = append(pages, Page{Number: len(pages) + 1, Obj: num, f: f,
 				Err: fmt.Errorf("%w: page tree entry is a %s", gofastcore.ErrMalformed, node.Kind)})
 			continue
 		}
-		inh := it.inh
 		if v := node.Get("Resources"); !v.IsNull() {
 			// A reference says where the resources are and holds nothing.
 			// A dictionary written into the node is found again through
@@ -141,9 +172,8 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 				}
 				seen[num] = true
 			}
-			// Push in reverse so that the first kid is handled first.
-			for i := len(kids.List) - 1; i >= 0; i-- {
-				stack = append(stack, item{ref: kids.List[i], inh: inh})
+			if len(kids.List) > 0 {
+				stack = append(stack, frame{kids: kids.List, inh: inh})
 			}
 			continue
 		}
@@ -153,6 +183,9 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 			continue
 		}
 
+		if !f.chargePage(len(pages)) {
+			break
+		}
 		p := Page{Number: len(pages) + 1, Obj: num, f: f, resNode: inh.resNode, res: inh.res}
 		if num == 0 {
 			p.dict = &node
@@ -176,6 +209,27 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 		pages = append(pages, p)
 	}
 	return pages
+}
+
+// PagesCut reports whether Limits.MaxDecodedBytes ended the page tree
+// before its last page: the pages after those of Pages are not read, and
+// the file has a limit.exceeded warning that says so.
+func (f *File) PagesCut() bool { return f.pagesCut }
+
+// chargePage takes PageCost from what is left of Limits.MaxDecodedBytes
+// for the page after the n read, and reports whether it was there.
+// The first page is read whatever is left, so that a document whose
+// limit is spent before it, by the object streams its page tree is in,
+// still has the page at which it ends.
+func (f *File) chargePage(n int) bool {
+	ok := f.charge(PageCost, func() string {
+		return fmt.Sprintf("the page tree is read to page %d; the pages after it are not read", max(n, 1))
+	})
+	if !ok && n > 0 {
+		f.pagesCut = true
+		return false
+	}
+	return true
 }
 
 // defaultBox is the page size used when a page has no /MediaBox: US

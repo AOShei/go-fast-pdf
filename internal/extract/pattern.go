@@ -175,7 +175,13 @@ func (in *interp) mayDrawImage(stm syntax.Value, depth int) (may bool) {
 		// which must not be written over.
 		in.cellBuf = make([]byte, 0, 4096)
 	}
-	data, err := in.f.Decode(stm, in.cellBuf[:0], in.f.Limits().MaxStreamBytes)
+	most := in.f.Limits().MaxStreamBytes
+	if !in.opts.Ticket.take(most) {
+		in.stopped = true
+		return true
+	}
+	data, err := in.f.Decode(stm, in.cellBuf[:0], most)
+	in.opts.Ticket.give(most)
 	if cap(data) <= 1<<20 {
 		in.cellBuf = data[:0]
 	}

@@ -57,14 +57,15 @@ type simpleProgram struct {
 // readSimpleProgram reads the program of a simple font, as its font
 // descriptor gives it; nil for none that says anything. cut is set when
 // the program is longer than maxProgramBytes and only its beginning was
-// read.
-func readSimpleProgram(f *file.File, descriptor syntax.Value) (_ *simpleProgram, cut bool) {
+// read. What its streams decode to is added to decoded.
+func readSimpleProgram(f *file.File, descriptor syntax.Value, decoded *int64) (_ *simpleProgram, cut bool) {
 	p := &simpleProgram{}
 	var tables map[string][]byte
 	switch {
 	case !descriptor.Get("FontFile3").IsNull():
 		stm := f.Resolve(descriptor.Get("FontFile3"))
-		data, err := f.Decode(stm, nil, maxProgramBytes)
+		data, err := f.Decode(stm, nil, programLimit(f))
+		*decoded += int64(len(data))
 		cut = err == file.ErrTruncated
 		switch {
 		case f.Resolve(stm.Get("Subtype")).IsName("OpenType"):
@@ -76,7 +77,8 @@ func readSimpleProgram(f *file.File, descriptor syntax.Value) (_ *simpleProgram,
 			p.names, p.standard, p.cff = cffEncoding(data)
 		}
 	case !descriptor.Get("FontFile2").IsNull():
-		data, err := f.Decode(f.Resolve(descriptor.Get("FontFile2")), nil, maxProgramBytes)
+		data, err := f.Decode(f.Resolve(descriptor.Get("FontFile2")), nil, programLimit(f))
+		*decoded += int64(len(data))
 		cut = err == file.ErrTruncated
 		tables = sfntTables(data)
 	}

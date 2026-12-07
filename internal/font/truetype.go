@@ -27,7 +27,8 @@ import (
 // font has no text otherwise, not when the font is loaded.
 
 const (
-	// maxProgramBytes bounds the font program that is read for its cmap.
+	// maxProgramBytes bounds the font program that is read for its cmap,
+	// unless the file's limit on one stream is lower (programLimit).
 	maxProgramBytes = 32 << 20
 	// maxCMapChars bounds the characters a cmap subtable is read for.
 	maxCMapChars = 1 << 20
@@ -51,6 +52,10 @@ type trueTypeText struct {
 	// cut is set when the program is longer than maxProgramBytes and
 	// only its beginning was read.
 	cut atomic.Bool
+	// done is set once the program has been read, and decoded is what
+	// its streams decoded to.
+	done    atomic.Bool
+	decoded int64
 	// byOutline holds the glyphs whose text is that of a known glyph with
 	// their outline (glyphs.go), a bit each.
 	byOutline []uint64
@@ -82,11 +87,13 @@ func (t *trueTypeText) appendText(dst []byte, cid uint32) (out []byte, ok, outli
 func (t *trueTypeText) read() {
 	if t.gidMap.Kind == syntax.Stream {
 		t.gids, _ = t.f.Decode(t.gidMap, nil, maxGIDMapBytes)
+		t.decoded += int64(len(t.gids))
 		if t.gids == nil {
 			t.gids = []byte{}
 		}
 	}
-	data, err := t.f.Decode(t.program, nil, maxProgramBytes)
+	data, err := t.f.Decode(t.program, nil, programLimit(t.f))
+	t.decoded += int64(len(data))
 	t.cut.Store(err == file.ErrTruncated)
 	tables := sfntTables(data)
 	t.chars = glyphChars(tables["cmap"])
@@ -131,6 +138,14 @@ func (t *trueTypeText) read() {
 		}
 	}
 	t.f, t.program, t.gidMap = nil, syntax.Value{}, syntax.Value{}
+	t.done.Store(true)
+}
+
+// programLimit is the most a font program of the file is read to: the
+// lower of maxProgramBytes and the file's limit on one stream, which the
+// limit on decoded bytes lowers.
+func programLimit(f *file.File) int64 {
+	return min(maxProgramBytes, f.Limits().MaxStreamBytes)
 }
 
 // set gives glyph gid the text txt.

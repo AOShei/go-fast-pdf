@@ -468,3 +468,44 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+// An entry of the cross-reference table numbered in the millions, in a
+// file of a few hundred bytes, is kept by itself: the table is not made
+// as long as the number, which took 192 MiB for this file.
+func TestFarXRefEntry(t *testing.T) {
+	const far = 8388000
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.7\n")
+	offs := map[int]int{}
+	obj := func(num int, body string) {
+		offs[num] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", num, body)
+	}
+	obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+	obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+	obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Far 8388000 0 R >>")
+	obj(far, "(far away)")
+	at := b.Len()
+	b.WriteString("xref\n0 4\n0000000000 65535 f \n")
+	for num := 1; num <= 3; num++ {
+		fmt.Fprintf(&b, "%010d 00000 n \n", offs[num])
+	}
+	fmt.Fprintf(&b, "%d 1\n%010d 00000 n \n", far, offs[far])
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", far+1, at)
+	data := b.Bytes()
+
+	var f *File
+	n := pdftest.AllocBytes(func() { f = open(t, data) })
+	if n > 4<<20 {
+		t.Errorf("%d bytes allocated to open a file of %d bytes", n, len(data))
+	}
+	if len(f.xref) > 1<<16 {
+		t.Errorf("the table has %d entries", len(f.xref))
+	}
+	if got := f.Resolve(f.Pages()[0].Dict().Get("Far")); string(got.Data) != "far away" {
+		t.Errorf("the far object is %v", got)
+	}
+	if ws := f.Warnings(); len(ws) > 0 {
+		t.Errorf("warnings: %v", ws)
+	}
+}

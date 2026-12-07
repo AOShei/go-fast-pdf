@@ -40,6 +40,10 @@ const (
 // on all of them together is lower.
 const maxStreamBytes = 64 << 20
 
+// objStmCacheBytes is how much decoded object-stream data is kept, unless
+// the limit on decoded bytes is lower (Extractor.ObjectStreamCacheBytes).
+const objStmCacheBytes = 64 << 20
+
 // Extractor extracts PDF files into the shared document model. The zero
 // value is ready to use and safe for concurrent use; the functions of
 // this package that are not its methods use the zero value.
@@ -53,8 +57,9 @@ type Extractor struct {
 	// that is larger is cut there and its part gets limit.exceeded.
 	MaxStreamBytes int64
 	// ObjectStreamCacheBytes is how much decoded object-stream data is
-	// kept, so that an object stream is not decoded again for every
-	// object in it. The default is 64 MiB.
+	// kept, with the tables of the objects in it, so that an object
+	// stream is not decoded again for every object in it. The default is
+	// 64 MiB, or Limits.MaxDecodedBytes where that is lower.
 	ObjectStreamCacheBytes int64
 	// ObjectCacheBytes is how much of the parsed objects of a file is
 	// kept, so that an object used by many pages is parsed once. The
@@ -181,9 +186,16 @@ const (
 
 // pageOut is what one page worker hands to the merge.
 type pageOut struct {
-	part    gofastcore.Part
-	done    bool
+	part gofastcore.Part
+	done bool
+	// textCut is set when the limit on text cut the page before it was
+	// laid out (extract.Result.TextCut). It stands beside done, where it
+	// takes no room: the furniture window holds ten pageOut.
+	textCut bool
 	decoded int64
+	// textTicket holds the text of the page against the pool of the pages
+	// read side by side, until the page is counted (state.charge).
+	textTicket *extract.Ticket
 	// images says, for each image block of the part, which image it is.
 	images []imageRef
 	// styles says, for each block of the part, how its text is set; the
@@ -201,6 +213,8 @@ type pageOut struct {
 	// document: each is counted against the limit on decoded bytes once,
 	// with the first page that uses it (state.newFonts).
 	fonts []xps.FontUse
+	// pdfFonts are the fonts a page of a PDF uses, counted the same way.
+	pdfFonts []extract.FontUse
 	// anchors are the places of the page that the document names, for a
 	// page of an XPS document (xps.go); a PDF's are its destinations.
 	anchors []named
@@ -240,6 +254,21 @@ type want struct {
 	// true the page is abandoned, and what is returned for it is to be
 	// thrown away.
 	stop *atomic.Bool
+	// limit is the most that the page may decode
+	// (extract.Options.MaxDecodedBytes): 0 for File.pageLimit, negative
+	// for nothing.
+	limit int64
+	// ticket is the page's share of what the pages read side by side may
+	// decode at once (extract.Pool); nil for a page read by itself.
+	// textTicket is its share of the text they may hold.
+	ticket, textTicket *extract.Ticket
+	// textDone is set once the limit on text has ended the document at a
+	// page: the pages of a PDF read after it collect no text
+	// (extract.Options.TextDone), which would not be handed on. Those of
+	// an XPS document are read as before: its reader stops reading a page
+	// whose text is full, and what else it finds on the page would then
+	// depend on when the page was read.
+	textDone *atomic.Bool
 }
 
 // page extracts one page into a part. It never fails: a page that
@@ -350,7 +379,11 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	if ws != nil {
 		exWorker, layWorker = &ws.ex, &ws.lay
 	}
+	// The function that lays the page out takes of w only what it uses:
+	// it is held with what it takes, for each page.
+	lines, structure := w.lines, w.structure
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
+		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts), TextTicket: w.textTicket, TextDone: w.textDone,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
 		Use: func(c *extract.Content) {
 			// The links of the page's annotations, read by now, make
@@ -361,7 +394,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			}
 			// Made here, where nothing outside holds it: it stays off the heap.
 			lopts := layout.Options{
-				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
+				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: lines,
 				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
 				Para: paraOf, ParaBreaksOnly: true,
 				OnPage: e.NoOffPageText,
@@ -387,7 +420,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 					if img := lay.Blocks[k].Image; img != nil {
 						var objs []int64
 						if mc := c.Images[i].MCID; ordered != nil && mc >= 0 && int(mc) < len(ordered.elems) {
-							objs = w.structure.linkAnnots(ordered.elems[mc])
+							objs = structure.linkAnnots(ordered.elems[mc])
 						}
 						img.Href = pa.imageHref(lay.Blocks[k].Loc.BBox, objs)
 					}
@@ -397,7 +430,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			}
 		}})
 	out.lines, out.styles = lay.Lines, lay.Styles
-	out.decoded, out.stats = res.Decoded, lay.Stats
+	out.decoded, out.stats, out.pdfFonts, out.textCut = res.Decoded, lay.Stats, res.Fonts, res.TextCut
 	streamPlaces(&out.external, p.Number, res.External)
 	// The files associated (/AF) with the page, with what it draws and
 	// with the structure elements of its content: attached files of the

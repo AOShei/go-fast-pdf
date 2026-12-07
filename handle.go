@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	gofastcore "github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-pdf/internal/extract"
 	"github.com/AOShei/go-fast-pdf/internal/file"
 	"github.com/AOShei/go-fast-pdf/internal/function"
 	"github.com/AOShei/go-fast-pdf/internal/xps"
@@ -178,7 +179,12 @@ func (e *Extractor) OpenBytes(data []byte, opts *gofastcore.Options) (*File, err
 	if stream <= 0 {
 		stream = maxStreamBytes
 	}
-	limits := file.Limits{MaxStreamBytes: min(budget, stream), ObjStmCacheBytes: e.ObjectStreamCacheBytes, ObjCacheBytes: e.ObjectCacheBytes}
+	stmCache := e.ObjectStreamCacheBytes
+	if stmCache <= 0 {
+		stmCache = min(budget, objStmCacheBytes)
+	}
+	limits := file.Limits{MaxStreamBytes: min(budget, stream), ObjStmCacheBytes: stmCache, ObjCacheBytes: e.ObjectCacheBytes,
+		MaxDecodedBytes: budget}
 	if opts.Limits.MaxDecodedBytes < 0 && e.MaxStreamBytes <= 0 {
 		limits.MaxStreamBytes = 1 << 40
 	}
@@ -391,9 +397,14 @@ type state struct {
 	// budget was spent.
 	unread bool
 
-	// fonts are the font programs of an XPS document that have been
-	// counted against the budget (xps.go).
-	fonts map[string]bool
+	// fonts are the font programs of an XPS document, and pdfFonts the
+	// fonts of a PDF, that have been counted against the budget (xps.go).
+	fonts    map[string]bool
+	pdfFonts map[pdfFontKey]bool
+	// admitted is set once a page is within the budget. embedded is set
+	// for a document embedded in another, which may be listed with no
+	// part (gofastcore.Validate).
+	admitted, embedded bool
 
 	// funcs reads the functions of the colour spaces of the images, each
 	// once; funcWork is what is left of maxFunctionWorkAll; and kinds is
@@ -420,7 +431,7 @@ func (f *File) newState() *state {
 // any page: where a document is cut must not depend on when its outline
 // happens to be read.
 func (f *File) begin(ctx context.Context) (context.Context, *state) {
-	st := &state{f: f, images: map[string]bool{}}
+	st := &state{f: f, images: map[string]bool{}, embedded: gofastcore.DecodeBudgetFrom(ctx) != nil}
 	ctx, st.dec = gofastcore.WithDecodeBudget(ctx, f.opts.Limits, DefaultMaxDecodedBytes)
 	st.budget = st.dec.Left()
 	ctx, st.text = gofastcore.WithTextBudget(ctx, f.opts.Limits)
@@ -439,6 +450,43 @@ func (f *File) begin(ctx context.Context) (context.Context, *state) {
 		st.text.Exhaust()
 	}
 	return ctx, st
+}
+
+// pagesCut reports whether the limit on decoded bytes ended the page
+// tree of a PDF before its last page.
+func (f *File) pagesCut() bool { return f.f != nil && f.f.PagesCut() }
+
+// admit takes what page out cost from the budget for decoded bytes, in
+// page order. A page that costs more than is left ends the document
+// before it (keep is false), at the same page whatever the number of
+// workers, and cut is set. The first page of a document that is not
+// embedded in another is the exception, for such a document has a part
+// at least: it is read again under what is left (w, as each filled it),
+// and the document holds it as far as the limit goes, says so on it, and
+// ends with it.
+func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
+	cost := out.decoded + st.newFonts(out)
+	if cost <= st.budget {
+		st.budget -= cost
+		st.admitted = true
+		return true, false
+	}
+	if st.admitted || st.embedded {
+		st.budget -= cost
+		out.textTicket.Done()
+		return false, true
+	}
+	w.limit = -1 // nothing
+	if st.budget > 0 {
+		w.limit = st.budget
+	}
+	out.textTicket.Done()
+	*out = st.f.readPage(out.part.Number-1, w, nil)
+	st.budget = -1
+	st.admitted = true
+	out.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+		gofastcore.DecodeLimitMessage("the page is read as far as the limit goes, and what follows it is not read"))
+	return true, true
 }
 
 // end closes the budgets: what this document used is taken from the
@@ -490,7 +538,7 @@ func (st *state) stored() (part gofastcore.Part, ok, whole bool) {
 	if w, ok := f.storedControls.warning("the stored data"); ok {
 		part.Warnings = append(part.Warnings, w)
 	}
-	whole = st.charge(&part)
+	whole = st.charge(&part, false)
 	roundPart(&part)
 	part.Finish()
 	return part, true, whole
@@ -501,8 +549,9 @@ func (st *state) stored() (part gofastcore.Part, ok, whole bool) {
 // the rule of the shared model: a block of no text is not free.
 // It reports whether all of it was there to take. If not, the part is
 // cut before the block that did not fit, and says so; nothing after it
-// is read.
-func (st *state) charge(part *gofastcore.Part) bool {
+// is read. Nor is anything after a part that textCut says the limit cut
+// before it was laid out.
+func (st *state) charge(part *gofastcore.Part, textCut bool) bool {
 	ok := st.text.Take(len(part.Name))
 	if !ok {
 		part.Name = ""
@@ -512,6 +561,12 @@ func (st *state) charge(part *gofastcore.Part) bool {
 		if ok = st.text.Take(blockBytes(&part.Blocks[kept])); ok {
 			kept++
 		}
+	}
+	if ok && textCut {
+		// The limit cut the page before it was laid out, and said so on
+		// it: nothing after it is read.
+		st.text.Exhaust()
+		return false
 	}
 	if ok {
 		return true
@@ -562,8 +617,32 @@ func (f *File) namedDests() *destinations {
 	return f.describe().dests
 }
 
+// textLimit is Limits.MaxTextBytes, resolved: what the text of one page
+// may be at most before it is laid out (extract.Options.MaxTextBytes).
+func textLimit(opts *gofastcore.Options) int64 {
+	return gofastcore.ResolveLimit(opts.Limits.MaxTextBytes, gofastcore.DefaultMaxTextBytes)
+}
+
+// maxPageDecoded is the most that the content of one page of a PDF may
+// decode to, unless the limit on decoded bytes is lower
+// (extract.Options.MaxDecodedBytes).
+const maxPageDecoded = 512 << 20
+
+// pageLimit is the most that one page may decode to: for a PDF the lower
+// of maxPageDecoded and the limit on decoded bytes, for an XPS document
+// the limit (xps.Document.ReadPage).
+func (f *File) pageLimit() int64 {
+	if f.x != nil {
+		return f.budget
+	}
+	return min(maxPageDecoded, f.budget)
+}
+
 // readPage reads the page with index i, from 0, of the file.
 func (f *File) readPage(i int, w want, ws *workState) pageOut {
+	if w.limit == 0 {
+		w.limit = f.pageLimit()
+	}
 	if f.x != nil {
 		return f.e.fixedPage(f, i, w, ws)
 	}
@@ -574,13 +653,25 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 // until fn returns false. Several pages are read at a time, and no more
 // than a few are held that fn has not had yet. It returns the error of
 // ctx if that ended it.
-func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) error {
+//
+// w is filled with what the pages are read with, so that fn can read a
+// page again in the same way (state.admit).
+//
+// The pages read side by side decode, all together, no more than budget
+// at once, besides the first that has not been handed to fn
+// (extract.Pool). In the same way they collect no more than text of
+// text, counted as the limit on text counts it, which a page holds
+// until its text is counted (pageOut.textTicket): what they hold at once
+// follows the limits whatever the number of workers, and where the
+// limits cut the document is decided in page order, as each page alone
+// is cut by the same bounds.
+func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(out *pageOut) bool) error {
 	pages := f.hi - f.lo
 	// The links of the pages go where the destinations say: for spans,
 	// and for an image that is a link (Image.Href), which is given
 	// whatever Options.Spans says.
-	w.dests = f.describe().dests
-	w.structure = f.describe().structure
+	wp.dests = f.describe().dests
+	wp.structure = f.describe().structure
 	workers := f.opts.Workers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -588,8 +679,9 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 	workers = min(workers, pages)
 
 	// The page being read is abandoned when the context ends.
-	var stop atomic.Bool
-	w.stop = &stop
+	var stop, textDone atomic.Bool
+	wp.stop, wp.textDone = &stop, &textDone
+	w := *wp
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { stop.Store(true) })()
@@ -605,6 +697,7 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			textDone.Store(textDone.Load() || out.textCut)
 			if !fn(&out) {
 				return nil
 			}
@@ -619,6 +712,15 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 		page int
 		out  chan pageOut
 	}
+	var pool *extract.Pool
+	if f.x == nil {
+		pool = extract.NewPool(max(budget, 0), f.lo)
+		defer pool.Close()
+		defer context.AfterFunc(ctx, pool.Close)()
+	}
+	texts := extract.NewPool(max(text, 0), f.lo)
+	defer texts.Close()
+	defer context.AfterFunc(ctx, texts.Close)()
 	jobs := make(chan job)
 	queue := make(chan chan pageOut, 2*workers)
 	var wg sync.WaitGroup
@@ -629,7 +731,11 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 			var ws workState
 			defer ws.release()
 			for j := range jobs {
-				j.out <- f.readPage(j.page, w, &ws)
+				w := w
+				w.ticket, w.textTicket = pool.Ticket(j.page), texts.Ticket(j.page)
+				out := f.readPage(j.page, w, &ws)
+				out.textTicket = w.textTicket
+				j.out <- out
 			}
 		}()
 	}
@@ -656,6 +762,7 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 	defer wg.Wait()
 	defer cancel()
 
+	head := f.lo
 	for next := range queue {
 		var out pageOut
 		select {
@@ -663,6 +770,10 @@ func (f *File) each(ctx context.Context, w want, fn func(out *pageOut) bool) err
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		head++
+		pool.Head(head)
+		texts.Head(head)
+		textDone.Store(textDone.Load() || out.textCut)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -703,7 +814,8 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			// What the handle says of the file follows the parts it has
 			// handed out, not the pages that wait to be compared.
 			f.note(out)
-			whole := st.charge(&out.part)
+			whole := st.charge(&out.part, out.textCut)
+			out.textTicket.Done()
 			if !yield(out.part, nil) {
 				stopped = true
 				return false
@@ -714,20 +826,23 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			}
 			return whole
 		}
-		err := f.each(ctx, want{}, func(out *pageOut) bool {
-			if st.budget -= out.decoded + st.newFonts(out); st.budget < 0 {
+		var w want
+		err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
+			keep, cut := st.admit(out, w)
+			if keep {
+				st.finish(out)
+				last = out.part.Number
+			}
+			if cut {
 				limit = fmt.Errorf("%w: %s", gofastcore.ErrLimitExceeded,
 					gofastcore.DecodeLimitMessage(fmt.Sprintf("what follows page %d is not read", last)))
-				return false
 			}
-			st.finish(out)
-			last = out.part.Number
-			return win.push(out, emit)
+			return keep && win.push(out, emit) && !cut
 		})
 		if err == nil && !stopped {
 			win.flush(emit)
 		}
-		if !stopped && err == nil && limit == nil {
+		if !stopped && err == nil && limit == nil && !f.pagesCut() {
 			// What the file holds and shows on no page comes last.
 			if part, ok, whole := st.stored(); ok {
 				if !yield(part, nil) {
@@ -745,6 +860,9 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			yield(gofastcore.Part{}, err)
 		case limit != nil:
 			yield(gofastcore.Part{}, limit)
+		case f.pagesCut():
+			yield(gofastcore.Part{}, fmt.Errorf("%w: %s", gofastcore.ErrLimitExceeded,
+				gofastcore.DecodeLimitMessage(fmt.Sprintf("the page tree is read to page %d; the pages after it are not read", f.n))))
 		case f.tooMany:
 			yield(gofastcore.Part{}, fmt.Errorf("%w: %d pages were asked for and the limit is %d; the pages after it are not read",
 				gofastcore.ErrLimitExceeded, f.asked, f.hi-f.lo))
@@ -823,7 +941,7 @@ func (p *Page) read(w want) (pageOut, error) {
 	headings(&out.part, out.styles, &s, titlesByPage(f.describe().outline)[out.part.Number])
 	nameAnchors(&out.part, f.namedDests().named(out.part.Number))
 	nameAnchors(&out.part, out.anchors)
-	st.charge(&out.part)
+	st.charge(&out.part, out.textCut)
 	f.note(&out)
 	return out, nil
 }
@@ -858,16 +976,19 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	// in the document (furniture.go).
 	win := furnitureWindow{titles: titlesByPage(f.describe().outline), dests: f.namedDests()}
 	emit := func(out *pageOut) bool {
-		whole := st.charge(&out.part)
+		whole := st.charge(&out.part, out.textCut)
+		out.textTicket.Done()
 		if !whole {
 			cut = out.part.Number
 		}
 		doc.Parts = append(doc.Parts, out.part)
 		return whole
 	}
-	err := f.each(ctx, want{}, func(out *pageOut) bool {
-		if st.budget -= out.decoded + st.newFonts(out); st.budget < 0 {
-			spent = true
+	var w want
+	err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
+		keep, cut := st.admit(out, w)
+		spent = spent || cut
+		if !keep {
 			return false
 		}
 		st.finish(out)
@@ -877,7 +998,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		external.addAll(out.external)
 		unread.addAll(out.unread)
 		attachments = append(attachments, out.attachments...)
-		return win.push(out, emit)
+		return win.push(out, emit) && !cut
 	})
 	if err != nil {
 		return nil, err
@@ -885,7 +1006,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	win.flush(emit)
 
 	d := f.describe()
-	if !spent && cut == 0 {
+	if !spent && cut == 0 && !f.pagesCut() {
 		if part, ok, whole := st.stored(); ok {
 			if !whole {
 				cut = part.Number

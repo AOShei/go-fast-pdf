@@ -447,6 +447,7 @@ func TestXRefGrowthIsLinear(t *testing.T) {
 						f.setEntry(order(i), entry{kind: entryOffset})
 					}
 				}
+				f.settle()
 			})
 			// 100,000 entries of 24 bytes are 2.4 MB; doubling may
 			// allocate a few times that in total.

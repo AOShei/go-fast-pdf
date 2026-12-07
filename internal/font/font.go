@@ -32,6 +32,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -77,6 +78,12 @@ type Font struct {
 	// placed is set for a font whose strings are not character codes:
 	// each is its text, with what its glyphs are (Placed, face.go).
 	placed bool
+	// Obj is the object number of the font dictionary, 0 for a font
+	// that is no object of its own.
+	Obj int64
+	// decoded is the number of bytes its streams decoded to when it was
+	// loaded: its CMaps and its program (Decoded).
+	decoded int64
 
 	// A simple font: the text and the advance of each of its 256 codes.
 	// An empty text is a code with no mapping, unless the code is blank:
@@ -127,8 +134,13 @@ type Shown struct {
 	Assumed int
 	// ByOutline is the number of codes whose text is that of a glyph of a
 	// known font with the same outline (glyphs.go): the file gives their
-	// glyphs none.
-	ByOutline int
+	// glyphs none. It is an int32, so that Program fits beside it: a
+	// Shown is returned for every code of every string, and its size
+	// costs time.
+	ByOutline int32
+	// Program is set when the text of a code was asked of the font's
+	// program, which is read then if it was not before (ProgramBytes).
+	Program bool
 }
 
 const replacement = "�"
@@ -206,6 +218,7 @@ func (f *Font) Append(dst, s []byte) ([]byte, Shown) {
 			}
 		}
 		if !ok && cidOK && f.tt != nil {
+			sh.Program = true
 			var outline bool
 			if dst, ok, outline = f.tt.appendText(dst, cid); outline {
 				sh.ByOutline++
@@ -332,21 +345,58 @@ func (f *Font) Cuts() Cuts {
 }
 
 // Load returns the font that ref refers to, or nil if it is not a font
-// dictionary. Fonts that are indirect objects are parsed once per file.
+// dictionary. Fonts that are indirect objects are parsed once per file,
+// by the first goroutine that asks for one; the others that ask for it
+// meanwhile wait for it.
 func Load(f *file.File, ref syntax.Value) *Font {
-	num := file.RefNumber(ref)
-	if num != 0 {
-		if cached, ok := f.Cache.Load(cacheKey{num}); ok {
-			return cached.(*Font)
+	font, _ := LoadParsed(f, ref)
+	return font
+}
+
+// Lookup returns the font that ref refers to if it has been loaded and
+// is kept, and false if it has not.
+func Lookup(f *file.File, ref syntax.Value) (*Font, bool) {
+	if num := file.RefNumber(ref); num != 0 {
+		if e, ok := f.Cache.Load(cacheKey{num}); ok && e.(*cacheEntry).done.Load() {
+			return e.(*cacheEntry).get(), true
 		}
 	}
-	dict := f.Resolve(ref)
-	if dict.Kind != syntax.Dict {
+	return nil, false
+}
+
+// cacheEntry is a font of the file, parsed once. The font is held in
+// the entry, which takes one allocation for both; ok says whether there
+// is one.
+type cacheEntry struct {
+	once sync.Once
+	done atomic.Bool
+	ok   bool
+	font Font
+}
+
+// get returns the font of the entry, or nil.
+func (e *cacheEntry) get() *Font {
+	if !e.ok {
 		return nil
 	}
-	font := parse(f, dict)
-	if num != 0 {
-		actual, loaded := f.Cache.LoadOrStore(cacheKey{num}, font)
+	return &e.font
+}
+
+// LoadParsed is Load, and reports whether this call parsed the font,
+// rather than finding it parsed.
+func LoadParsed(f *file.File, ref syntax.Value) (_ *Font, parsed bool) {
+	num := file.RefNumber(ref)
+	if num == 0 {
+		dict := f.Resolve(ref)
+		if dict.Kind != syntax.Dict {
+			return nil, false
+		}
+		return parse(f, dict), true
+	}
+	v, ok := f.Cache.Load(cacheKey{num})
+	if !ok {
+		var loaded bool
+		v, loaded = f.Cache.LoadOrStore(cacheKey{num}, &cacheEntry{})
 		if !loaded {
 			// A file can have a font of its own on every page. What is
 			// kept is bounded: beyond it everything is let go, and a font
@@ -363,9 +413,38 @@ func Load(f *file.File, ref syntax.Value) *Font {
 				n.Store(0)
 			}
 		}
-		return actual.(*Font)
 	}
-	return font
+	e := v.(*cacheEntry)
+	e.once.Do(func() {
+		if dict := f.Resolve(ref); dict.Kind == syntax.Dict {
+			parseInto(&e.font, f, dict)
+			e.font.Obj = num
+			e.ok = true
+		}
+		e.done.Store(true)
+		parsed = true
+	})
+	return e.get(), parsed
+}
+
+// Decoded returns the number of bytes that the streams of the font
+// decoded to when it was loaded: its ToUnicode and encoding CMaps and
+// the program read for its text. A program read later, the first time
+// its text is wanted (Shown.Program), is not among them (ProgramBytes).
+func (f *Font) Decoded() int64 { return f.decoded }
+
+// ProgramPending reports whether the font reads its program the first
+// time a code of it has no text otherwise, and has not read it yet.
+func (f *Font) ProgramPending() bool { return f.tt != nil && !f.tt.done.Load() }
+
+// ProgramBytes returns the number of bytes that the program read for the
+// text of the font's glyphs decoded to, once it has been read
+// (Shown.Program); 0 before.
+func (f *Font) ProgramBytes() int64 {
+	if f.tt == nil || !f.tt.done.Load() {
+		return 0
+	}
+	return f.tt.decoded
 }
 
 // bold reports whether a font is bold: by the weight or the flags of
@@ -470,7 +549,14 @@ func advance(v float64) float32 {
 }
 
 func parse(f *file.File, dict syntax.Value) *Font {
-	font := &Font{SpaceWidth: 0.25}
+	font := new(Font)
+	parseInto(font, f, dict)
+	return font
+}
+
+// parseInto parses a font dictionary into font.
+func parseInto(font *Font, f *file.File, dict syntax.Value) {
+	*font = Font{SpaceWidth: 0.25}
 	font.BaseFont = f.Resolve(dict.Get("BaseFont")).NameString()
 
 	var toUni *cmap
@@ -481,7 +567,9 @@ func parse(f *file.File, dict syntax.Value) *Font {
 		font.unicode = unicodeUCS2
 	}
 	if tu.Kind == syntax.Stream {
-		if data, err := f.Decode(tu, nil, 0); err == nil || len(data) > 0 {
+		data, err := f.Decode(tu, nil, 0)
+		font.decoded += int64(len(data))
+		if err == nil || len(data) > 0 {
 			if c := parseCMap(data); len(c.entries) > 0 {
 				toUni = c
 				font.Truncated = c.truncated
@@ -505,7 +593,6 @@ func parse(f *file.File, dict syntax.Value) *Font {
 		font.parseSimple(f, dict, toUni)
 		font.index()
 	}
-	return font
 }
 
 // The scripts written from right to left: Hebrew, Arabic and the others
@@ -672,7 +759,7 @@ func (font *Font) parseSimple(f *file.File, dict syntax.Value, toUni *cmap) {
 		if !programRead && embedded && !font.Type3 && toUni == nil {
 			programRead = true
 			var cut bool
-			program, cut = readSimpleProgram(f, descriptor)
+			program, cut = readSimpleProgram(f, descriptor, &font.decoded)
 			font.Truncated = font.Truncated || cut
 			font.cuts.Program = font.cuts.Program || cut
 		}
@@ -681,7 +768,7 @@ func (font *Font) parseSimple(f *file.File, dict syntax.Value, toUni *cmap) {
 	if base == nil {
 		// A Type 1 font program states its encoding in clear text, and a
 		// CFF one in its own tables.
-		names, standard, ok := type1Encoding(f, descriptor)
+		names, standard, ok := type1Encoding(f, descriptor, &font.decoded)
 		if !ok {
 			if p := readProgram(); p != nil && p.cff {
 				names, standard, ok = &p.names, p.standard, true
@@ -939,7 +1026,9 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 			collection = m.collection
 		}
 	case syntax.Stream:
-		if data, err := f.Decode(enc, nil, 0); err == nil || len(data) > 0 {
+		data, err := f.Decode(enc, nil, 0)
+		font.decoded += int64(len(data))
+		if err == nil || len(data) > 0 {
 			c := parseCMap(data)
 			font.Truncated = font.Truncated || c.truncated
 			font.cuts.Map = font.cuts.Map || c.truncated

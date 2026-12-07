@@ -13,11 +13,38 @@ permissions:
   contents: read
 
 jobs:
+  # Whether a scheduled run is due (.github/scripts/fuzz-due.sh): after
+  # the code changed, twice a week while it changed in the last four
+  # weeks, monthly otherwise. A run started by hand always is.
+  due:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to find the last scheduled run that passed
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != schedule ] || .github/scripts/fuzz-due.sh; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "due=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The public corpus against its baseline, and the soak test: every
   # file of the corpus and the files fetched for the soak test alone,
   # each in a process of its own under a time limit and a memory
   # ceiling, with the default options and with spans.
   corpus:
+    needs: due
+    if: needs.due.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -52,11 +79,14 @@ jobs:
           name: soak
           path: soak.txt
           if-no-files-found: ignore
+          retention-days: 14
 
   # This tree against the commit named in bench/BASE, both measured on
   # this runner, in turns. Fails if a benchmark is more than 10 percent
   # slower.
   benchmarks:
+    needs: due
+    if: needs.due.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -75,8 +105,11 @@ jobs:
           name: benchmarks
           path: bench-compare.txt
           if-no-files-found: ignore
+          retention-days: 14
 
   fuzz-targets:
+    needs: due
+    if: needs.due.outputs.due == 'true'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
@@ -130,6 +163,7 @@ jobs:
           name: failing-${{ matrix.target }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/failing
           if-no-files-found: ignore
+          retention-days: 14
       - name: Keep what was found for the next run
         id: save
         if: always()

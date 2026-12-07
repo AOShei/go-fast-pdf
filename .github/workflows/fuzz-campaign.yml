@@ -7,10 +7,10 @@ name: Fuzz campaign
 #
 #   gh workflow run fuzz-campaign.yml -f hours=2
 #
-# A failing input is kept as an artifact; it becomes a seed under the
-# package's testdata/fuzz with the fix. What the fuzzing found on the way
-# (the inputs that reach new code) is kept too, to start the next
-# campaign from.
+# A failing input is kept as an artifact for 14 days; it becomes a seed
+# under the package's testdata/fuzz with the fix. What the fuzzing finds
+# on the way (the inputs that reach new code) goes into the Actions cache
+# the nightly run keeps, so that each goes on from the other.
 
 on:
   workflow_dispatch:
@@ -40,13 +40,24 @@ jobs:
         include: ${{ fromJson(needs.fuzz-targets.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write # to drop the cache entries this run's entry replaces
+    env:
+      CACHE_PREFIX: fuzz-${{ matrix.pkg }}-${{ matrix.target }}-
+      CACHE_KEY: fuzz-${{ matrix.pkg }}-${{ matrix.target }}-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - name: Restore what earlier runs found
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/fuzz-corpus
+          key: ${{ env.CACHE_KEY }}
+          restore-keys: ${{ env.CACHE_PREFIX }}
       - name: Fuzz
-        shell: bash
         env:
           HOURS: ${{ inputs.hours }}
         run: |
@@ -55,24 +66,32 @@ jobs:
           *) echo "hours must be 1 to 5, not '$HOURS'" >&2; exit 1 ;;
           esac
           echo "$(nproc) processors"
-          go test -run '^$' -fuzz "^${{ matrix.target }}\$" -fuzztime "${HOURS}h" "${{ matrix.pkg }}" 2>&1 | tee fuzz.log
-      - name: Keep the failing input
+          .github/scripts/fuzz.sh "${{ matrix.pkg }}" "${{ matrix.target }}" "${HOURS}h" ~/fuzz-corpus "${{ matrix.tags }}"
+      - name: Collect the failing input
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/failing"
+          git ls-files -z --others --exclude-standard -- ':(glob)**/testdata/fuzz/**' |
+            xargs -0 -r cp --parents -t "$RUNNER_TEMP/failing"
+      - name: Keep it
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: failing-${{ matrix.target }}-${{ strategy.job-index }}
-          path: '**/testdata/fuzz/**'
-      - name: Collect what was found on the way
-        if: always()
-        run: |
-          mkdir -p found
-          cp -r "$(go env GOCACHE)/fuzz/." found/ 2>/dev/null || true
-          tail -5 fuzz.log || true
-      - name: Keep it
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: found-${{ matrix.target }}-${{ strategy.job-index }}
-          path: found
+          path: ${{ runner.temp }}/failing
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 14
+      - name: Keep what was found for the next run
+        id: save
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ~/fuzz-corpus
+          key: ${{ env.CACHE_KEY }}
+      - name: Drop the older entries
+        if: always() && steps.save.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key "$CACHE_PREFIX" --limit 100 --json id,key --jq '.[] | select(.key != env.CACHE_KEY) | .id' |
+            while read -r id; do gh cache delete "$id"; done

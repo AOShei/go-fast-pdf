@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.11.3 (unreleased)
+## v0.11.3 (2026-12-07)
 
 The limits on decoded bytes and on text now bound what a reading holds, whatever a small file stands for.
 `TestAmplification` reads ten such files under a limit of 4 MiB and of 16 MiB and holds the heap of each
@@ -69,6 +69,9 @@ fixtures (81).
   to 0.2%. Bytes allocated go down by 9 to 11% on the generated pages and change by less than 2.1% on the
   files; allocations go down but on the two manuals, which have 1.0 and 1.5% more (the list of the fonts
   each page uses, for the limit on decoded bytes).
+- Cost, one worker, instructions against v0.11.2: PDF 0.6 to 1.8% more (counting fonts once a document for the decode limit, and the checks of the text guard), XPS 0.1% more; bytes allocated 9 to 11% fewer on generated pages and within 2.1% on files; allocations fewer everywhere but the two Gutenprint manuals of the benchmarks (1.0% and 1.5% more: a page's list of fonts grows once).
+- Output unchanged: go-fast v0.6.7 with this version against v0.6.7, over the whole shared corpus (13,727 files, development and held-out), JSON, Markdown and JSON with spans: no file changed.
+- Pins go-fast-core v0.4.9, for `limittest` (tests only).
 
 ## v0.11.2 (2026-12-04)
 

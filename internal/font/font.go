@@ -134,8 +134,10 @@ type Shown struct {
 	Assumed int
 	// ByOutline is the number of codes whose text is that of a glyph of a
 	// known font with the same outline (glyphs.go): the file gives their
-	// glyphs none.
-	ByOutline int
+	// glyphs none. It is an int32, so that Program fits beside it: a
+	// Shown is returned for every code of every string, and its size
+	// costs time.
+	ByOutline int32
 	// Program is set when the text of a code was asked of the font's
 	// program, which is read then if it was not before (ProgramBytes).
 	Program bool
@@ -356,17 +358,28 @@ func Load(f *file.File, ref syntax.Value) *Font {
 func Lookup(f *file.File, ref syntax.Value) (*Font, bool) {
 	if num := file.RefNumber(ref); num != 0 {
 		if e, ok := f.Cache.Load(cacheKey{num}); ok && e.(*cacheEntry).done.Load() {
-			return e.(*cacheEntry).font, true
+			return e.(*cacheEntry).get(), true
 		}
 	}
 	return nil, false
 }
 
-// cacheEntry is a font of the file, parsed once.
+// cacheEntry is a font of the file, parsed once. The font is held in
+// the entry, which takes one allocation for both; ok says whether there
+// is one.
 type cacheEntry struct {
 	once sync.Once
 	done atomic.Bool
-	font *Font
+	ok   bool
+	font Font
+}
+
+// get returns the font of the entry, or nil.
+func (e *cacheEntry) get() *Font {
+	if !e.ok {
+		return nil
+	}
+	return &e.font
 }
 
 // LoadParsed is Load, and reports whether this call parsed the font,
@@ -404,13 +417,14 @@ func LoadParsed(f *file.File, ref syntax.Value) (_ *Font, parsed bool) {
 	e := v.(*cacheEntry)
 	e.once.Do(func() {
 		if dict := f.Resolve(ref); dict.Kind == syntax.Dict {
-			e.font = parse(f, dict)
+			parseInto(&e.font, f, dict)
 			e.font.Obj = num
+			e.ok = true
 		}
 		e.done.Store(true)
 		parsed = true
 	})
-	return e.font, parsed
+	return e.get(), parsed
 }
 
 // Decoded returns the number of bytes that the streams of the font
@@ -535,7 +549,14 @@ func advance(v float64) float32 {
 }
 
 func parse(f *file.File, dict syntax.Value) *Font {
-	font := &Font{SpaceWidth: 0.25}
+	font := new(Font)
+	parseInto(font, f, dict)
+	return font
+}
+
+// parseInto parses a font dictionary into font.
+func parseInto(font *Font, f *file.File, dict syntax.Value) {
+	*font = Font{SpaceWidth: 0.25}
 	font.BaseFont = f.Resolve(dict.Get("BaseFont")).NameString()
 
 	var toUni *cmap
@@ -572,7 +593,6 @@ func parse(f *file.File, dict syntax.Value) *Font {
 		font.parseSimple(f, dict, toUni)
 		font.index()
 	}
-	return font
 }
 
 // The scripts written from right to left: Hebrew, Arabic and the others

@@ -379,6 +379,9 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	if ws != nil {
 		exWorker, layWorker = &ws.ex, &ws.lay
 	}
+	// The function that lays the page out takes of w only what it uses:
+	// it is held with what it takes, for each page.
+	lines, structure := w.lines, w.structure
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
 		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts), TextTicket: w.textTicket, TextDone: w.textDone,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
@@ -391,7 +394,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			}
 			// Made here, where nothing outside holds it: it stays off the heap.
 			lopts := layout.Options{
-				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: w.lines,
+				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: lines,
 				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
 				Para: paraOf, ParaBreaksOnly: true,
 				OnPage: e.NoOffPageText,
@@ -417,7 +420,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 					if img := lay.Blocks[k].Image; img != nil {
 						var objs []int64
 						if mc := c.Images[i].MCID; ordered != nil && mc >= 0 && int(mc) < len(ordered.elems) {
-							objs = w.structure.linkAnnots(ordered.elems[mc])
+							objs = structure.linkAnnots(ordered.elems[mc])
 						}
 						img.Href = pa.imageHref(lay.Blocks[k].Loc.BBox, objs)
 					}

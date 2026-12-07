@@ -305,6 +305,9 @@ type interp struct {
 	f    *file.File
 	opts Options
 	res  *Result
+	// own is the Result of a page read by Page, which res points to: held
+	// here, the Result of each page takes no allocation of its own.
+	own Result
 	// external is the object numbers in Result.External, to give each
 	// once however often it is drawn.
 	external map[int64]bool
@@ -472,6 +475,7 @@ func Page(f *file.File, p *file.Page, opts Options) (res Result) {
 		if r := recover(); r != nil {
 			// A last line of defence. Fuzzing treats reaching it as a
 			// failure, so it does not hide defects.
+			res = in.own // what was read
 			res.Err = fmt.Errorf("%w: internal error on page %d: %v", gofastcore.ErrMalformed, p.Number, r)
 			res.Text = string(bytes.ToValidUTF8(assemble(nil, in.runs, in.text), []byte("�")))
 			return // a state that failed is not reused
@@ -488,11 +492,13 @@ func Page(f *file.File, p *file.Page, opts Options) (res Result) {
 		}
 	}()
 	defer opts.Ticket.Done()
-	in.reset(f, p, opts, &res)
+	in.reset(f, p, opts, &in.own)
 	in.run(p)
 	in.appearances(p)
 	in.finish()
 	in.cutWarnings()
+	// The interpreter is used again: it keeps nothing of the result.
+	res, in.own = in.own, Result{}
 	return res
 }
 

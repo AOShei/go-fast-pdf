@@ -613,6 +613,17 @@ func fixedTags(m *xps.Marks, limits *file.Cuts) ([]tag, *pageTables) {
 // each.
 func (st *state) newFonts(out *pageOut) int64 {
 	var n int64
+	if st.f.hi-st.f.lo == 1 {
+		// One page: its fonts are each once in its list already, and no
+		// other page is to be compared with it.
+		for _, f := range out.fonts {
+			n += f.Bytes
+		}
+		for _, f := range out.pdfFonts {
+			n += f.Bytes
+		}
+		return n
+	}
 	for _, f := range out.fonts {
 		if st.fonts[f.Part] {
 			continue

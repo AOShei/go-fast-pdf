@@ -61,12 +61,14 @@ fixtures (81).
   cross-reference table numbered 8,388,000, in a file of a few hundred bytes, made a table of 8,388,001
   entries: 192 MiB. The table is now no longer than 65,536 entries or eight times the entries the file
   gives; an object numbered beyond it is kept by itself. `TestFarXRefEntry`.
-- One allocation budget (`TestBudgets`, the one-page two-column fixture) goes from 265 to 270
-  allocations and 111.5 to 112.2 KB per page: the fonts a document has counted, and the entry through
-  which each font is parsed once. Instructions of a reading on one thread (`BenchmarkExtract`,
-  `BenchmarkExtractFiles`, workers=1) go up by 1.0 to 1.9%, most on the files that show the most
-  strings, and those of `BenchmarkExtractXPS` by 0.1 to 0.2%. Bytes allocated go down by 6 to 8% on the
-  generated pages and change by less than 2% on the files.
+- The allocation budgets (`TestBudgets`) are unchanged: each font is parsed into the entry that has it
+  parsed once, a page's result is held by the interpreter that reads it, the page tree is walked with
+  no allocation, and the fonts a document has counted are kept only when it has more than one page.
+  Instructions of a reading on one thread (`BenchmarkExtract`, `BenchmarkExtractFiles`, workers=1) go up
+  by 0.6 to 1.8%, most on the files that show the most strings, and those of `BenchmarkExtractXPS` by 0.1
+  to 0.2%. Bytes allocated go down by 9 to 11% on the generated pages and change by less than 2.1% on the
+  files; allocations go down but on the two manuals, which have 1.0 and 1.5% more (the list of the fonts
+  each page uses, for the limit on decoded bytes).
 
 ## v0.11.2 (2026-12-04)
 

@@ -98,24 +98,33 @@ const PageCost = int64(unsafe.Sizeof(Page{})) + gofastcore.BlockCost
 // has gone through them: what it holds besides the pages grows with the
 // depth of the tree, not with the number of its nodes.
 func (f *File) flattenPages(root syntax.Value) []Page {
+	// A frame is a node's /Kids, or for the root, the root alone (kids
+	// nil, the root in one).
 	type frame struct {
 		kids []syntax.Value
+		one  syntax.Value
 		next int
 		inh  inherited
 	}
 	var pages []Page
 	seen := map[int64]bool{}
 	// Most trees are a few levels deep: their walk needs no allocation.
-	top := [1]syntax.Value{root}
 	var buf [8]frame
-	stack := append(buf[:0], frame{kids: top[:]})
+	stack := append(buf[:0], frame{one: root})
 	for len(stack) > 0 {
 		fr := &stack[len(stack)-1]
-		if fr.next >= len(fr.kids) {
+		n := len(fr.kids)
+		if fr.kids == nil {
+			n = 1
+		}
+		if fr.next >= n {
 			stack = stack[:len(stack)-1]
 			continue
 		}
-		ref, inh := fr.kids[fr.next], fr.inh
+		ref, inh := fr.one, fr.inh
+		if fr.kids != nil {
+			ref = fr.kids[fr.next]
+		}
 		fr.next++
 
 		num := RefNumber(ref)
@@ -163,7 +172,9 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 				}
 				seen[num] = true
 			}
-			stack = append(stack, frame{kids: kids.List, inh: inh})
+			if len(kids.List) > 0 {
+				stack = append(stack, frame{kids: kids.List, inh: inh})
+			}
 			continue
 		}
 		if node.Has("Kids") && !node.Get("Type").IsName("Page") {

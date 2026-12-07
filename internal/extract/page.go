@@ -190,14 +190,6 @@ type Result struct {
 	// associated with them (/AF, ISO 32000-2, 14.13): the file
 	// specifications, each XObject's once.
 	Associated []syntax.Value
-	// Two facts that are counted for measurement and reported nowhere.
-	// ActualDiffers is the number of /ActualText sequences whose text is
-	// not the text of the glyphs they replace, letters and digits
-	// compared; ActualLonger is how many of them say at least 16 bytes
-	// more than their glyphs. LongGlyphText is the number of strings
-	// shown in a font in which one character code stands for more than
-	// 24 bytes of text.
-	ActualDiffers, ActualLonger, LongGlyphText int
 	// Err is set when the page could not be read at all.
 	Err error
 }
@@ -1487,40 +1479,8 @@ func (in *interp) popMarked() {
 	}
 	if m.actual {
 		in.inActual--
-		if in.inActual == 0 && m.emitted {
-			in.compareActual(in.actual[m.lo:m.hi])
-		}
 		in.actual = in.actual[:m.lo]
 	}
-}
-
-// compareActual counts a replacement text that says something other
-// than the glyphs it replaces, which are in in.silent.
-func (in *interp) compareActual(actual []byte) {
-	a, g := letters(actual), letters(in.silent)
-	if !bytes.Equal(a, g) {
-		in.res.ActualDiffers++
-		if len(actual) >= len(in.silent)+16 {
-			in.res.ActualLonger++
-		}
-	}
-}
-
-// letters returns b without what an ordinary replacement changes: white
-// space, hyphens and soft hyphens. It works in place on a copy when it
-// has to change anything.
-func letters(b []byte) []byte {
-	out := b[:0:0]
-	for i := 0; i < len(b); i++ {
-		switch c := b[i]; {
-		case c == ' ' || c == '-' || c == '\n' || c == '\t':
-		case c == 0xC2 && i+1 < len(b) && (b[i+1] == 0xAD || b[i+1] == 0xA0):
-			i++
-		default:
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // --- images and forms ---

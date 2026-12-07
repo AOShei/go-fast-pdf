@@ -225,10 +225,6 @@ type pageOut struct {
 	// items is what the structure tree says of the list items the
 	// blocks are in, nil for none.
 	items map[int64]treeItem
-	// What the layout and the interpreter counted. It is for
-	// measurement and goes into no document.
-	stats                                  layout.Stats
-	actualDiffers, actualLonger, longGlyph int
 }
 
 type imageRef struct {
@@ -430,7 +426,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			}
 		}})
 	out.lines, out.styles = lay.Lines, lay.Styles
-	out.decoded, out.stats, out.pdfFonts, out.textCut = res.Decoded, lay.Stats, res.Fonts, res.TextCut
+	out.decoded, out.pdfFonts, out.textCut = res.Decoded, res.Fonts, res.TextCut
 	streamPlaces(&out.external, p.Number, res.External)
 	// The files associated (/AF) with the page, with what it draws and
 	// with the structure elements of its content: attached files of the
@@ -447,7 +443,6 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 		}
 		out.attachments = append(out.attachments, attachment{spec: fs})
 	}
-	out.actualDiffers, out.actualLonger, out.longGlyph = res.ActualDiffers, res.ActualLonger, res.LongGlyphText
 	tables.fill(lay.Blocks, &lay)
 	part.Blocks = lay.Blocks
 	part.Warnings = append(part.Warnings, res.Warnings...)

@@ -239,10 +239,6 @@ const (
 	sameDirection = 0.99
 )
 
-// longGlyphBytes is the length of text from which one character code
-// stands for a passage and not for a character or a ligature.
-const longGlyphBytes = 24
-
 // lineEnd is where the string shown last began and ended.
 type lineEnd struct {
 	valid          bool
@@ -461,9 +457,6 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 	// looked at.
 	rtl := false
 	replaced, first := in.inActual > 0, false
-	if f.LongestText > longGlyphBytes {
-		in.res.LongGlyphText++
-	}
 	if replaced {
 		for i := range in.mc {
 			if m := &in.mc[i]; m.actual {
@@ -471,19 +464,13 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 				if !m.emitted {
 					m.emitted, first = true, true
 					in.text = append(in.text, in.actual[m.lo:m.hi]...)
-					in.silent = in.silent[:0]
 				}
 				break
 			}
 		}
-		// The glyphs are kept only to be compared with the replacement.
-		if len(in.silent) < 1<<16 {
-			in.silent, sh = f.Append(in.silent, raw)
-		} else {
-			keep := len(in.silent)
-			in.silent, sh = f.Append(in.silent, raw)
-			in.silent = in.silent[:keep]
-		}
+		// The glyphs the replacement stands for are not kept; they are
+		// decoded for what they use of the font (its program).
+		in.silent, sh = f.Append(in.silent[:0], raw)
 		if most != 0 || sh.Program && f != in.programOf {
 			in.programUsed(f, sh.Program, most)
 		}

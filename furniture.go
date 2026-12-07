@@ -233,11 +233,13 @@ func (w *furnitureWindow) push(out *pageOut, emit func(*pageOut) bool) bool {
 		w.sizes = w.sizesRoom[:0]
 	}
 	if len(w.pending) == cap(w.pending) {
-		// Move what waits to the front, so the room is used again.
-		n := copy(w.pending[:cap(w.pending)], w.pending)
-		w.pending = w.pending[:n]
-		copy(w.pmarks[:cap(w.pmarks)], w.pmarks)
-		w.pmarks = w.pmarks[:n]
+		// Move what waits to the front of the room, so the room is used
+		// again: next takes pages off the front of the slices, which then
+		// end where the room does.
+		n := copy(w.pendingRoom[:], w.pending)
+		w.pending = w.pendingRoom[:n]
+		copy(w.pmarksRoom[:], w.pmarks)
+		w.pmarks = w.pmarksRoom[:n]
 	}
 	// The first page is compared only if a second comes: a document of
 	// one page needs nothing of this.

@@ -61,9 +61,6 @@ type Font struct {
 	// these, what the text of the font is made from is in cuts (Cuts).
 	Truncated bool
 	cuts      Cuts
-	// LongestText is the length in bytes of the longest text that one
-	// character code of the font stands for.
-	LongestText int
 	// rtl says whether a code of the font can stand for a letter of a
 	// script written from right to left: 0 before it is known, 1 for no,
 	// 2 for yes (MayRightToLeft).
@@ -582,13 +579,6 @@ func parseInto(font *Font, f *file.File, dict syntax.Value) {
 	font.Italic = italic(f, dict, font.BaseFont)
 	if f.Resolve(dict.Get("Subtype")).IsName("Type0") {
 		font.parseComposite(f, dict, toUni)
-		if font.toUni != nil {
-			for i := range font.toUni.entries {
-				if e := &font.toUni.entries[i]; e.kind != kindCID {
-					font.LongestText = max(font.LongestText, int(e.tlen))
-				}
-			}
-		}
 	} else {
 		font.parseSimple(f, dict, toUni)
 		font.index()
@@ -709,7 +699,6 @@ func (f *Font) index() {
 		// A ToUnicode map can state a ligature character.
 		t = charset.Letters(t)
 		f.text[code] = t
-		f.LongestText = max(f.LongestText, len(t))
 		f.one[code] = 0
 		if len(t) == 1 && t[0] < 0x80 && t[0] != 0 {
 			f.one[code] = t[0]

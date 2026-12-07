@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.4 (2026-12-07)
+
+Two cleanups; the output is the same for every document of the shared corpus (10,313 dev and 3,414 held-out, against v0.11.3: JSON, JSON with spans and Markdown).
+
+- **Counts nothing reads are no longer made.** A page counted the `/ActualText` replacements that differ from their glyphs and the strings in fonts whose one code stands for a long text, for a measurement long finished; nothing read them. The counting is gone, and with it the copy of the glyphs a replacement stands for (up to 64 KiB a replacement, now decoded for the font program they use and not kept) and a pass over every entry of a composite font's ToUnicode map. The layout's own counts no longer go into each page's result either.
+- **The window that finds headers and footers reuses its room.** Pages wait in an array of the window's own; once taking pages off the front had moved the slices to its end, every page after made a new array instead of moving the pages that wait back to its start. `TestFurnitureWindowKeepsItsRoom` holds it (it failed at page 11 before).
+
 ## v0.11.3 (2026-12-07)
 
 The limits on decoded bytes and on text now bound what a reading holds, whatever a small file stands for.

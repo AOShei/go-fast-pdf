@@ -264,15 +264,16 @@ func (f *File) rebuild() error {
 	// First the objects found directly, which is enough to read the
 	// trailer and the encryption dictionary; then, with decryption in
 	// place, the objects inside object streams.
-	f.xref = nil
+	f.xref, f.far, f.set = nil, nil, 0
 	f.rebuilt = true
 	f.disagree = 0 // the cross-reference data is not what is read
 	for _, o := range objects {
-		if o.num > 0 && o.num < int64(len(f.xref)) && f.xref[o.num].kind != entryMissing {
+		if _, ok := f.entryOf(o.num); ok && o.num > 0 {
 			f.redefined++ // the later definition is the one read
 		}
 		f.putEntry(o.num, entry{kind: entryOffset, off: o.off, gen: o.gen})
 	}
+	f.settle()
 	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
 	f.resetFilled()
 	f.trailer = f.recoverTrailer(objects)
@@ -289,6 +290,7 @@ func (f *File) rebuild() error {
 		}
 		f.putEntry(num, loc.e)
 	}
+	f.settle()
 	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
 	f.resetFilled()
 	if f.Resolve(f.trailer.Get("Root")).IsDict() {
@@ -329,7 +331,11 @@ func (f *File) putEntry(num int64, e entry) {
 	if num <= 0 || num >= int64(f.limits.MaxObjects) {
 		return
 	}
-	f.growXRef(num)
+	if !f.dense(num) {
+		f.putFar(num, e)
+		return
+	}
+	delete(f.far, num)
 	f.xref[num] = e
 }
 

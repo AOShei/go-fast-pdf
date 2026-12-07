@@ -1,5 +1,64 @@
 # Changelog
 
+## v0.11.3 (unreleased)
+
+The limits on decoded bytes and on text now bound what a reading holds, whatever a small file stands for.
+`TestAmplification` reads ten such files under a limit of 4 MiB and of 16 MiB and holds the heap of each
+run to 16 times the limit and 32 MiB (go-fast-core's `limittest`); eight of the ten passed it before. The
+peaks below are its heap at 4 / 16 MiB, before and after. Output of the files within their limits is
+unchanged: byte for byte the same JSON over the tune set and the soak corpora (2,625 files) and the test
+fixtures (81).
+
+- **A document whose first page passes the limit on decoded bytes has that page.** The document ended
+  before it and had no part, which `Validate` refuses. The first page of a document that is not attached
+  to another is now read again under what is left, as far as the limit goes, with `limit.exceeded` on it;
+  the document ends with it. Any later page that would pass the limit ends the document before it, as
+  before, and an attached document may still be listed with no part. A form drawn on every page:
+  169.8 / 945.1 MiB, no part, to 30 / 57 to 66 MiB (the peak moves with how the workers are
+  scheduled).
+- **The pages read side by side decode no more than what is left of the limit, together.** Each worker
+  decoded its page in full before the page was counted, so a reading held as many pages' content as it
+  had workers. Pages now take from a pool of what is left as they decode, and give it back when done; the
+  page that is next to be handed on never waits, so the reading always goes on, and the result is the
+  same for any number of workers (`internal/extract/pool.go`).
+- **Fonts count against the limit on decoded bytes**, their CMaps and their program, once for a document
+  with the first page that uses them, and a font is parsed once while the other pages that want it wait.
+  They were not counted, and each worker could parse the same font. One page decodes no more than the
+  limit, nor 512 MiB. A font program used on every page: 1139.5 / 1667.7 MiB to 14.7 / 44.9 MiB. One
+  content stream named many times by a page: 677.9 / 552.1 MiB, no part, to 8.5 / 32.5 MiB.
+- **Object streams count against the limit on decoded bytes** when they are first decoded, and one that
+  the limit cuts says so. The table of an object stream was made as long as its /N said, whatever its
+  data held; it is now made from the numbers its header has. The cache of decoded object streams counts
+  their tables, and is no larger than the limit (`ObjectStreamCacheBytes`: 64 MiB, or the limit if
+  less). Object streams that say they hold millions of objects: 219.1 / 834.0 MiB, with no warning, to
+  10.6 / 40.9 MiB.
+- **Each page of the page tree counts 280 bytes against the limit on decoded bytes**, and the arrays and
+  dictionaries of one object hold no more values than the limit has room for at 64 bytes each (65,536 at
+  least). A page
+  tree whose /Kids are in an object stream named a million pages that nothing counted, and the walk of the
+  tree held every node it had still to visit. The walk now holds the kids of the nodes it is in, and a
+  tree that the limit ends says at which page; `File.Parts` ends with `ErrLimitExceeded` there. The kids
+  of the page tree in an object stream: 636.1 / 2634.2 MiB, with no warning, to 31.7 / 83.1 MiB.
+- **The text a page collects before it is laid out is held to the limit on text**, with 128 bytes for
+  each piece of it, as a block is counted. It was held only to the fixed bounds of a page (16 MiB in
+  524,288 pieces) and counted after layout. A page that passes it is cut there, with `limit.exceeded`,
+  and ends the document. A form of text drawn over and over on a page, under a limit on text and on
+  decoded bytes of 4 and 16 MiB: 786.8 / 812.0 MiB to 20.3 / 44.3 MiB.
+- **XPS: a font part is decompressed once whatever face of it is named**, and no further than the limit
+  allows. A part named by 4,096 fragments (`#0`, `#1`, ...) was decompressed once for each, and read in
+  full before its size was checked. 55.1 / 99.7 MiB, no part, 9.1 s, to 30.4 / 37.3 MiB. An XPS page that
+  is a zip bomb now has its first page: 16.8 / 16.8 MiB, no part, to 25.1 / 25.1 MiB.
+- **An object numbered in the millions no longer makes a table of millions.** One entry of the
+  cross-reference table numbered 8,388,000, in a file of a few hundred bytes, made a table of 8,388,001
+  entries: 192 MiB. The table is now no longer than 65,536 entries or eight times the entries the file
+  gives; an object numbered beyond it is kept by itself. `TestFarXRefEntry`.
+- One allocation budget (`TestBudgets`, the one-page two-column fixture) goes from 265 to 270
+  allocations and 111.5 to 112.2 KB per page: the fonts a document has counted, and the entry through
+  which each font is parsed once. Instructions of a reading on one thread (`BenchmarkExtract`,
+  `BenchmarkExtractFiles`, workers=1) go up by 1.0 to 1.9%, most on the files that show the most
+  strings, and those of `BenchmarkExtractXPS` by 0.1 to 0.2%. Bytes allocated go down by 6 to 8% on the
+  generated pages and change by less than 2% on the files.
+
 ## v0.11.2 (2026-12-04)
 
 - Pins go-fast-core v0.4.5: non-ASCII text is cleaned in whole stretches (French text about a fifth faster to clean, CJK text twice as fast); output unchanged (Markdown and text the same as v0.11.1 over 250 dev files).

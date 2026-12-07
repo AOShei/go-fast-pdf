@@ -130,9 +130,21 @@ type Options struct {
 
 	// MaxFormDepth bounds the nesting of Form XObjects; 0 means 16.
 	MaxFormDepth int
-	// MaxDecodedBytes bounds the content decoded for one page; 0 means
-	// 512 MiB.
+	// MaxDecodedBytes bounds the content decoded for one page and what
+	// the fonts it uses decoded to; 0 means 512 MiB, and a negative
+	// number that none is. Once it is reached, nothing more of the page
+	// is read.
 	MaxDecodedBytes int64
+	// Ticket, if set, is the page's share of the Pool of the pages read
+	// side by side: what the page decodes is taken from it, and given
+	// back when the page is done.
+	Ticket *Ticket
+	// MaxTextBytes, when it is more than 0, bounds the text the page
+	// collects before it is laid out, with gofastcore.BlockCost for each
+	// piece of it (Run), as the limit on text counts a block: the limit
+	// on the text of a document (gofastcore.Limits.MaxTextBytes) bounds
+	// what any page of it holds before it is cut to what is left.
+	MaxTextBytes int64
 }
 
 // Result is what one page yields.
@@ -152,6 +164,14 @@ type Result struct {
 	Shown []bool
 	// Decoded is the number of bytes of content decoded for the page.
 	Decoded int64
+	// TextCut is set when the text of the page reached
+	// Options.MaxTextBytes, and the rest of it was not read.
+	TextCut bool
+	// Fonts are the fonts the page uses whose streams decoded to
+	// anything, each once, with what they decoded to: a document counts
+	// each font once, with the first of its pages that uses it, and so
+	// the same whichever page read it first.
+	Fonts []FontUse
 	// External are the streams through which the page draws from
 	// outside the file, each once: a content stream or an XObject whose
 	// data is in another file, or a reference XObject.
@@ -287,6 +307,21 @@ type interp struct {
 	// cutFonts the fonts whose cuts are counted.
 	cuts     file.Cuts
 	cutFonts map[*font.Font]bool
+	// fontUsed says of each font the page uses whether it is in
+	// res.Fonts (fontLoaded) and whether its program is (fontProgram);
+	// fontBytes is what those fonts decoded to. spent is set when a font
+	// is not loaded because the page has used Options.MaxDecodedBytes: no
+	// text after it is read.
+	fontUsed  map[fontKey]uint8
+	fontBytes int64
+	spent     bool
+	// lastFontNum and lastFont are the font object last loaded (loadFont).
+	lastFontNum int64
+	lastFont    *font.Font
+	// programOf is the font whose program the page was last seen to use
+	// (programUsed): the same font, string after string, is looked up in
+	// fontUsed once.
+	programOf *font.Font
 
 	scans    []*content.Scanner // one per nesting level of forms
 	pageBufs [][]byte           // the page's content streams, decoded
@@ -411,7 +446,7 @@ func Page(f *file.File, p *file.Page, opts Options) (res Result) {
 	if opts.MaxFormDepth <= 0 {
 		opts.MaxFormDepth = 16
 	}
-	if opts.MaxDecodedBytes <= 0 {
+	if opts.MaxDecodedBytes == 0 {
 		opts.MaxDecodedBytes = 512 << 20
 	}
 	worker := opts.Worker
@@ -440,12 +475,24 @@ func Page(f *file.File, p *file.Page, opts Options) (res Result) {
 			interps.Put(in)
 		}
 	}()
+	defer opts.Ticket.Done()
 	in.reset(f, p, opts, &res)
 	in.run(p)
 	in.appearances(p)
 	in.finish()
 	in.cutWarnings()
 	return res
+}
+
+// FontUse is a font that a page uses: Obj is the object number of its
+// dictionary (0 for one that is no object of its own, which each page
+// that uses it reads again), and Bytes what its streams decoded to when
+// it was loaded (font.Font.Decoded), or, with Program, what its program
+// decoded to when its text was first asked of it (font.Font.ProgramBytes).
+type FontUse struct {
+	Obj     int64
+	Program bool
+	Bytes   int64
 }
 
 // ErrStopped is the error of a page that was abandoned because
@@ -614,6 +661,9 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	clear(in.patternImage)
 	in.cuts.Reset()
 	clear(in.cutFonts)
+	clear(in.fontUsed)
+	in.fontBytes, in.spent, in.programOf = 0, false, nil
+	in.lastFontNum, in.lastFont = 0, nil
 	clear(in.external)
 	in.level = 0
 	if p != nil {
@@ -683,12 +733,20 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 		// buffer, and those must not be reused as scratch space.
 		(*bufs)[i] = make([]byte, 0, 4096)
 	}
-	room := in.opts.MaxDecodedBytes - in.res.Decoded
+	room := in.room()
 	if room <= 0 {
-		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the page's content is larger than the limit; the rest is not read")
+		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, overLimit)
 		return nil
 	}
-	data, err := in.f.Decode(stm, (*bufs)[i][:0], min(room, in.f.Limits().MaxStreamBytes))
+	// What the stream may decode to is taken from the pool before it is
+	// decoded, and what it did not is given back.
+	most := min(room, in.f.Limits().MaxStreamBytes)
+	if !in.opts.Ticket.take(most) {
+		in.stopped = true
+		return nil
+	}
+	data, err := in.f.Decode(stm, (*bufs)[i][:0], most)
+	in.opts.Ticket.give(most - int64(len(data)))
 	(*bufs)[i] = data
 	in.res.Decoded += int64(len(data))
 	if err != nil {
@@ -703,6 +761,128 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 		}
 	}
 	return data
+}
+
+// room is what the page may still decode (Options.MaxDecodedBytes).
+func (in *interp) room() int64 {
+	return in.opts.MaxDecodedBytes - in.res.Decoded - in.fontBytes
+}
+
+// overLimit is the warning of a page whose content is cut at
+// Options.MaxDecodedBytes.
+const overLimit = "the page's content is larger than the limit; the rest is not read"
+
+// The bits of interp.fontUsed.
+const (
+	fontLoaded = 1 << iota
+	fontProgram
+)
+
+// loadFont returns the font that ref refers to, as font.Load does, and
+// counts it to the page (Result.Fonts). A font that no page has loaded
+// yet is loaded under the page's share of the pool, which keeps what it
+// decoded to until the page is done. A font that the page has not used
+// yet is not loaded once the page has used its limit (overLimit).
+//
+// The font object last loaded is kept for the page: a page sets the same
+// font again and again, as often as for every line.
+func (in *interp) loadFont(ref syntax.Value) *font.Font {
+	num := file.RefNumber(ref)
+	if num != 0 && num == in.lastFontNum {
+		return in.lastFont
+	}
+	f := in.loadNewFont(ref)
+	if num != 0 && !in.spent && !in.stopped {
+		in.lastFontNum, in.lastFont = num, f
+	}
+	return f
+}
+
+// loadNewFont is loadFont for a font other than the last.
+func (in *interp) loadNewFont(ref syntax.Value) *font.Font {
+	f, ok := font.Lookup(in.f, ref)
+	if ok && (f == nil || in.fontUsed[usedKey(f)]&fontLoaded != 0) {
+		return f
+	}
+	if in.room() <= 0 {
+		// The text that the font would show is not read, nor any after it.
+		in.spent = true
+		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, overLimit)
+		return nil
+	}
+	if !ok {
+		most := in.f.Limits().MaxStreamBytes
+		if !in.opts.Ticket.take(most) {
+			in.stopped = true
+			return nil
+		}
+		var parsed bool
+		f, parsed = font.LoadParsed(in.f, ref)
+		in.opts.Ticket.give(most)
+		if parsed && f != nil {
+			in.opts.Ticket.take(f.Decoded())
+		}
+	}
+	if f == nil || !in.useFont(f, fontLoaded) || f.Decoded() == 0 {
+		return f
+	}
+	in.fontBytes += f.Decoded()
+	in.res.Fonts = append(in.res.Fonts, FontUse{Obj: f.Obj, Bytes: f.Decoded()})
+	return f
+}
+
+// fontKey names a font the page uses: by its object number, which is the
+// same font however often it is loaded, or else by itself.
+type fontKey struct {
+	obj int64
+	f   *font.Font
+}
+
+func usedKey(f *font.Font) fontKey {
+	if f.Obj != 0 {
+		return fontKey{obj: f.Obj}
+	}
+	return fontKey{f: f}
+}
+
+// useFont marks the font used as bit says, and reports whether it was
+// not before.
+func (in *interp) useFont(f *font.Font, bit uint8) bool {
+	k := usedKey(f)
+	if in.fontUsed[k]&bit != 0 {
+		return false
+	}
+	if in.fontUsed == nil {
+		in.fontUsed = map[fontKey]uint8{}
+	}
+	in.fontUsed[k] |= bit
+	return true
+}
+
+// programTake takes, from the page's share of the pool, what a font
+// program read the first time its text is asked of it may decode, and
+// returns it, for programUsed to give back.
+func (in *interp) programTake() int64 {
+	most := in.f.Limits().MaxStreamBytes
+	if !in.opts.Ticket.take(most) {
+		in.stopped = true
+		return 0
+	}
+	return most
+}
+
+// programUsed gives back what programTake took, and counts the program
+// of f to the page once, if its text was asked of it (Result.Fonts).
+func (in *interp) programUsed(f *font.Font, used bool, most int64) {
+	if most != 0 {
+		in.opts.Ticket.give(most)
+	}
+	if used && f != in.programOf {
+		in.programOf = f
+		if in.useFont(f, fontProgram) {
+			in.res.Fonts = append(in.res.Fonts, FontUse{Obj: f.Obj, Program: true, Bytes: f.ProgramBytes()})
+		}
+	}
 }
 
 func (in *interp) run(p *file.Page) {
@@ -1137,7 +1317,7 @@ func (in *interp) lookupFont(raw []byte) *font.Font {
 	}
 	var f *font.Font
 	if ref := in.named(resFont, in.fontDict(), name); !ref.IsNull() {
-		f = font.Load(in.f, ref)
+		f = in.loadFont(ref)
 	}
 	cache[string(name)] = f
 	return f

@@ -314,7 +314,8 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	images := 0
 	var tags []tag
 	var tables *pageTables
-	err := f.x.ReadPage(i, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Worker: &ws.ex,
+	err := f.x.ReadPage(i, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Worker: &ws.ex, MaxDecodedBytes: w.limit,
+		MaxTextBytes: textLimit(opts),
 		Use: func(c *extract.Content) {
 			// The page as the interpreter of PDF hands one over: in
 			// points, from the bottom left.
@@ -417,7 +418,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		out.anchors = append(out.anchors, named{name: name, x: a.X, y: info.Height - a.Y})
 	}
 	part.Width, part.Height = info.Width, info.Height
-	out.decoded = info.Decoded
+	out.decoded, out.textCut = info.Decoded, res.TextCut
 	if info.Spent {
 		// The limit on decompressed bytes was reached in this page: the
 		// document ends here, as it does when the pages before it have
@@ -461,6 +462,12 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		out.addNotes(extras, nil)
 	}
 	switch {
+	case err != nil && info.Spent:
+		// The limit was reached before the page began: nothing of it is
+		// read, which is no failure of the page.
+		part.Blocks, out.lines, out.styles, out.images = nil, nil, nil, nil
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			gofastcore.DecodeLimitMessage("nothing of the page is read"))
 	case err != nil:
 		part.Blocks, out.lines, out.styles, out.images = nil, nil, nil, nil
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, err.Error())
@@ -597,11 +604,13 @@ func fixedTags(m *xps.Marks, limits *file.Cuts) ([]tag, *pageTables) {
 	return tags, pt
 }
 
-// newFonts returns the bytes of the font programs that a page of an XPS
-// document uses and no page before it used: a font is read once for a
-// document, and is counted with the first of the pages that use it, in
-// the order of the pages, so that where the limit on decoded bytes cuts
-// a document does not depend on which worker read the font.
+// newFonts returns the bytes of the fonts that a page uses and no page
+// before it used: a font is read once for a document, and is counted
+// with the first of the pages that use it, in the order of the pages, so
+// that where the limit on decoded bytes cuts a document does not depend
+// on which worker read the font. A font of a PDF that is no object of
+// its own is read again by every page that uses it, and counted with
+// each.
 func (st *state) newFonts(out *pageOut) int64 {
 	var n int64
 	for _, f := range out.fonts {
@@ -614,5 +623,25 @@ func (st *state) newFonts(out *pageOut) int64 {
 		st.fonts[f.Part] = true
 		n += f.Bytes
 	}
+	for _, f := range out.pdfFonts {
+		if f.Obj != 0 {
+			k := pdfFontKey{f.Obj, f.Program}
+			if st.pdfFonts[k] {
+				continue
+			}
+			if st.pdfFonts == nil {
+				st.pdfFonts = map[pdfFontKey]bool{}
+			}
+			st.pdfFonts[k] = true
+		}
+		n += f.Bytes
+	}
 	return n
+}
+
+// pdfFontKey names what a font of a PDF is counted for: its loading, or
+// the reading of its program (extract.FontUse).
+type pdfFontKey struct {
+	obj     int64
+	program bool
 }

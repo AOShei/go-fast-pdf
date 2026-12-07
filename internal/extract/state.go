@@ -131,7 +131,7 @@ func (in *interp) extGState(raw []byte) {
 			}
 		case "Font":
 			if f := in.f.Resolve(dict.List[i+1]).Elems(); len(f) == 2 {
-				if loaded := font.Load(in.f, f[0]); loaded != nil {
+				if loaded := in.loadFont(f[0]); loaded != nil {
 					g.font, g.fontSet = loaded, true
 				}
 				g.size = finite(in.f.Resolve(f[1]).Number())

@@ -375,15 +375,23 @@ type objStm struct {
 	offs  []int32
 }
 
-// objStmCache keeps decoded object streams, up to a byte budget. Parsed
-// objects are cached by the File itself, so a stream is only needed
-// again for objects not read yet.
+// objStmCache keeps decoded object streams, up to a byte budget: what
+// their data and their tables of objects take. Parsed objects are cached
+// by the File itself, so a stream is only needed again for objects not
+// read yet.
 type objStmCache struct {
 	mu    sync.Mutex
 	stms  map[int64]*objStm
 	order []int64
 	bytes int64
+	// most is, of each stream decoded once, how far it was decoded: the
+	// first decoding is counted against Limits.MaxDecodedBytes, and one
+	// after it, of a stream that was let go, stops where the first did.
+	most map[int64]int64
 }
+
+// size is what a decoded object stream takes in the cache.
+func (s *objStm) size() int64 { return int64(len(s.data)) + 12*int64(cap(s.nums)) }
 
 // loadObjStm returns the object stream with the given cache key. get
 // fetches the stream object when it is not cached.
@@ -394,13 +402,42 @@ func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objSt
 		c.mu.Unlock()
 		return s, nil
 	}
+	most, again := c.most[key]
 	c.mu.Unlock()
 
 	stm := get()
 	if stm.Kind != syntax.Stream {
 		return nil, fmt.Errorf("an object stream is a %s", stm.Kind)
 	}
-	data, err := f.decode(stm, nil, f.limits.MaxStreamBytes, true, depth+1)
+	past := func() string { return "object streams past it are not read" }
+	if !again {
+		// The first decoding is counted against the limit on decoded
+		// bytes, and goes no further than what is left of it.
+		if most = min(f.limits.MaxStreamBytes, f.left.Load()); most <= 0 {
+			f.charge(1, past)
+			return nil, fmt.Errorf("object stream %d: %w", stm.Obj, errObjStmSpent)
+		}
+	}
+	data, err := f.decode(stm, nil, most, true, depth+1)
+	if !again {
+		c.mu.Lock()
+		if c.most == nil {
+			c.most = map[int64]int64{}
+		}
+		_, again = c.most[key]
+		c.most[key] = most
+		c.mu.Unlock()
+	}
+	if !again {
+		f.charge(int64(len(data)), past)
+		switch {
+		case err != ErrTruncated:
+		case most < f.limits.MaxStreamBytes:
+			f.charge(1, past) // cut at what was left: the limit is reached
+		default:
+			f.Cut(boundObjStm, 1, 0)
+		}
+	}
 	if err != nil && len(data) == 0 {
 		return nil, fmt.Errorf("object stream %d: %v", stm.Obj, err)
 	}
@@ -409,13 +446,20 @@ func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objSt
 	if n < 0 || first < 0 || first > int64(len(data)) || n > int64(len(data)) {
 		return nil, fmt.Errorf("object stream %d has /N %d and /First %d for %d bytes", stm.Obj, n, first, len(data))
 	}
-	s := &objStm{data: data, first: int(first), nums: make([]int64, 0, n), offs: make([]int32, 0, n)}
-	// The header is N pairs of object number and offset.
+	// The header is N pairs of object number and offset, each of four
+	// bytes at least, before First: no more are made room for than it
+	// can hold, whatever N says.
+	room := min(n, first/4+1)
+	s := &objStm{data: data, first: int(first), nums: make([]int64, 0, room), offs: make([]int32, 0, room)}
 	pos := 0
 	for i := int64(0); i < n; i++ {
-		a, end := syntax.ParseNumber(data, syntax.SkipSpace(data, pos))
-		b, end2 := syntax.ParseNumber(data, syntax.SkipSpace(data, end))
-		if a.Kind != syntax.Int || b.Kind != syntax.Int || end2 > int(first) || b.N < 0 {
+		// Each number has a digit at least: ParseNumber reads none as 0,
+		// and the header would never end.
+		at := syntax.SkipSpace(data, pos)
+		a, end := syntax.ParseNumber(data, at)
+		at2 := syntax.SkipSpace(data, end)
+		b, end2 := syntax.ParseNumber(data, at2)
+		if a.Kind != syntax.Int || b.Kind != syntax.Int || end == at || end2 == at2 || end2 > int(first) || b.N < 0 {
 			break
 		}
 		pos = end2
@@ -433,15 +477,25 @@ func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objSt
 	}
 	c.stms[key] = s
 	c.order = append(c.order, key)
-	c.bytes += int64(len(data))
+	c.bytes += s.size()
 	for c.bytes > f.limits.ObjStmCacheBytes && len(c.order) > 1 {
 		oldest := c.order[0]
 		c.order = c.order[1:]
-		c.bytes -= int64(len(c.stms[oldest].data))
+		c.bytes -= c.stms[oldest].size()
 		delete(c.stms, oldest)
 	}
 	return s, nil
 }
+
+// errObjStmSpent is the error of an object stream that is not decoded
+// because the limit on decoded bytes has been reached.
+var errObjStmSpent = errors.New("not decoded: the limit on decoded bytes was reached")
+
+// boundObjStm is the bound of one object stream: what it decodes to past
+// Limits.MaxStreamBytes is not read.
+var boundObjStm = &Bound{Key: "objstm", Message: func(n, _ int64) string {
+	return fmt.Sprintf("object streams that decode to more than the limit for one stream were cut there; the objects past it are not read (%d streams)", n)
+}}
 
 // fromObjStm reads object num, expected at index idx of object stream
 // stmNum.
@@ -473,7 +527,9 @@ func (s *objStm) object(f *File, num int64, idx int) (syntax.Value, error) {
 		return syntax.Value{}, fmt.Errorf("object %d lies outside its object stream", num)
 	}
 	p := syntax.NewParser(s.data, pos, f.limits.MaxNesting)
+	p.Limit(f.maxElems())
 	v, err := p.Object()
+	f.elemsCut(&p, num)
 	if err == io.EOF || errors.Is(err, syntax.ErrSyntax) {
 		return syntax.Value{}, nil
 	}

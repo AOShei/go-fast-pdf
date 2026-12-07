@@ -84,6 +84,11 @@ type PageInfo struct {
 	// elements, nil when it has none. The strings of a named element
 	// have its mark as their identifier (extract.Run.MCID).
 	Marks *Marks
+
+	// limit is the most that may be decompressed for the page: the
+	// document's limit, or what ReadPage was given (extract.Options.
+	// MaxDecodedBytes).
+	limit int64
 }
 
 // FontUse is a font program that a page uses.
@@ -239,8 +244,16 @@ func (r *reader) outside(at int64) {
 //
 // With links, the links of the page and its addressable names are put
 // in info.
+//
+// opts.MaxDecodedBytes, when it is not zero, is the most that may be
+// decompressed for the page in place of the document's limit; when it is
+// negative, nothing may be.
 func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w *Worker, info *PageInfo, links bool) error {
 	name := d.Pages[i].Part
+	info.limit = d.limit
+	if opts.MaxDecodedBytes != 0 {
+		info.limit = max(opts.MaxDecodedBytes, -1)
+	}
 	// What the page declares of its elements, before they are read.
 	marks, marksDamaged := d.marks(name, &w.s, info)
 	info.Marks, w.marks = marks, marks

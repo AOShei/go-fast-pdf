@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +44,12 @@ type Limits struct {
 	// ObjCacheBytes is the budget for parsed objects. When more than
 	// that is kept, all of it is let go and the keeping starts afresh.
 	ObjCacheBytes int64
+	// MaxDecodedBytes bounds what belongs to no page: what the object
+	// streams decode to, each counted the first time it is decoded, and
+	// what the pages of the page tree take to be held (PageCost). Past
+	// it no object stream is decoded and the page tree is read no
+	// further, with limit.exceeded. 0 means no limit.
+	MaxDecodedBytes int64
 }
 
 // DefaultLimits returns the limits used when none are given.
@@ -108,10 +116,17 @@ type entry struct {
 
 // File is an opened PDF file.
 type File struct {
-	data    []byte
-	base    int64 // where data begins in the input (the %PDF- header, or 0)
-	limits  Limits
-	xref    []entry
+	data   []byte
+	base   int64 // where data begins in the input (the %PDF- header, or 0)
+	limits Limits
+	xref   []entry
+	// far holds the entries of objects whose numbers are far beyond the
+	// number of entries set (dense): one entry numbered in the millions
+	// must not make a table of millions. An object is in xref or in far,
+	// never both; one of far is not cached in objs. set counts the
+	// entries set.
+	far     map[int64]entry
+	set     int
 	trailer syntax.Value
 	objs    []atomic.Pointer[syntax.Value]
 	// kept is the estimated size of what objs holds, and letGo is set
@@ -131,8 +146,13 @@ type File struct {
 	decrypted string
 	encObj    int64 // object number of the encryption dictionary, -1 if none
 	stms      objStmCache
-	pages     []Page
-	rec       recovery
+	// left is what is left of Limits.MaxDecodedBytes (charge).
+	left  atomic.Int64
+	pages []Page
+	// pagesCut is set when Limits.MaxDecodedBytes ended the page tree
+	// before its last page (PagesCut).
+	pagesCut bool
+	rec      recovery
 	// rebuilt and redefined describe a file read by scanning; see
 	// Rebuilt.
 	rebuilt   bool
@@ -194,7 +214,7 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 	}
 	var first error
 	for _, base := range bases {
-		f := &File{data: data[base:], base: int64(base), limits: limits, encObj: -1, password: password, keys: keys}
+		f := newFile(data[base:], int64(base), limits, password, keys)
 		err := f.load()
 		if err == nil {
 			return f.finish(), nil
@@ -206,7 +226,7 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 			first = err
 		}
 	}
-	f := &File{data: data[header:], base: int64(header), limits: limits, encObj: -1, password: password, keys: keys}
+	f := newFile(data[header:], int64(header), limits, password, keys)
 	if err := f.rebuild(); err != nil {
 		if !errors.Is(err, gofastcore.ErrMalformed) {
 			return nil, err
@@ -217,6 +237,55 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 		"the cross-reference data is unusable; the objects were found by scanning the file")
 	return f.finish(), nil
 }
+
+func newFile(data []byte, base int64, limits Limits, password string, keys []crypto.Decrypter) *File {
+	f := &File{data: data, base: base, limits: limits, encObj: -1, password: password, keys: keys}
+	f.left.Store(math.MaxInt64)
+	if limits.MaxDecodedBytes > 0 {
+		f.left.Store(limits.MaxDecodedBytes)
+	}
+	return f
+}
+
+// charge takes n bytes from what is left of Limits.MaxDecodedBytes and
+// reports whether they were there to take. Once it has reported false it
+// always does, and the file has a limit.exceeded warning that says what
+// was left out: what(), which is called only then.
+func (f *File) charge(n int64, what func() string) bool {
+	if f.left.Add(-n) >= 0 {
+		return true
+	}
+	f.left.Store(-1)
+	f.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage(what()))
+	return false
+}
+
+// maxElems is the most elements of arrays and dictionaries that one
+// object is read with: as many values as Limits.MaxDecodedBytes holds,
+// and minElems at least, so that a low limit leaves the structure of a
+// file readable. An array can take thirty times the bytes it is written
+// in.
+func (f *File) maxElems() int {
+	if f.limits.MaxDecodedBytes <= 0 {
+		return 0
+	}
+	return int(min(max(f.limits.MaxDecodedBytes/int64(unsafe.Sizeof(syntax.Value{})), minElems), math.MaxInt32))
+}
+
+// minElems is the least that maxElems is: 4 MiB of values.
+const minElems = 1 << 16
+
+// elemsCut counts object num when the parser p cut it at maxElems.
+func (f *File) elemsCut(p *syntax.Parser, num int64) {
+	if p.Cut {
+		f.CutOnce(boundObjElems, strconv.FormatInt(num, 10), 1, 0)
+	}
+}
+
+// boundObjElems is the bound of maxElems.
+var boundObjElems = &Bound{Key: "objelems", Message: func(n, _ int64) string {
+	return gofastcore.DecodeLimitMessage(fmt.Sprintf("objects with more elements than it holds were cut there (%d objects)", n))
+}}
 
 // headerOffset returns the position of the %PDF- header if it is within
 // the first kilobyte, and 0 otherwise.
@@ -233,6 +302,7 @@ func (f *File) load() error {
 	if err := f.readXRef(); err != nil {
 		return err
 	}
+	f.settle()
 	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
 	f.filled = make([]int64, 0, min(len(f.xref), 256))
 	if err := f.setupEncryption(); err != nil {
@@ -457,10 +527,64 @@ func (f *File) setEntry(num int64, e entry) {
 	if num < 0 || num >= int64(f.limits.MaxObjects) {
 		return
 	}
-	f.growXRef(num)
+	if !f.dense(num) {
+		if _, ok := f.far[num]; !ok {
+			f.putFar(num, e)
+		}
+		return
+	}
+	if _, ok := f.far[num]; ok {
+		return
+	}
 	if f.xref[num].kind == entryMissing {
 		f.xref[num] = e
 	}
+}
+
+// dense reports whether the entry of object num is kept in the table,
+// growing it to hold num, and counts one more entry set. The table grows
+// no further than eight times the entries set, and 65,536 at least.
+func (f *File) dense(num int64) bool {
+	f.set++
+	if num < int64(len(f.xref)) {
+		return true
+	}
+	if num >= max(1<<16, 8*int64(f.set)) {
+		return false
+	}
+	f.growXRef(num)
+	return true
+}
+
+// settle moves into the table the entries of far that it may hold once
+// all the entries are set: those of objects numbered past the entries of
+// a section read before the others, as an incremental update is.
+func (f *File) settle() {
+	most := max(1<<16, 8*int64(f.set))
+	for num, e := range f.far {
+		if num < most {
+			f.growXRef(num)
+			f.xref[num] = e
+			delete(f.far, num)
+		}
+	}
+}
+
+// putFar keeps the entry of object num in far.
+func (f *File) putFar(num int64, e entry) {
+	if f.far == nil {
+		f.far = map[int64]entry{}
+	}
+	f.far[num] = e
+}
+
+// entryOf returns the entry of object num, and false when there is none.
+func (f *File) entryOf(num int64) (entry, bool) {
+	if num >= 0 && num < int64(len(f.xref)) && f.xref[num].kind != entryMissing {
+		return f.xref[num], true
+	}
+	e, ok := f.far[num]
+	return e, ok
 }
 
 // growXRef makes the table long enough to hold object num. New entries
@@ -673,7 +797,9 @@ func (f *File) parseAt(offset int64, want int64) (syntax.Value, error) {
 	if want >= 0 && num.N != want {
 		return syntax.Value{}, fmt.Errorf("offset %d holds object %d, not %d", offset, num.N, want)
 	}
+	p.Limit(f.maxElems())
 	v, err := p.Object()
+	f.elemsCut(&p, num.N)
 	if err == io.EOF || errors.Is(err, syntax.ErrSyntax) {
 		return syntax.Value{}, nil // "N G obj endobj" and the like: null
 	}
@@ -700,18 +826,24 @@ func (f *File) object(num int64, depth int) syntax.Value {
 	if num <= 0 || depth > 8 {
 		return syntax.Value{}
 	}
-	if num >= int64(len(f.xref)) {
+	var slot *atomic.Pointer[syntax.Value]
+	if num < int64(len(f.xref)) {
+		slot = &f.objs[num]
+	} else if _, ok := f.far[num]; !ok {
 		// Beyond what the cross-reference data covers.
 		v, _ := f.recovered(num, depth)
 		return v
 	}
-	if cached := f.objs[num].Load(); cached != nil {
-		return *cached
+	if slot != nil {
+		if cached := slot.Load(); cached != nil {
+			return *cached
+		}
 	}
 	var v syntax.Value
 	var err error
 	found := true
-	switch e := f.xref[num]; e.kind {
+	e, _ := f.entryOf(num)
+	switch e.kind {
 	case entryOffset:
 		v, err = f.parseAt(e.off, num)
 		if err == nil {
@@ -735,7 +867,7 @@ func (f *File) object(num int64, depth int) syntax.Value {
 	}
 	// Two goroutines may parse the same object; both get the same result
 	// and one of the copies is dropped.
-	if f.objs[num].CompareAndSwap(nil, &v) {
+	if slot != nil && slot.CompareAndSwap(nil, &v) {
 		f.filledMu.Lock()
 		f.filled = append(f.filled, num)
 		f.filledMu.Unlock()

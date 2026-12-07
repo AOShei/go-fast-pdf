@@ -420,7 +420,9 @@ That is a rule of position, which you choose, and not a judgement of this librar
 The library is made to be given files from anywhere. Every size that a file decides is bounded: the
 input (1 GiB by default), what its streams decode to (1 GiB together, 64 MiB each), the text and the
 blocks of the document (256 MiB), pages, objects, nesting, the text and the shapes of one page. Decoded bytes and text
-are counted for a document and the files attached to it together. For an XPS document the same limits bound what its package
+are counted for a document and the files attached to it together. Fonts, object streams and the pages of the page
+tree count against the limit on decoded bytes, and the pages read side by side decode no more than what is left of
+it together, so the memory of a reading follows its limits whatever the file stands for. For an XPS document the same limits bound what its package
 decompresses to, counted page by page. A limit that cuts a document is reported as a warning or
 an error, never passed over. Reading stops when the context ends, also inside a long page. One opened
 file can be read from many goroutines, and the result is the same for any number of workers.

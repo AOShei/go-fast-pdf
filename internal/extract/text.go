@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	gofastcore "github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-pdf/internal/content"
 	"github.com/AOShei/go-fast-pdf/internal/font"
 	"math"
@@ -355,7 +356,7 @@ func (p *lineEnd) gap() float64 {
 func (in *interp) show(scan *content.Scanner, o content.Operand) {
 	// The text of a pattern's cell repeats where the tiling puts it, and
 	// is not read (pattern.go).
-	if !o.IsString() || in.full || in.patternFill != nil {
+	if !o.IsString() || in.full || in.spent || in.patternFill != nil {
 		return
 	}
 	in.str = scan.AppendString(in.str[:0], o)
@@ -449,6 +450,12 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 	start := len(in.text)
 	clustersFrom := len(in.clusters)
 	var sh font.Shown
+	// A program that the font reads the first time its text is asked of
+	// it is read under the page's share of the pool (programTake).
+	var most int64
+	if f.ProgramPending() {
+		most = in.programTake()
+	}
 	// rtl is set for a string with letters written from right to left,
 	// which take more bytes than glyphs: text of one byte a glyph is not
 	// looked at.
@@ -477,8 +484,14 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 			in.silent, sh = f.Append(in.silent, raw)
 			in.silent = in.silent[:keep]
 		}
+		if most != 0 || sh.Program && f != in.programOf {
+			in.programUsed(f, sh.Program, most)
+		}
 	} else {
 		in.text, sh = f.Append(in.text, raw)
+		if most != 0 || sh.Program && f != in.programOf {
+			in.programUsed(f, sh.Program, most)
+		}
 		in.unmapped += sh.Unmapped
 		in.assumed += sh.Assumed
 		in.byOutline += sh.ByOutline
@@ -695,7 +708,7 @@ func (in *interp) showCodes(f *font.Font, raw []byte) {
 		in.checkTextLimit()
 		return
 	}
-	if len(in.runs) >= maxRunsPerPage {
+	if len(in.runs) >= maxRunsPerPage || in.overText(1) {
 		in.text = in.text[:start]
 		in.clusters = in.clusters[:clustersFrom]
 		in.tooMuchText()
@@ -959,13 +972,25 @@ func (in *interp) sameDisplay(last *Run) bool {
 }
 
 func (in *interp) checkTextLimit() {
-	if len(in.text) > maxTextPerPage {
+	if len(in.text) > maxTextPerPage || in.overText(0) {
 		in.tooMuchText()
 	}
 }
 
+// overText reports whether the text of the page, with more runs than it
+// has, is more than Options.MaxTextBytes allows.
+func (in *interp) overText(more int) bool {
+	return in.opts.MaxTextBytes > 0 && int64(len(in.text))+int64(len(in.runs)+more)*gofastcore.BlockCost > in.opts.MaxTextBytes
+}
+
 func (in *interp) tooMuchText() {
 	in.full = true
+	if in.overText(0) || len(in.runs) < maxRunsPerPage && len(in.text) <= maxTextPerPage {
+		in.res.TextCut = true
+		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			gofastcore.TextLimitMessage("the page has more text than the limit holds, with BlockCost for each piece of it; the rest of it is not read"))
+		return
+	}
 	in.cut(boundText, 1, 0)
 }
 

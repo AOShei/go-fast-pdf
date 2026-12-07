@@ -514,6 +514,11 @@
 //     is read. MaxDecodedBytes (default 1 GiB) bounds what the streams
 //     of a document decode to, taken together and counted in page
 //     order: the document ends before the page that would exceed it.
+//     Fonts, object streams and the pages of the page tree count
+//     against it too, and the pages read side by side decode no more
+//     than what is left of it together. The first page of a document
+//     that is not attached to another is read as far as the limit
+//     goes, so that the document has a part.
 //     MaxTextBytes (default 256 MiB) bounds the text of a document: the
 //     titles of its outline, the names that page labels give its parts,
 //     and the text of its blocks. Every block counts as its text and

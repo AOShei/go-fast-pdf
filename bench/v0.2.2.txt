@@ -11,7 +11,7 @@
 # takes 1.22 s on one thread, against 1.31 s.
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkExtract/pages=10/workers=1-24         	    5847	    196581 ns/op	  25.42 MB/s	    217798 cpu-ns/op	   4977335 instr/op	     19658 ns/page	  116753 B/op	     289 allocs/op
 BenchmarkExtract/pages=10/workers=1-24         	    5714	    196524 ns/op	  25.43 MB/s	    216433 cpu-ns/op	   4976385 instr/op	     19652 ns/page	  116517 B/op	     289 allocs/op
@@ -90,7 +90,7 @@ BenchmarkExtractImages-24                                          	   99120	   
 BenchmarkExtractImages-24                                          	   90606	     12841 ns/op	 703.05 MB/s	     30662 cpu-ns/op	    117430 instr/op	     12841 ns/page	   36224 B/op	      88 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/content
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/content
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkScanner-24    	     903	   1338674 ns/op	 783.39 MB/s	  37938589 instr/op	       1 B/op	       0 allocs/op
 BenchmarkScanner-24    	     888	   1341171 ns/op	 781.93 MB/s	  37938589 instr/op	       1 B/op	       0 allocs/op
@@ -99,7 +99,7 @@ BenchmarkScanner-24    	     885	   1347156 ns/op	 778.46 MB/s	  37938590 instr/
 BenchmarkScanner-24    	     902	   1324262 ns/op	 791.91 MB/s	  37939234 instr/op	       1 B/op	       0 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/file
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/file
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkResolve/classic-24         	     796	   1497741 ns/op	 185.73 MB/s	  21645300 instr/op	 3358027 B/op	    9074 allocs/op
 BenchmarkResolve/classic-24         	    1034	   1168567 ns/op	 238.04 MB/s	  21651945 instr/op	 3357238 B/op	    9074 allocs/op
@@ -113,7 +113,7 @@ BenchmarkResolve/objstm-24          	     776	   1555247 ns/op	  72.97 MB/s	  21
 BenchmarkResolve/objstm-24          	     748	   1599590 ns/op	  70.95 MB/s	  21008576 instr/op	 3769536 B/op	    9085 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/inflate
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/inflate
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkZlibCorpus-24    	       4	 252869310 ns/op	 685.32 MB/s	5282372274 instr/op	     11394 streams	    4588 B/op	       1 allocs/op
 BenchmarkZlibCorpus-24    	       4	 255992803 ns/op	 676.96 MB/s	5282378788 instr/op	     11394 streams	   10606 B/op	       3 allocs/op

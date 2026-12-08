@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // traceKey is what the two readers must agree on for a glyph: whether

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // The scanner of metadata packets against what XML can be: it ends,

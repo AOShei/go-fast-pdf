@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/extract"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // Thresholds of the line step. Lengths are shares of the font size.

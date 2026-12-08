@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // The damage suite: valid files are

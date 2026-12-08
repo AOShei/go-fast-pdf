@@ -3,7 +3,7 @@ package layout
 import (
 	"strings"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Inline spans over the text of the blocks: bold and italic, and links.

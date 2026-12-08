@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // glyfProgram makes a TrueType program of glyph data: its glyf, loca

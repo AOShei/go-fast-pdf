@@ -10,7 +10,7 @@
 # percent. BenchmarkExtractXPS is new: an XPS document made for it, 10 and 100 pages.
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkExtract/pages=10/workers=1-24         	    5293	    202471 ns/op	  24.68 MB/s	    230739 cpu-ns/op	   4951189 instr/op	     20247 ns/page	  120292 B/op	     289 allocs/op
 BenchmarkExtract/pages=10/workers=1-24         	    5557	    200581 ns/op	  24.91 MB/s	    225032 cpu-ns/op	   4954199 instr/op	     20058 ns/page	  120202 B/op	     289 allocs/op
@@ -109,7 +109,7 @@ BenchmarkExtractImages-24                                          	   85678	   
 BenchmarkExtractImages-24                                          	   85579	     13874 ns/op	 650.70 MB/s	     36330 cpu-ns/op	    121222 instr/op	     13874 ns/page	   38008 B/op	      88 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/content
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/content
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkScanner-24    	     900	   1305662 ns/op	 803.20 MB/s	  37938584 instr/op	       1 B/op	       0 allocs/op
 BenchmarkScanner-24    	     886	   1352408 ns/op	 775.43 MB/s	  37938589 instr/op	       1 B/op	       0 allocs/op
@@ -118,7 +118,7 @@ BenchmarkScanner-24    	     889	   1344305 ns/op	 780.11 MB/s	  37938588 instr/
 BenchmarkScanner-24    	     902	   1337782 ns/op	 783.91 MB/s	  37938588 instr/op	       1 B/op	       0 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/file
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/file
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkResolve/classic-24         	     782	   1377899 ns/op	 201.88 MB/s	  21665319 instr/op	 3355735 B/op	    9074 allocs/op
 BenchmarkResolve/classic-24         	    1047	   1167156 ns/op	 238.33 MB/s	  21717118 instr/op	 3358025 B/op	    9074 allocs/op

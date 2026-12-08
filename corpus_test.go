@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // The corpus test scores extraction of every file in testdata/corpus.json

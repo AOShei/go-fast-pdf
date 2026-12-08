@@ -1,8 +1,8 @@
 package extract
 
 import (
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // Fixed takes a page that is given as strings at stated places and not

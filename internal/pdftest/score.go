@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
 )
 
 // Score compares extracted text with reference text at word level.

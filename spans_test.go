@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 const styleFonts = "/F2 << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>" +

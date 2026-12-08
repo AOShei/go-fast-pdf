@@ -3,7 +3,7 @@ package font
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/xpstest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xpstest"
 )
 
 func TestFace(t *testing.T) {

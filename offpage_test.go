@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	gofastpdf "github.com/AOShei/go-fast-pdf"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 // Extractor.NoOffPageText leaves out the text that is wholly outside

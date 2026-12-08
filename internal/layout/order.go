@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Limits of the ordering step. Beyond them a page keeps the order it is

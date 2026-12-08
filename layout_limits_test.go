@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // TestLayoutCost: no arrangement of text on a page makes the layout

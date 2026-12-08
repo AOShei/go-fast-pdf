@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12.0 (2026-12-08)
+
+- **The module moved to `github.com/go-fast-docs/go-fast-pdf`**, with the repository, which is now in the go-fast-docs organisation. Import it by its new path. Earlier versions stay available under the old path, `github.com/AOShei/go-fast-pdf`, from the Go module proxy.
+- Pins go-fast-core v0.5.0, the same move for core: its types now come from `github.com/go-fast-docs/go-fast-core`, which is why the minor version goes up. The documents the library returns are unchanged.
+
 ## v0.11.4 (2026-12-07)
 
 Two cleanups; the output is the same for every document of the shared corpus (10,313 dev and 3,414 held-out, against v0.11.3: JSON, JSON with spans and Markdown).

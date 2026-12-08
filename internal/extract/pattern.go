@@ -3,8 +3,8 @@ package extract
 import (
 	"bytes"
 
-	"github.com/AOShei/go-fast-pdf/internal/content"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/content"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The images of a tiling pattern.

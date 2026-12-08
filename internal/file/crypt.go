@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The standard security handler (ISO 32000-1, 7.6, and ISO 32000-2 for

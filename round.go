@@ -3,7 +3,7 @@ package gofastpdf
 import (
 	"math"
 
-	"github.com/AOShei/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core"
 )
 
 // Coordinates are given to two decimals, 0.01 point: under a pixel at

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // shadedRow fills the ground of each cell of a row, between ys[r] and

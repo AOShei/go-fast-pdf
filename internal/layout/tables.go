@@ -3,7 +3,7 @@ package layout
 import (
 	"strings"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Tables of a tagged PDF.

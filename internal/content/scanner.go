@@ -3,7 +3,7 @@
 package content
 
 import (
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // Kind is the type of an operand.

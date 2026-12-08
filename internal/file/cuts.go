@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Cuts counts what the fixed bounds of the library left out of what

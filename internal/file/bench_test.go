@@ -3,7 +3,7 @@ package file
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // BenchmarkResolve opens a 1,000-page document and resolves every object

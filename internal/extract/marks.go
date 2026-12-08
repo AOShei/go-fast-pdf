@@ -4,7 +4,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // Marks drawn by themselves, and letters drawn in pieces.

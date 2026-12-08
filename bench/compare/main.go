@@ -45,9 +45,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // result is what one program did with one document.

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // rulesOf returns the rules of a page of content, as text.

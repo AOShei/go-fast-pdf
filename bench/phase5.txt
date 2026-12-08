@@ -8,7 +8,7 @@
 # Against Phase 4, measured by turns on the same day: see the result block of Phase 5 in the plan.
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkHiddenChecks/english/checks=on-24         	    1951	    677549 ns/op	    428896 cpu-ns/op	  109920 B/op	     270 allocs/op
 BenchmarkHiddenChecks/english/checks=on-24         	    2558	    541095 ns/op	    380823 cpu-ns/op	  109180 B/op	     269 allocs/op
@@ -127,7 +127,7 @@ BenchmarkExtractImages-24                                               	   8402
 BenchmarkExtractImages-24                                               	   89913	     13687 ns/op	 659.59 MB/s	     26166 cpu-ns/op	     13687 ns/page	   31820 B/op	      71 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/content
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/content
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkScanner-24    	     584	   2074443 ns/op	 505.53 MB/s	       2 B/op	       0 allocs/op
 BenchmarkScanner-24    	     562	   2080913 ns/op	 503.96 MB/s	       2 B/op	       0 allocs/op
@@ -136,7 +136,7 @@ BenchmarkScanner-24    	     573	   2065085 ns/op	 507.82 MB/s	       2 B/op	   
 BenchmarkScanner-24    	     580	   2096054 ns/op	 500.32 MB/s	       2 B/op	       0 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/file
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/file
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkResolve/classic-24         	     439	   2686162 ns/op	 103.56 MB/s	 5952656 B/op	   12072 allocs/op
 BenchmarkResolve/classic-24         	     436	   2732378 ns/op	 101.81 MB/s	 5952587 B/op	   12072 allocs/op

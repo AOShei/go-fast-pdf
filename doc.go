@@ -1,6 +1,6 @@
 // Package gofastpdf extracts the text and structure of PDF files into
 // the document model shared by the go-fast libraries
-// (github.com/AOShei/go-fast-core). It uses the standard library and
+// (github.com/go-fast-docs/go-fast-core). It uses the standard library and
 // go-fast-core only, starts no program, fetches nothing, runs
 // nothing that a file contains, and does no OCR.
 //

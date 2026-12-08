@@ -9,7 +9,7 @@
 # them are between 0.2 percent fewer and 0.3 percent more, with a median change of +0.05 percent.
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkExtract/pages=10/workers=1-24         	    5211	    205039 ns/op	  24.37 MB/s	    234923 cpu-ns/op	   4952483 instr/op	     20504 ns/page	  120767 B/op	     289 allocs/op
 BenchmarkExtract/pages=10/workers=1-24         	    5808	    203547 ns/op	  24.55 MB/s	    231604 cpu-ns/op	   4953489 instr/op	     20355 ns/page	  120516 B/op	     289 allocs/op
@@ -108,7 +108,7 @@ BenchmarkExtractImages-24                                          	   86942	   
 BenchmarkExtractImages-24                                          	   85993	     14019 ns/op	 643.96 MB/s	     36238 cpu-ns/op	    120697 instr/op	     14019 ns/page	   38247 B/op	      88 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/content
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/content
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkScanner-24    	     901	   1344503 ns/op	 779.99 MB/s	  37938622 instr/op	       1 B/op	       0 allocs/op
 BenchmarkScanner-24    	     902	   1340363 ns/op	 782.40 MB/s	  37938587 instr/op	       1 B/op	       0 allocs/op
@@ -117,7 +117,7 @@ BenchmarkScanner-24    	     891	   1334467 ns/op	 785.86 MB/s	  37938588 instr/
 BenchmarkScanner-24    	     926	   1294526 ns/op	 810.10 MB/s	  37938578 instr/op	       1 B/op	       0 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/file
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/file
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkResolve/classic-24         	     740	   1569510 ns/op	 177.23 MB/s	  21667452 instr/op	 3360473 B/op	    9074 allocs/op
 BenchmarkResolve/classic-24         	     866	   1451623 ns/op	 191.63 MB/s	  21747598 instr/op	 3358571 B/op	    9074 allocs/op

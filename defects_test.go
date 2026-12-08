@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // One test per defect found while the library was built: correctness

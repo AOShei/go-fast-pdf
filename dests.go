@@ -3,8 +3,8 @@ package gofastpdf
 import (
 	"sync"
 
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // destinations finds the page that a destination points at: of an entry

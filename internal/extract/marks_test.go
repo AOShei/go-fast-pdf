@@ -3,8 +3,8 @@ package extract
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/font"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // A mark drawn by itself on the glyph before it, raised as a browser

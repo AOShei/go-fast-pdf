@@ -3,9 +3,9 @@ package font
 import (
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // What the embedded program of a simple font says of its codes.

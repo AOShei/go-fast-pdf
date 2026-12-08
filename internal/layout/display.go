@@ -3,8 +3,8 @@ package layout
 import (
 	"math"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/extract"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 )
 
 // The part of the font size a line of text takes above and below its

@@ -3,7 +3,7 @@ package gofastpdf_test
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core"
 )
 
 // rowsPlaced checks a table's RowLocs: one per row, each a box across

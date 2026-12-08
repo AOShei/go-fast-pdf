@@ -1,4 +1,4 @@
-API of github.com/AOShei/go-fast-pdf: the exported declarations, sorted.
+API of github.com/go-fast-docs/go-fast-pdf: the exported declarations, sorted.
 
 const (
 	DefaultMaxInputBytes = 1 << 30

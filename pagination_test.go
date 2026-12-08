@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // blockKinds lists a part's blocks as kind, origin and text.

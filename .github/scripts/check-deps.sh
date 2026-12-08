@@ -3,7 +3,7 @@
 # go-fast-core, the one module the libraries of the series share.
 set -euo pipefail
 module=$(go list -m)
-allowed='^github\.com/AOShei/go-fast-core(/|$)'
+allowed='^github\.com/go-fast-docs/go-fast-core(/|$)'
 
 bad=$(go list -deps -test -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... |
 	grep -v "^$module" | grep -Ev "$allowed" | grep -v '\.test$' | sort -u || true)

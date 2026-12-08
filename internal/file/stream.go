@@ -7,9 +7,9 @@ import (
 	"io"
 	"sync"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	zlib "github.com/AOShei/go-fast-core/inflate"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	zlib "github.com/go-fast-docs/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // ErrTruncated is returned with the data read so far when a stream

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"math"
 
-	"github.com/AOShei/go-fast-pdf/internal/content"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/content"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // Rules: the thin straight lines and bars that a page paints along its

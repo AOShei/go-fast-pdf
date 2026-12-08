@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // The lines of a page with their words, for a caller that wants more

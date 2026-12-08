@@ -30,8 +30,8 @@ package layout
 import (
 	"sync"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/extract"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 )
 
 // Page is the geometry of the page being laid out.

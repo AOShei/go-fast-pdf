@@ -3,7 +3,7 @@ package layout
 import (
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 func TestInside(t *testing.T) {

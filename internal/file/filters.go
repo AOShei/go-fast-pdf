@@ -3,8 +3,8 @@ package file
 import (
 	"fmt"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The stream filters other than Flate. Each appends its output to dst,

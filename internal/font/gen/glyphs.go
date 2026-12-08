@@ -66,8 +66,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // markFirst and bodyFirst are the first of the characters given to

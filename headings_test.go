@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 // set is text in font fn at size pt, at a place on the page.

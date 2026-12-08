@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // TestFurnitureWindowKeepsItsRoom pushes the pages of a long document

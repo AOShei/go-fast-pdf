@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 // linesOf opens data and returns the lines and the part of its page n.

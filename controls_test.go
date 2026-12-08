@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Control characters in the strings of a file are removed and counted

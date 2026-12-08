@@ -14,8 +14,8 @@ import (
 	"errors"
 	"fmt"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The public-key security handler (ISO 32000-1, 7.6.4; ISO 32000-2,

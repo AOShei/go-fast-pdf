@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 func fixtureData(t testing.TB, name string) []byte {

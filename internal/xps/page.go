@@ -9,12 +9,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/opc"
-	"github.com/AOShei/go-fast-core/xmlscan"
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/extract"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/opc"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // WarnFontUnreadable: text of the page is set in a font whose program

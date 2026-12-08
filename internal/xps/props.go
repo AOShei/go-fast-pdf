@@ -1,8 +1,8 @@
 package xps
 
 import (
-	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 const (

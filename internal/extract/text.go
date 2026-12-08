@@ -2,9 +2,9 @@ package extract
 
 import (
 	"bytes"
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/content"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/content"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 	"math"
 	"slices"
 	"sort"

@@ -15,11 +15,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/extract"
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/function"
-	"github.com/AOShei/go-fast-pdf/internal/xps"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/function"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xps"
 )
 
 // File is an open PDF file. Nothing of its pages is read until a page is

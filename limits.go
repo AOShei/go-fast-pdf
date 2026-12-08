@@ -3,9 +3,9 @@ package gofastpdf
 import (
 	"fmt"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/xmlscan"
-	"github.com/AOShei/go-fast-pdf/internal/file"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 )
 
 // What a fixed bound of this library leaves out of what reaches the

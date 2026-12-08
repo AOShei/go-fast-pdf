@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"sync"
 
-	"github.com/AOShei/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-core/inflate"
 )
 
 // The CMaps that the PDF specification predefines for Chinese, Japanese

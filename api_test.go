@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	gofastpdf "github.com/AOShei/go-fast-pdf"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // packageFiles parses the files of the package in dir that are not
@@ -93,7 +93,7 @@ func TestAPISnapshot(t *testing.T) {
 		}
 	}
 	sort.Strings(decls)
-	got := "API of github.com/AOShei/go-fast-pdf: the exported declarations, sorted.\n\n" + strings.Join(decls, "\n\n") + "\n"
+	got := "API of github.com/go-fast-docs/go-fast-pdf: the exported declarations, sorted.\n\n" + strings.Join(decls, "\n\n") + "\n"
 	pdftest.Golden(t, "testdata/api.txt", []byte(got))
 }
 

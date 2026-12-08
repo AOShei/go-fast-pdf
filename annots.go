@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/extract"
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/layout"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/layout"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // Text that a page holds outside its content: what its annotations say,

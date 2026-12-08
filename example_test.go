@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 // The whole document at once, from anything that can be read at an

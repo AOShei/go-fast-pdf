@@ -5,7 +5,7 @@
 # count: 5
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkExtract/pages=10/workers=1-24         	    2906	    367315 ns/op	  13.60 MB/s	     36732 ns/page	 1077586 B/op	    9872 allocs/op
 BenchmarkExtract/pages=10/workers=1-24         	    3565	    342750 ns/op	  14.58 MB/s	     34275 ns/page	 1077603 B/op	    9872 allocs/op
@@ -84,7 +84,7 @@ BenchmarkExtractImages-24                                          	     568	   
 BenchmarkExtractImages-24                                          	     554	   2160017 ns/op	   4.18 MB/s	   2160017 ns/page	10090235 B/op	     351 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/pkg/pdf
+pkg: github.com/go-fast-docs/go-fast-pdf/pkg/pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkLexer-24            	      69	  16132755 ns/op	  65.00 MB/s	 8290036 B/op	  816162 allocs/op
 BenchmarkLexer-24            	      73	  16027132 ns/op	  65.43 MB/s	 8289866 B/op	  816162 allocs/op

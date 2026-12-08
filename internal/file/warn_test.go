@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // The problems of a file are kept by code: the first maxPerCode of a code

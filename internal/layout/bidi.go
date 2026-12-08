@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Text written from right to left, in the order it is read.

@@ -11,7 +11,7 @@
 // reported on standard error, and the exit status is 1 if any input
 // could not be read and 2 if the command line is wrong. Files attached
 // to a document are listed only: the command gofast of
-// github.com/AOShei/go-fast reads documents with files of other formats
+// github.com/go-fast-docs/go-fast reads documents with files of other formats
 // in them, such as a Factur-X invoice's XML.
 package main
 
@@ -30,8 +30,8 @@ import (
 	"strconv"
 	"strings"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 func main() {

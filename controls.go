@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // removed counts the control characters that cleanText removed from the

@@ -9,10 +9,10 @@ import (
 	"image/jpeg"
 	"math"
 
-	"github.com/AOShei/go-fast-pdf/internal/ccitt"
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/function"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/ccitt"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/function"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The pixels of an image whose data is its samples.

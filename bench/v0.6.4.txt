@@ -10,7 +10,7 @@
 # read with the XML scanner of go-fast-core, which costs about 30,000 instructions a document.
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf
+pkg: github.com/go-fast-docs/go-fast-pdf
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkExtract/pages=10/workers=1-24         	    5197	    207660 ns/op	  24.06 MB/s	    235228 cpu-ns/op	   4952561 instr/op	     20766 ns/page	  120480 B/op	     289 allocs/op
 BenchmarkExtract/pages=10/workers=1-24         	    5751	    205069 ns/op	  24.37 MB/s	    236420 cpu-ns/op	   4954571 instr/op	     20507 ns/page	  120967 B/op	     289 allocs/op
@@ -109,7 +109,7 @@ BenchmarkExtractImages-24                                          	   85755	   
 BenchmarkExtractImages-24                                          	   82831	     12512 ns/op	 721.54 MB/s	     28858 cpu-ns/op	    118512 instr/op	     12512 ns/page	   38151 B/op	      88 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/content
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/content
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkScanner-24    	     885	   1343224 ns/op	 780.73 MB/s	  37938592 instr/op	       1 B/op	       0 allocs/op
 BenchmarkScanner-24    	     891	   1343768 ns/op	 780.42 MB/s	  37938588 instr/op	       1 B/op	       0 allocs/op
@@ -118,7 +118,7 @@ BenchmarkScanner-24    	     900	   1334752 ns/op	 785.69 MB/s	  37938591 instr/
 BenchmarkScanner-24    	     879	   1326344 ns/op	 790.67 MB/s	  37938589 instr/op	       1 B/op	       0 allocs/op
 goos: linux
 goarch: amd64
-pkg: github.com/AOShei/go-fast-pdf/internal/file
+pkg: github.com/go-fast-docs/go-fast-pdf/internal/file
 cpu: AMD Ryzen 9 9900X 12-Core Processor            
 BenchmarkResolve/classic-24         	     801	   1397668 ns/op	 199.03 MB/s	  21639044 instr/op	 3356091 B/op	    9074 allocs/op
 BenchmarkResolve/classic-24         	     800	   1595689 ns/op	 174.33 MB/s	  21875854 instr/op	 3363991 B/op	    9074 allocs/op

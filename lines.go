@@ -1,7 +1,7 @@
 package gofastpdf
 
 import (
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Line is one line of text on a page, with more detail than a block

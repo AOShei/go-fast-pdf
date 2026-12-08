@@ -3,8 +3,8 @@ package xps
 import (
 	"strings"
 
-	"github.com/AOShei/go-fast-core/opc"
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/opc"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 // Story fragments: the structure a page declares.

@@ -3,9 +3,9 @@ package xps
 import (
 	"strings"
 
-	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/opc"
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/opc"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 // The structure a document declares: its outline (the DocumentStructure

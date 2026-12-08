@@ -6,7 +6,7 @@
 A Go library that extracts the text and structure of PDF files, fast, for retrieval, knowledge graphs
 and language models. It reads XPS and OpenXPS documents too, whose pages are laid out as those of a PDF
 are. It is written from scratch on the standard library: its one dependency is
-[go-fast-core](https://github.com/AOShei/go-fast-core), the document model that the go-fast libraries
+[go-fast-core](https://github.com/go-fast-docs/go-fast-core), the document model that the go-fast libraries
 share.
 
 - It returns **paragraphs in reading order**, each with its place on the page, as JSON, Markdown or text.
@@ -64,7 +64,7 @@ what each workload reads, the processor time and the number of collections are i
 ## Installation
 
 ```bash
-go get github.com/AOShei/go-fast-pdf
+go get github.com/go-fast-docs/go-fast-pdf
 ```
 
 Go 1.26 or later.
@@ -74,7 +74,7 @@ Go 1.26 or later.
 ### Command line
 
 ```bash
-go install github.com/AOShei/go-fast-pdf/cmd/gofastpdf@latest
+go install github.com/go-fast-docs/go-fast-pdf/cmd/gofastpdf@latest
 
 # The document as JSON (the shared document model)
 gofastpdf document.pdf
@@ -122,7 +122,7 @@ The flags for Markdown and text are those of every go-fast command: `--furniture
 `--exclude-display[=reasons]`, and `--children` (on by default: a line naming each attached file;
 `--children=false` leaves them out; `--children=separate` writes each attached file, in every format, as a
 document of its own after its PDF, with its `source.origin`, and JSON one line per document). The command
-reads no attached file: each is listed only, and the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads documents with files of other formats in them (a Factur-X invoice's XML, for one). JSON always has everything, with what the file
+reads no attached file: each is listed only, and the umbrella command `gofast` of [go-fast](https://github.com/go-fast-docs/go-fast) reads documents with files of other formats in them (a Factur-X invoice's XML, for one). JSON always has everything, with what the file
 declares about each block. A file that was read with warnings of severity error gets a line on standard
 error naming them (`file.pdf: warnings: limit.exceeded (2)`, go-fast-core's `Document.Remarks`, as in every
 go-fast command; `--quiet` leaves that out); a file that cannot be read is reported there and makes the
@@ -139,8 +139,8 @@ import (
     "log"
     "os"
 
-    gofastcore "github.com/AOShei/go-fast-core"
-    gofastpdf "github.com/AOShei/go-fast-pdf"
+    gofastcore "github.com/go-fast-docs/go-fast-core"
+    gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 )
 
 func main() {
@@ -221,7 +221,7 @@ Options are `gofastcore.Options`: `Workers`, `Images` (a block for each image, w
 `Keys` (private keys, for a file encrypted for a certificate), `Parts` (a range of pages), `Limits`, `Spans` and `Child` (an
 extractor for attached files).
 Settings that only PDF has are fields of `gofastpdf.Extractor`. The
-[package documentation](https://pkg.go.dev/github.com/AOShei/go-fast-pdf) says what each does for PDF.
+[package documentation](https://pkg.go.dev/github.com/go-fast-docs/go-fast-pdf) says what each does for PDF.
 
 ## What it reads
 

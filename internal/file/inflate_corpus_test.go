@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/inflate"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // The zlib streams of real PDF files through go-fast-core's

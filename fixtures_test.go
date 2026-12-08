@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
 
 // Tests on the generated fixtures in testdata/fixtures (see testdata/gen.sh):

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	gofastpdf "github.com/AOShei/go-fast-pdf"
-	"github.com/AOShei/go-fast-pdf/internal/pdftest"
-	"github.com/AOShei/go-fast-pdf/internal/xpstest"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
+	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xpstest"
 )
 
 // Whole-document benchmarks through the public entry point. The numbers

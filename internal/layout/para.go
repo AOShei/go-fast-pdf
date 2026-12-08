@@ -5,9 +5,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/label"
-	"github.com/AOShei/go-fast-pdf/internal/font"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/label"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // Thresholds of the paragraph step. Lengths are shares of the font size

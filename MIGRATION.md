@@ -2,21 +2,21 @@
 
 v0.2 is a clean break. The package `pkg/loader` and its JSON are gone, with no shim: the library now
 returns the document model that all go-fast libraries share
-([go-fast-core](https://github.com/AOShei/go-fast-core)), and its public API is in the root of the
+([go-fast-core](https://github.com/go-fast-docs/go-fast-core)), and its public API is in the root of the
 module.
 
 ## Imports and calls
 
 | v0.1 | v0.2 |
 |---|---|
-| `import "github.com/AOShei/go-fast-pdf/pkg/loader"` | `import gofastpdf "github.com/AOShei/go-fast-pdf"` and `gofastcore "github.com/AOShei/go-fast-core"` |
+| `import "github.com/go-fast-docs/go-fast-pdf/pkg/loader"` | `import gofastpdf "github.com/go-fast-docs/go-fast-pdf"` and `gofastcore "github.com/go-fast-docs/go-fast-core"` |
 | `loader.LoadPDF(path, true)` | `gofastpdf.ExtractFile(ctx, path, nil)`: a block for every image is the default |
 | `loader.LoadPDF(path, false)` | `gofastpdf.ExtractFile(ctx, path, &gofastcore.Options{Images: gofastcore.ImagesNone})` |
 | `loader.LoadPDFConcurrent(path, 8, false)` | `gofastpdf.ExtractFile(ctx, path, &gofastcore.Options{Workers: 8})`; without `Workers`, one per processor |
 | Reading from memory or a reader | `gofastpdf.Extract(ctx, readerAt, size, opts)`, `gofastpdf.OpenBytes(data, opts)` |
 | A page at a time (not in v0.1) | `gofastpdf.Open(path, opts)`, then `File.Parts(ctx)` or `File.Page(n)` |
 | Progress lines on standard error | Nothing is printed. What goes wrong is an error or a warning in the result |
-| The program in `cmd` | `cmd/gofastpdf`: `go install github.com/AOShei/go-fast-pdf/cmd/gofastpdf@latest` |
+| The program in `cmd` | `cmd/gofastpdf`: `go install github.com/go-fast-docs/go-fast-pdf/cmd/gofastpdf@latest` |
 
 Every call takes a `context.Context` and stops when it ends.
 

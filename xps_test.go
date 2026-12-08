@@ -13,10 +13,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb"
-	gofastpdf "github.com/AOShei/go-fast-pdf"
-	"github.com/AOShei/go-fast-pdf/internal/xpstest"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xpstest"
 )
 
 // xpsDoc extracts an XPS document made of the pages given, each the

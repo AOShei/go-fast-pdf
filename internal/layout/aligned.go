@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 )
 
 // Tables found by how their text lines up.

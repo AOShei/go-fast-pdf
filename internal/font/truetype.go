@@ -6,9 +6,9 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/file"
-	"github.com/AOShei/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 )
 
 // The characters of the glyphs of an embedded TrueType program.

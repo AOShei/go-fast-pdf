@@ -8,9 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	gofastcore "github.com/AOShei/go-fast-core"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 
-	"github.com/AOShei/go-fast-pdf/internal/extract"
+	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 )
 
 // Tables found by their rules.

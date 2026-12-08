@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/AOShei/go-fast-pdf/internal/charset"
-	"github.com/AOShei/go-fast-pdf/internal/font"
-	"github.com/AOShei/go-fast-pdf/internal/xpstest"
+	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xpstest"
 )
 
 func TestParseEntry(t *testing.T) {

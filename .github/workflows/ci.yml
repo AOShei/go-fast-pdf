@@ -152,3 +152,27 @@ jobs:
           path: failing/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The one check of this workflow that the branch ruleset requires: every
+  # job above passed or was skipped. Matrix entries name versions, which
+  # change; this name does not.
+  ci-ok:
+    if: always()
+    needs: [changes, lint, test, test-32bit, budgets-and-coverage, fuzz]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      # needs.*.result does not see one entry of a matrix cancelled (a job
+      # that got no runner), so every other job of this attempt is checked.
+      - name: Every job passed or was skipped
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq ".jobs[] | select(.name != \"$GITHUB_JOB\") | \"\(.conclusion) \(.name)\"" > "$RUNNER_TEMP/jobs.txt"
+          cat "$RUNNER_TEMP/jobs.txt"
+          if grep -v -E '^(success|skipped) ' "$RUNNER_TEMP/jobs.txt"; then
+            echo "::error::Not every job passed."
+            exit 1
+          fi

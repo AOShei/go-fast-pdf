@@ -91,6 +91,7 @@ Bounds that are fixed:
 | Saved graphics states, open marked-content sequences | 4,096 each; of the states, nothing is reported (they place text and are not in it) |
 | Text of one page | 16 MiB, in 524,288 pieces, and `MaxTextBytes` as said above |
 | Images listed on one page | 100,000 |
+| Tiling patterns whose cell is read for its images, on one page | 256 |
 | Rules of tables recorded on one page | 65,536; 16,384 for one path. Past 131,072 path operators, or 32,768 segments along an axis, a page's paths are not followed further |
 | Work of finding the grids of rules on one page | 262,144 comparisons; 16,384 cells for one grid |
 | Pixels of an image whose data is handed on | 268,435,456; its pixels, at one byte each for gray or a table of colours and four with a mask or in colour, count against `MaxDecodedBytes` |
@@ -100,7 +101,7 @@ Bounds that are fixed:
 | A TrueType program read for its cmap | 32 MiB, and 1,048,576 characters of the subtable read; its /CIDToGIDMap 128 KiB |
 | Fonts kept for one file | 1,024 |
 | Outline items | 131,072, 64 levels deep |
-| Attached files | 4,096; the name and the stated type of each are held to 1,024 bytes |
+| Attached files | 4,096, and 4,096 associated (`/AF`) with the XObjects of one page; the name and the stated type of each are held to 1,024 bytes |
 | Annotations looked at on one page, form fields in a file | 65,536 each; a form field's name from 32 levels of fields, and 4,096 options of a choice field |
 | Text written in the annotations, held as values by the fields, and in the scripts of one page | 16 MiB |
 | Text of what the file stores and shows on no page (the stored part) | 16 MiB; 4,096 scripts, 1,024 entries of the document information and properties of the metadata packet; 16,384 values of one property and 65,536 of the packet; of XFA form data, 64 levels and 4,096 pieces of text of one field; 256 attributes of an XML element |
@@ -173,7 +174,9 @@ file holds for one, with these particulars.
   a font program of 32 MiB, 4,096 fonts and 256 MiB of them together, a font part decompressed once
   whatever face of it is named and no further than `MaxDecodedBytes` allows; 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
-  visual brushes nested 256 deep; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
+  visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
+  4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table
+  cells; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
   of text; 64 MiB read of all images together to find their sizes. The text and the shapes of one page
   are bounded as those of a PDF page are.
 - **A page** is read under a recover, as a PDF page is: a defect ends that page with `part.failed`, not

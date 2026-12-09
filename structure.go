@@ -246,8 +246,10 @@ type walker struct {
 	memo   map[int64]reach
 	paths  []int32
 	// associated are the files that the elements reached name as
-	// associated with them (/AF), each element's once.
-	associated []syntax.Value
+	// associated with them (/AF), each element's once; associatedCut
+	// counts those past maxAttachments, which are not given.
+	associated    []syntax.Value
+	associatedCut int
 }
 
 func (w *walker) reach(ref syntax.Value, depth int) reach {
@@ -269,11 +271,13 @@ func (w *walker) reach(ref syntax.Value, depth int) reach {
 	r := w.reach(el.Get("P"), depth+1)
 	r.pathed, r.placed, r.at, r.n = false, false, 0, 0 // found by path, when asked for
 	if el.Has("AF") && n != 0 {
-		for _, fs := range f.Resolve(el.Get("AF")).Elems() {
-			if len(w.associated) < maxAttachments {
-				w.associated = append(w.associated, fs)
-			}
+		files := f.Resolve(el.Get("AF")).Elems()
+		room := max(maxAttachments-len(w.associated), 0)
+		if len(files) > room {
+			w.associatedCut += len(files) - room
+			files = files[:room]
 		}
+		w.associated = append(w.associated, files...)
 	}
 	switch t := w.s.role(f.Resolve(el.Get("S")).NameString()); {
 	case len(t) == 2 && t[0] == 'H' && t[1] >= '1' && t[1] <= '6':

@@ -312,6 +312,9 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	// What fixed bounds leave out of the page, reported at its end.
 	var limits file.Cuts
 	images := 0
+	// linked is set when an image of the page was given a link: the
+	// links reach the output without spans too.
+	linked := false
 	var tags []tag
 	var tables *pageTables
 	err := f.x.ReadPage(i, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Worker: &ws.ex, MaxDecodedBytes: w.limit,
@@ -384,6 +387,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 					lay.Blocks[k].Text = strings.TrimSpace(fixedText(alt, &controls))
 				}
 				if img := lay.Blocks[k].Image; img != nil {
+					linked = true
 					if href := imageLink(lay.Blocks[k].Loc.BBox, links); href != "" {
 						img.Href = cleanText(href, &controls)
 					}
@@ -395,6 +399,24 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
 	}
 	out.fonts = info.Fonts
+	// What the bounds on the links, the names and the structure of the
+	// page left out, where the links and the names are used: the links
+	// with spans or for an image, as those of a PDF are read; the names
+	// with spans.
+	cut := func(b *file.Bound, n int) {
+		if n > 0 {
+			limits.Add(b, int64(n), 0)
+		}
+	}
+	if opts.Spans || linked {
+		cut(boundHref, info.HrefsCut)
+		cut(boundXPSLinks, info.LinksCut)
+	}
+	if opts.Spans {
+		cut(boundXPSAnchors, info.AnchorsCut)
+	}
+	cut(boundXPSMarks, info.MarksCut)
+	cut(boundXPSCells, info.CellsCut)
 	// The names the document lists as addressable on the page, each
 	// once, where they are as the page is displayed, with spans.
 	var seen map[string]bool

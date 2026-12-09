@@ -296,7 +296,7 @@ func (r *reader) visual(b *brush, base matrix) {
 			return
 		}
 	}
-	w.stack = append(w.stack, canvas{m: m, opacity: top.opacity * b.opacity, mark: w.res.mark(), href: top.href, id: top.id})
+	w.stack = append(w.stack, canvas{m: m, opacity: top.opacity * b.opacity, mark: w.res.mark(), href: top.href, hrefCut: top.hrefCut, id: top.id})
 	r.content()
 	if n := len(w.stack); n > 1 {
 		w.res.release(w.stack[n-1].mark)
@@ -649,8 +649,10 @@ type pathState struct {
 	thickness   float64
 	alt, name   []byte
 	// The name of the element and the address it links to, when links
-	// are asked for.
+	// are asked for; hrefCut is set when the address is longer than
+	// MaxHref and was not kept.
 	id, href []byte
+	hrefCut  bool
 }
 
 // path reads a Path element, whose start tag is current: its painted
@@ -707,8 +709,10 @@ func (r *reader) path() {
 				p.id = append(p.id, v...)
 			}
 		case "FixedPage.NavigateUri":
-			if w.links && len(v) <= maxHref {
+			if w.links && len(v) <= MaxHref {
 				p.href = append(p.href, v...)
+			} else if w.links {
+				p.hrefCut = true
 			}
 		}
 	}
@@ -760,8 +764,8 @@ func (r *reader) path() {
 	if !p.geom.any {
 		return
 	}
-	if w.links && (len(p.href) > 0 || len(p.id) > 0 || top.href != "") {
-		r.element(p.id, p.href, top.href, m, p.geom.box)
+	if w.links && (len(p.href) > 0 || len(p.id) > 0 || p.hrefCut || top.href != "" || top.hrefCut) {
+		r.element(p.id, p.href, p.hrefCut, top, m, p.geom.box)
 	}
 	if top.opacity*p.opacity > 0 && r.fx.Paths() {
 		// A figure filled with an image is no ground of a cell.

@@ -6,6 +6,7 @@ import (
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xps"
 )
 
 // What a fixed bound of this library leaves out of what reaches the
@@ -67,6 +68,19 @@ var (
 	}}
 	boundTableCells = &file.Bound{Key: "table cells", Message: func(n, _ int64) string {
 		return fmt.Sprintf("tables whose grid has more than %d cells (rows times columns) are not given as tables; the text of their cells is paragraphs (%d tables)", maxTableCells, n)
+	}}
+	// Of a page of an XPS document.
+	boundXPSLinks = &file.Bound{Key: "links", Message: func(n, _ int64) string {
+		return fmt.Sprintf("links of a page past %d were not kept (%d links)", xps.MaxLinks, n)
+	}}
+	boundXPSAnchors = &file.Bound{Key: "anchors", Message: func(n, _ int64) string {
+		return fmt.Sprintf("addressable names of a page past %d are not anchors (%d names)", xps.MaxAnchors, n)
+	}}
+	boundXPSMarks = &file.Bound{Key: "named elements", Message: func(n, _ int64) string {
+		return fmt.Sprintf("what the story fragments of a page declare of named elements past %d, or of names longer than %d bytes, was not read: their paragraphs, list items, table cells, order and headers and footers; their text is read (%d elements)", xps.MaxMarks, xps.MaxName, n)
+	}}
+	boundXPSCells = &file.Bound{Key: "story table cells", Message: func(n, _ int64) string {
+		return fmt.Sprintf("table cells of the story fragments of a page past %d were not read as cells (%d cells)", xps.MaxCells, n)
 	}}
 	boundAlt   = &file.Bound{Key: "figure descriptions", Message: file.CutMessage("descriptions of figures", "descriptions", maxAltBytes)}
 	boundMCIDs = &file.Bound{Key: "marked-content identifiers", Message: func(n, _ int64) string {

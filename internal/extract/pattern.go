@@ -23,7 +23,8 @@ import (
 // force.
 
 // maxPatternCells bounds the patterns whose cell is read on one page:
-// each is read once, and its images take in every area it fills.
+// each is read once, and its images take in every area it fills. The
+// patterns past it are counted (boundPatterns).
 const maxPatternCells = 256
 
 // trackPattern notes the box of the path being built, when the colour
@@ -100,6 +101,15 @@ func (in *interp) fillPattern() {
 		return
 	}
 	if len(in.patternAt) >= maxPatternCells {
+		// Its cell is not read: the images it may draw are counted as
+		// left out, the pattern once.
+		if pat.Obj == 0 || !in.patternsCut[pat.Obj] {
+			if in.patternsCut == nil {
+				in.patternsCut = map[uint32]bool{}
+			}
+			in.patternsCut[pat.Obj] = true
+			in.cut(boundPatterns, 1, 0)
+		}
 		return
 	}
 	first := len(in.images)

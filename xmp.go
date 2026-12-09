@@ -1,6 +1,7 @@
 package gofastpdf
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -65,10 +66,28 @@ func readPacket(f *file.File, catalog syntax.Value) (pk packet) {
 	r := &reader{f: f, room: maxStoredBytes}
 	src, ok := r.packet(v)
 	pk = packet{read: true, whole: ok, size: len(src)}
-	if ok {
-		pk.props = packetProperties(src, cutter(f), xmlNote{f, xmpLabel})
+	if !ok {
+		most, of := packetMost(f)
+		f.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			fmt.Sprintf("the XMP metadata packet decodes to more than %d bytes, %s; the XMP metadata is left out (1 packet)", most, of))
+		return pk
 	}
+	r.packetDamaged(xmpLabel)
+	pk.props = packetProperties(src, cutter(f), xmlNote{f, xmpLabel})
 	return pk
+}
+
+// packetMost is the most bytes that a packet of XML read on its own (the
+// metadata packet, an XFA form's template) may decode to and be read,
+// with what makes it so: a reader takes a stream where the room of the
+// stored part holds three times its bytes (reader.bytes), and a stream
+// decodes to no more than the limit for one stream.
+func packetMost(f *file.File) (int64, string) {
+	most, of := int64(maxStoredBytes/3), fmt.Sprintf("a third of the %d bytes the stored part holds", maxStoredBytes)
+	if one := f.Limits().MaxStreamBytes; one < most {
+		most, of = one, "the limit for one stream"
+	}
+	return most, of
 }
 
 // fromPacket fills in the document information from the metadata

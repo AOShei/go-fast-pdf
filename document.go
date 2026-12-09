@@ -3,6 +3,7 @@ package gofastpdf
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -1074,8 +1075,8 @@ func unreadAnnot(f *file.File, a syntax.Value, p place, us *unreads) {
 // to check its value. The template is not read (stored.go reads the
 // form's data), and neither are they. The template is the packet of
 // that name: an element of the stream of the whole form, or the stream
-// that an array of the packets names. One that does not fit the room of
-// the stored part (maxStoredBytes) is not looked at.
+// that an array of the packets names. One too large to be read
+// (packetMost) is not looked at, and limit.exceeded says so.
 func xfaScripts(f *file.File, catalog syntax.Value) int {
 	xfa := f.Resolve(f.Resolve(catalog.Get("AcroForm")).Get("XFA"))
 	var packet syntax.Value
@@ -1096,7 +1097,14 @@ func xfaScripts(f *file.File, catalog syntax.Value) int {
 	}
 	r := &reader{f: f, room: maxStoredBytes}
 	src, ok := r.packet(packet)
-	if !ok || !strings.Contains(src, "script") {
+	if !ok {
+		most, of := packetMost(f)
+		f.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			fmt.Sprintf("the XFA form's template decodes to more than %d bytes, %s; it is not read, and its scripts are not counted (1 template)", most, of))
+		return 0
+	}
+	r.packetDamaged(xfaLabel)
+	if !strings.Contains(src, "script") {
 		return 0
 	}
 	// Nothing of the template is given, so the bounds of the reading cut

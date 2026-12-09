@@ -67,7 +67,8 @@ type PageInfo struct {
 	// that are part of no character; each is read as U+FFFD.
 	CharRefs, InvalidUTF8 int
 	// XMLCuts are what the bounds of the XML scanner cut of the parts
-	// read for the page (xmlscan.Stats.Cuts).
+	// read for the page (xmlscan.Stats.Cuts), and what it read past in
+	// them that breaks a rule of XML (its Malformed).
 	XMLCuts xmlscan.Stats
 	// Spent is set when the limit on decompressed bytes was reached
 	// while the page was read.

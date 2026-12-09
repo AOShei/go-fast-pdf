@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -300,6 +301,12 @@ func (f *File) warnings(active []actives, external []places, unread []unreads) [
 	}
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: message})
+	}
+	// What the XML packets read (the XMP metadata, the XFA form) break of
+	// the rules of XML, read leniently or as written, in the document's
+	// one input.repaired, at severity warning, as XPS says its parts'.
+	if msg := xmlNotesMessage(f.f.XMLNotes()); msg != "" {
+		ws = repaired(ws, cleanString(msg))
 	}
 	if n := f.f.Disagree(); n > 0 {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
@@ -1069,4 +1076,27 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 
 	return doc, nil
+}
+
+// xmlNotesMessage words what the XML packets read break of the rules of
+// XML, each kind named by what it is: "the XMP metadata: 1 place breaks
+// the rules of XML, read as written: 1 attribute given twice in one tag".
+// The places read leniently come first, as go-fast-xml words them.
+func xmlNotesMessage(notes []file.XMLNotes) string {
+	var all []string
+	for _, n := range notes {
+		var said []string
+		if n.Lenient == 1 {
+			said = append(said, "1 place where the markup is not well formed read leniently (for example, an end tag that does not match the element open)")
+		} else if n.Lenient > 1 {
+			said = append(said, fmt.Sprintf("%d places where the markup is not well formed read leniently (for example, an end tag that does not match the element open)", n.Lenient))
+		}
+		if msg := n.Malformed.Message(); msg != "" {
+			said = append(said, msg)
+		}
+		if len(said) > 0 {
+			all = append(all, n.Label+": "+strings.Join(said, "; "))
+		}
+	}
+	return strings.Join(all, "; ")
 }

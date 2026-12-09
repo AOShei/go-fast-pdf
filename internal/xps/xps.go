@@ -121,7 +121,8 @@ type Document struct {
 	imageBytes int64
 	// charRefs counts the character references to no character read in
 	// the parts that belong to no page, and xmlCuts what the bounds of
-	// the XML scanner cut of them.
+	// the XML scanner cut of them and what it read past in them that
+	// breaks a rule of XML (its Malformed).
 	charRefs, invalidUTF8 int
 	xmlCuts               xmlscan.Stats
 
@@ -594,9 +595,9 @@ func (d *Document) noteRefs(s *xmlscan.Scanner) {
 }
 
 // noteCuts counts what the bounds of the scanner cut of a part that
-// belongs to no page.
+// belongs to no page, and what it read past that breaks a rule of XML.
 func (d *Document) noteCuts(s *xmlscan.Scanner) {
-	if s.Stats.Cuts() > 0 {
+	if s.Stats.Cuts() > 0 || s.Stats.Malformed.Total() > 0 {
 		d.mu.Lock()
 		addCuts(&d.xmlCuts, &s.Stats)
 		d.mu.Unlock()
@@ -604,14 +605,24 @@ func (d *Document) noteCuts(s *xmlscan.Scanner) {
 }
 
 // XMLCuts returns what the bounds of the XML scanner cut of the parts
-// that belong to no page and have been read so far.
+// that belong to no page and have been read so far, and what it read
+// past in them that breaks a rule of XML (its Malformed), with what
+// go-fast-core's package read itself breaks of those rules: the table of
+// content types and the relationships parts read so far, a page's too
+// (opc's Package.Malformed).
 func (d *Document) XMLCuts() xmlscan.Stats {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.xmlCuts
+	st := d.xmlCuts
+	d.mu.Unlock()
+	if d.pkg != nil {
+		m := d.pkg.Malformed()
+		st.Malformed.Add(&m)
+	}
+	return st
 }
 
-// addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts).
+// addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts), and
+// what breaks a rule of XML (Stats.Malformed).
 func addCuts(dst, src *xmlscan.Stats) {
 	dst.AttrsCut += src.AttrsCut
 	dst.ValuesCut += src.ValuesCut
@@ -619,6 +630,7 @@ func addCuts(dst, src *xmlscan.Stats) {
 	dst.BindingsCut += src.BindingsCut
 	dst.EntitiesCut += src.EntitiesCut
 	dst.Flattened += src.Flattened
+	dst.Malformed.Add(&src.Malformed)
 }
 
 // Unmapped returns how many character references to no character, and

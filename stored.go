@@ -603,7 +603,7 @@ func xfaData(r *reader, v syntax.Value, named map[string]bool) (blocks []gofastc
 	if !ok {
 		return nil, true
 	}
-	return xfaValues(src, named, cutter(r.f), r.rm)
+	return xfaValues(src, named, cutter(r.f), xmlNote{r.f, xfaLabel}, r.rm)
 }
 
 // xfaValues reads the values of the data packet of an XFA form, which is
@@ -611,8 +611,8 @@ func xfaData(r *reader, v syntax.Value, named map[string]bool) (blocks []gofastc
 //
 // what a bound of the reading leaves out is counted by cutf, and the
 // control characters removed from what is kept by rm.
-func xfaValues(src string, named map[string]bool, cutf cutFunc, rm *removed) (blocks []gofastcore.Block, cut bool) {
-	x := &xmlScan{s: src, cut: cutf}
+func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm *removed) (blocks []gofastcore.Block, cut bool) {
+	x := &xmlScan{s: src, cut: cutf, note: note}
 	defer x.close()
 	// Find xfa:data inside xfa:datasets.
 	for inDatasets := false; ; {
@@ -887,8 +887,8 @@ var packetSkipped = map[string]bool{
 // is read on through the fault, as far as its properties can be told.
 //
 // what a bound of the reading leaves out is counted by cutf.
-func packetProperties(src string, cutf cutFunc) (out []property) {
-	x := &xmlScan{s: src, cut: cutf}
+func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
+	x := &xmlScan{s: src, cut: cutf, note: note}
 	defer x.close()
 	total := 0 // values of all the properties
 	inDescription := false
@@ -1062,6 +1062,10 @@ type xmlScan struct {
 	// cut counts what a bound of the reading leaves out.
 	cut cutFunc
 
+	// note, if set, keeps what the scanner read that breaks the rules of
+	// XML when the reading ends.
+	note xmlNote
+
 	sc      *xmlscan.Scanner
 	data    []byte
 	started bool
@@ -1177,6 +1181,21 @@ func (x *xmlScan) next() xmlToken {
 	}
 }
 
+// The labels of the XML packets read, as the document's input.repaired
+// names them (xmlNote).
+const (
+	xmpLabel = "the XMP metadata"
+	xfaLabel = "the XFA form"
+)
+
+// xmlNote says where an xmlScan keeps what its scanner read that breaks
+// the rules of XML: in f, under label, what the packet is (file.NoteXML),
+// a packet read twice counted once. The zero xmlNote keeps nothing.
+type xmlNote struct {
+	f     *file.File
+	label string
+}
+
 // xmlScanners keeps scanners between packets: one holds the tables it
 // grew, which a new one would make again for every packet.
 var xmlScanners = sync.Pool{New: func() any { return new(xmlscan.Scanner) }}
@@ -1196,6 +1215,9 @@ func (x *xmlScan) close() {
 			if c.n > 0 {
 				x.cut(c.b, "", int64(c.n), 0)
 			}
+		}
+		if x.note.f != nil {
+			x.note.f.NoteXML(x.note.label, x.s, x.sc)
 		}
 		x.sc.Release()
 		xmlScanners.Put(x.sc)

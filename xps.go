@@ -245,8 +245,15 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 	if invalid > 0 {
 		ws = append(ws, invalidUTF8Warning(invalid))
 	}
-	if cuts := f.x.XMLCuts(); cuts.Cuts() > 0 {
+	cuts := f.x.XMLCuts()
+	if cuts.Cuts() > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, cuts.CutMessage())
+	}
+	// What the XML scanner read past that breaks a rule of XML, in the
+	// parts that belong to no page, in the document's one input.repaired
+	// warning (core's rule: a shared code once per document).
+	if msg := cuts.Malformed.Message(); msg != "" {
+		ws = repaired(ws, cleanString(msg))
 	}
 	if n := f.x.LongTargets; n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, boundAnchors.Message(n, f.x.LongTargetBytes))
@@ -512,9 +519,13 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	if n := info.InvalidUTF8; n > 0 && err == nil {
 		part.Warnings = append(part.Warnings, invalidUTF8Warning(n))
 	}
-	// What the bounds of the XML scanner cut of the page's parts.
+	// What the bounds of the XML scanner cut of the page's parts, and
+	// what it read past in them that breaks a rule of XML.
 	if info.XMLCuts.Cuts() > 0 {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, info.XMLCuts.CutMessage())
+	}
+	if msg := info.XMLCuts.Malformed.Message(); msg != "" {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, msg)
 	}
 	warnCuts(part, &limits)
 	for k := range part.Warnings {
@@ -677,4 +688,18 @@ func (st *state) newFonts(out *pageOut) int64 {
 type pdfFontKey struct {
 	obj     int64
 	program bool
+}
+
+// repaired says msg with input.repaired at severity warning in ws, in the
+// one warning of that code (core's rule: a shared code once per document),
+// after the message of one said before.
+func repaired(ws []gofastcore.Warning, msg string) []gofastcore.Warning {
+	for i := range ws {
+		if w := &ws[i]; w.Code == gofastcore.WarnInputRepaired {
+			w.Message += "; " + msg
+			w.Severity = max(w.Severity, gofastcore.SeverityWarning)
+			return ws
+		}
+	}
+	return append(ws, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning, Message: msg})
 }

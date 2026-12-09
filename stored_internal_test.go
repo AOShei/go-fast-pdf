@@ -15,7 +15,7 @@ func FuzzPacket(f *testing.F) {
 	f.Add(`<rdf:Description p:a='1' p:b="2"/><rdf:Description><p:c>&#1114112;&#xD800;&bogus;&</p:c>`)
 	f.Add(`<rdf:RDF xmlns:d="http://purl.org/dc/elements/1.1/"><rdf:Description xmlns:x="http://ns.adobe.com/xap/1.0/"><d:creator><rdf:Seq><rdf:li>a &amp; <![CDATA[b]]></rdf:li></rdf:Seq></d:creator><x:CreateDate>2025-10-21T15:09:24+02:00</x:CreateDate></rdf:Description></rdf:RDF>`)
 	f.Fuzz(func(t *testing.T, src string) {
-		props := packetProperties(src, noCut, nil)
+		props := packetProperties(src, noCut, xmlNote{})
 		// What the document information takes of it keeps to the rules
 		// of the shared model.
 		var md gofastcore.Metadata
@@ -58,7 +58,7 @@ func TestPacketReferences(t *testing.T) {
 		"&own; & &;":           "&own; & &;",
 		"no entity":            "no entity",
 	} {
-		props := packetProperties(`<rdf:RDF xmlns:rdf="r" xmlns:p="p"><rdf:Description><p:q>`+in+`</p:q></rdf:Description></rdf:RDF>`, noCut, nil)
+		props := packetProperties(`<rdf:RDF xmlns:rdf="r" xmlns:p="p"><rdf:Description><p:q>`+in+`</p:q></rdf:Description></rdf:RDF>`, noCut, xmlNote{})
 		if len(props) != 1 || len(props[0].values) != 1 || props[0].values[0] != want {
 			t.Errorf("%q: %+v, want %q", in, props, want)
 		}
@@ -85,7 +85,7 @@ func FuzzXFAData(f *testing.F) {
 	f.Add(`<xdp:xdp><template/><xfa:datasets><xfa:data><f><r><body xmlns="http://www.w3.org/1999/xhtml"><p>rich <b>text</b></p></body></r></f></xfa:data><dd:dataDescription/></xfa:datasets></xdp:xdp>`)
 	f.Add(`<xfa:datasets><xfa:data><f><a/><b></b><c>`)
 	f.Fuzz(func(t *testing.T, src string) {
-		blocks, _ := xfaValues(src, map[string]bool{}, noCut, nil, nil)
+		blocks, _ := xfaValues(src, map[string]bool{}, noCut, xmlNote{}, nil)
 		if len(blocks) > maxFields {
 			t.Fatalf("%d values", len(blocks))
 		}
@@ -105,12 +105,12 @@ func TestNamesAreCleaned(t *testing.T) {
 	// it is written, and is cleaned where it is used; what is named by a
 	// control character alone is no tag, and its text belongs to no
 	// property.
-	props := packetProperties("<rdf:RDF><rdf:Description><\x1c>value</\x1c><p\x1cq>w</p\x1cq></rdf:Description></rdf:RDF>", noCut, nil)
+	props := packetProperties("<rdf:RDF><rdf:Description><\x1c>value</\x1c><p\x1cq>w</p\x1cq></rdf:Description></rdf:RDF>", noCut, xmlNote{})
 	if len(props) != 1 || props[0].name != "p\x1cq" || len(props[0].values) != 1 || props[0].values[0] != "w" {
 		t.Fatalf("%+v", props)
 	}
 	var rm removed
-	blocks, _ := xfaValues("<xfa:datasets><xfa:data><f\x1c><a\x01>v\x02</a\x01></f\x1c></xfa:data></xfa:datasets>", map[string]bool{}, noCut, nil, &rm)
+	blocks, _ := xfaValues("<xfa:datasets><xfa:data><f\x1c><a\x01>v\x02</a\x01></f\x1c></xfa:data></xfa:datasets>", map[string]bool{}, noCut, xmlNote{}, &rm)
 	// The two of the field's name and the one of its value.
 	if len(blocks) != 1 || blocks[0].Text != "v" || rm.count() != 3 {
 		t.Errorf("%+v, %d removed", blocks, rm.count())

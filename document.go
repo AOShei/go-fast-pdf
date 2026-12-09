@@ -1101,7 +1101,7 @@ func xfaScripts(f *file.File, catalog syntax.Value) int {
 	}
 	// Nothing of the template is given, so the bounds of the reading cut
 	// nothing of the output.
-	x := &xmlScan{s: src, cut: func(*file.Bound, string, int64, int64) {}, note: xmlNote(f, xfaLabel, src)}
+	x := &xmlScan{s: src, cut: func(*file.Bound, string, int64, int64) {}, note: xmlNote{f, xfaLabel}}
 	defer x.close()
 	n := 0
 	depth := 0 // inside the template element, from 1

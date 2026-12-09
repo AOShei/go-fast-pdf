@@ -1,7 +1,9 @@
 package file
 
 import (
-	"sort"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
@@ -28,10 +30,12 @@ type XMLNotes struct {
 	Lenient int
 }
 
-// NoteXML keeps what the scanner s read of an XML packet of the file,
-// called key, that breaks the rules of XML, under label, what the packet
-// is. A packet read twice (one key) counts the most of any reading.
-func (f *File) NoteXML(label, key string, s *xmlscan.Scanner) {
+// NoteXML keeps what the scanner s read of packet, an XML packet of the
+// file, that breaks the rules of XML, under label, what the packet is. A
+// packet read twice (the same label and text) counts the most of any
+// reading. The packet is known by a hash of its text, which is taken only
+// when there is something to keep: nothing is copied or held.
+func (f *File) NoteXML(label, packet string, s *xmlscan.Scanner) {
 	st := &s.Stats
 	m := st.Malformed
 	lenient := st.Repairs - m[xmlscan.RuleAmpersand] - m[xmlscan.RuleCharRef] - m[xmlscan.RuleEntity] - st.CharRefsReplaced
@@ -39,6 +43,7 @@ func (f *File) NoteXML(label, key string, s *xmlscan.Scanner) {
 	if m.Total() == 0 && lenient == 0 {
 		return
 	}
+	key := label + "\x00" + strconv.FormatUint(fnv64a(packet), 16)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.xmlNotes == nil {
@@ -58,6 +63,9 @@ func (f *File) NoteXML(label, key string, s *xmlscan.Scanner) {
 func (f *File) XMLNotes() []XMLNotes {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.xmlNotes) == 0 {
+		return nil
+	}
 	by := map[string]*XMLNotes{}
 	for _, n := range f.xmlNotes {
 		x := by[n.label]
@@ -72,6 +80,16 @@ func (f *File) XMLNotes() []XMLNotes {
 	for _, x := range by {
 		out = append(out, *x)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	slices.SortFunc(out, func(a, b XMLNotes) int { return strings.Compare(a.Label, b.Label) })
 	return out
+}
+
+// fnv64a is the 64-bit FNV-1a hash of s, without copying s.
+func fnv64a(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h
 }

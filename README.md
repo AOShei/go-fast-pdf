@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.11.2 (2026-12-04), on go-fast-core v0.4.5 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.12.0 (2026-12-08), on go-fast-core v0.5.0 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed
@@ -479,7 +479,9 @@ file can be read from many goroutines, and the result is the same for any number
 - **Images** - JBIG2 images are listed without their data, as are images that cannot be made PNG:
   samples of other than 1, 2, 4, 8 or 16 bits, samples of 1, 2 or 4 bits under the TIFF predictor, a Pattern colour space, inks whose function cannot be
   read or would take too long, damaged data; the warning `image.unsupported_encoding` says why. CMYK is made RGB without a colour profile,
-  and CalRGB is read as RGB, so their colours are near but not as a profile would make them. JPEG and JPEG 2000 are handed on without their masks
+  and CalRGB is read as RGB, so their colours are near but not as a profile would make them. A sampled function (type 0) that asks for
+  cubic interpolation (`/Order 3`), in the function of a Separation or DeviceN colour space, is interpolated linearly, so the colours
+  it gives can differ a little from those of a viewer that interpolates it as a cubic. JPEG and JPEG 2000 are handed on without their masks
 - **Tagged PDF** - of the structure tree, headings, tables, lists, the descriptions of figures, where its
   paragraphs (P) end and the identifiers of its elements are read, and its order where the white space of
   a page leaves the order open; where white space separates blocks it decides, so a text box that a word

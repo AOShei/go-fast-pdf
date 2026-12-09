@@ -606,11 +606,19 @@ func (d *Document) noteCuts(s *xmlscan.Scanner) {
 
 // XMLCuts returns what the bounds of the XML scanner cut of the parts
 // that belong to no page and have been read so far, and what it read
-// past in them that breaks a rule of XML (its Malformed).
+// past in them that breaks a rule of XML (its Malformed), with what
+// go-fast-core's package read itself breaks of those rules: the table of
+// content types and the relationships parts read so far, a page's too
+// (opc's Package.Malformed).
 func (d *Document) XMLCuts() xmlscan.Stats {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.xmlCuts
+	st := d.xmlCuts
+	d.mu.Unlock()
+	if d.pkg != nil {
+		m := d.pkg.Malformed()
+		st.Malformed.Add(&m)
+	}
+	return st
 }
 
 // addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts), and

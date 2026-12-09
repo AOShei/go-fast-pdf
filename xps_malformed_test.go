@@ -1,6 +1,7 @@
 package gofastpdf_test
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 
@@ -40,4 +41,15 @@ func TestXPSMalformedXML(t *testing.T) {
 	}
 	wantBlocks(t, &broken.Parts[0], "paragraph: The text of the page.")
 	wantBlocks(t, &well.Parts[0], "paragraph: The text of the page.")
+
+	// The relationships part go-fast-core's package reads itself is
+	// counted on the document too.
+	pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, text))
+	pkg.Add("_rels/.rels", bytes.Replace(pkg.Get("_rels/.rels"), []byte(`</Relationships>`), []byte(`]]></Relationships>`), 1))
+	rels := xpsExtract(t, nil, pkg.Bytes())
+	w, ok = warning(rels.Warnings, gofastcore.WarnInputRepaired)
+	if want := `1 place breaks the rules of XML, read as written: 1 "]]>" in text`; !ok || w.Message != want || w.Severity != gofastcore.SeverityWarning {
+		t.Errorf("relationships: %+v, want %q", rels.Warnings, want)
+	}
+	wantBlocks(t, &rels.Parts[0], "paragraph: The text of the page.")
 }

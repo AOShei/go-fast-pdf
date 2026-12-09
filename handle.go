@@ -480,6 +480,9 @@ func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	if st.budget > 0 {
 		w.limit = st.budget
 	}
+	// Its text is wanted, also when the limit on text cut it: that limit
+	// ended the document at this page, not before it.
+	w.textEnd = nil
 	out.textTicket.Done()
 	*out = st.f.readPage(out.part.Number-1, w, nil)
 	st.budget = -1
@@ -679,8 +682,9 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 	workers = min(workers, pages)
 
 	// The page being read is abandoned when the context ends.
-	var stop, textDone atomic.Bool
-	wp.stop, wp.textDone = &stop, &textDone
+	var stop atomic.Bool
+	var textEnd atomic.Int64
+	wp.stop, wp.textEnd = &stop, &textEnd
 	w := *wp
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -697,7 +701,9 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			textDone.Store(textDone.Load() || out.textCut)
+			if out.textCut {
+				extract.EndText(&textEnd, out.part.Number)
+			}
 			if !fn(&out) {
 				return nil
 			}
@@ -771,9 +777,13 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 			return ctx.Err()
 		}
 		head++
+		// Said before the pages that wait for the pools go on, so that
+		// they see it (extract.Options.TextEnd).
+		if out.textCut {
+			extract.EndText(&textEnd, out.part.Number)
+		}
 		pool.Head(head)
 		texts.Head(head)
-		textDone.Store(textDone.Load() || out.textCut)
 		if err := ctx.Err(); err != nil {
 			return err
 		}

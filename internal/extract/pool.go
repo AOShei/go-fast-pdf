@@ -74,24 +74,39 @@ type Ticket struct {
 
 // take takes n bytes, waiting while the pool has less unless the page is
 // the head. It reports false, and takes nothing, once the pool is closed:
-// the reading has ended, and the page is to be abandoned.
-func (t *Ticket) take(n int64) bool {
+// the reading has ended, and the page is to be abandoned. It takes
+// nothing, and reports true, once ended (nil for never) says that the
+// page needs none (Options.TextEnd), which wake makes it look at again.
+func (t *Ticket) take(n int64, ended func() bool) bool {
 	if t == nil || n <= 0 {
 		return true
 	}
 	p := t.p
 	p.mu.Lock()
-	for p.left < n && p.head != t.page && !p.closed {
+	for p.left < n && p.head != t.page && !p.closed && (ended == nil || !ended()) {
 		p.cond.Wait()
 	}
 	if p.closed {
 		p.mu.Unlock()
 		return false
 	}
+	if ended != nil && ended() {
+		p.mu.Unlock()
+		return true
+	}
 	p.left -= n
 	p.mu.Unlock()
 	t.held += n
 	return true
+}
+
+// wake makes the pages that wait look again at what ends their waiting.
+func (t *Ticket) wake() {
+	if t != nil {
+		t.p.mu.Lock()
+		t.p.mu.Unlock()
+		t.p.cond.Broadcast()
+	}
 }
 
 // give gives back n of the bytes taken.

@@ -463,3 +463,41 @@ func TestTextLimitCountsBlocksWithoutText(t *testing.T) {
 		t.Errorf("without image blocks: %d parts, %v", len(doc.Parts), doc.Warnings)
 	}
 }
+
+// The address of an image that is a link (Image.Href) counts against the
+// limit on text, as the addresses of spans and of cells do: a page of
+// images under one link with a long address is cut where their addresses
+// fill the limit.
+func TestTextLimitCountsImageHrefs(t *testing.T) {
+	const images = 10
+	href := "https://example.com/" + strings.Repeat("a", 980)
+	link := "<< /Type /Annot /Subtype /Link /Rect [300 500 350 550] /A << /S /URI /URI (" + href + ") >> >>"
+	page := synthPage{Content: strings.Repeat("q 50 0 0 50 300 500 cm /I Do Q\n", images), Resources: "/XObject << /I 1 0 R >>"}
+	plain := synthDoc{Objects: []string{grayImage}, Pages: []synthPage{page}}
+	page.Extra = "/Annots [2 0 R]"
+	linked := synthDoc{Objects: []string{grayImage, link}, Pages: []synthPage{page}}
+	// Room for five images with their address; ten without it.
+	limit := int64(5*(cost+len(href)) + 100)
+	count := func(doc *gofastcore.Document) (n, linked int) {
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindImage {
+				n++
+				if b.Image != nil && b.Image.Href == href {
+					linked++
+				}
+			}
+		}
+		return n, linked
+	}
+	for _, workers := range []int{1, 4} {
+		opts := &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxTextBytes: limit}}
+		doc := mustExtract(t, linked.bytes(), opts)
+		if n, l := count(doc); n != 5 || l != 5 || !limitWarning(doc.Parts[0].Warnings) || !limitWarning(doc.Warnings) {
+			t.Errorf("%d workers, linked: %d images, %d with the address; warnings %v", workers, n, l, doc.Parts[0].Warnings)
+		}
+		doc = mustExtract(t, plain.bytes(), opts)
+		if n, l := count(doc); n != images || l != 0 || limitWarning(doc.Parts[0].Warnings) || limitWarning(doc.Warnings) {
+			t.Errorf("%d workers, without the link: %d images, %d with an address; warnings %v", workers, n, l, doc.Parts[0].Warnings)
+		}
+	}
+}

@@ -198,7 +198,7 @@ type furnitureWindow struct {
 	// laid out (pageOut.textCut) is pushed: the document ends with it.
 	// The pages after it still wait here, so that it is handed on when
 	// it would have been, but nothing of them is compared: whether they
-	// have text depends on when they were read (want.textDone).
+	// have text depends on when they were read (want.textEnd).
 	cut bool
 	// firstLater is set while the marks of the first page are not read:
 	// they are when a second page comes.

@@ -12,8 +12,11 @@ use all the memory of its machine, or to return something other than what the fi
 The library
 
 - **runs nothing that a file contains.** JavaScript, actions and launch commands are not run, evaluated or
-  followed. Their presence is reported as the warning `input.active_content`, and the text of a script is
-  extracted as a code block whose `Attrs["stored"]` is `macro`, so that a consumer can see what it is.
+  followed. Their presence is reported as the warning `input.active_content`, and the text of a script, and
+  what a launch would start, is extracted as a code block whose `Attrs["stored"]` is `macro`, so that a
+  consumer can see what it is. The scripts of an XFA form's template are not read; they are counted in
+  `input.unread_content`, as are a script whose stream cannot be decoded whole and a launch that names what
+  it starts by other than text.
 - **reads the metadata packet and the data of an XFA form as text and nothing more.** It is XML: tags, attributes, text and the five
   entities of XML are read, by the scanner of go-fast-core that the go-fast libraries share. No schema, no entity of the file's
   making, nothing fetched.

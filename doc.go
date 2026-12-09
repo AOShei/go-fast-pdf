@@ -395,11 +395,17 @@
 //
 //   - A script that an action of a page or of an annotation on it would
 //     run is a code block on that page, after its other blocks: stored
-//     "macro", with Language "javascript".
+//     "macro", with Language "javascript". So is what a Launch action
+//     would start or open, without a language: a line for each of its
+//     file (F), the entries of its parameters for Windows (Win: F, D, O,
+//     P) and those for other systems (Mac, Unix), as "Launch" and the
+//     keys, then the value ("Launch Win P: /c calc"). Of a script whose
+//     stream could not be decoded whole, what was decoded is given.
 //   - What belongs to the file and to no page is in one part of kind
 //     stored, after the pages and numbered after them: the scripts that
-//     the document names or that its own actions and its form would run
-//     ("macro", with the name the document gives a script); entries of
+//     the document names or that its own actions and its form would run,
+//     and what their Launch actions would start ("macro", with the name
+//     the document gives a script); entries of
 //     the document information other than the standard ones
 //     ("custom_property", as "name: value", with the name in
 //     Attrs["name"]); what the metadata packet says that Metadata does
@@ -413,7 +419,8 @@
 //     there and not said again. The template of the form, its captions
 //     and its static text, is not read: a static form draws them on its
 //     pages, where they are read; that of a dynamic form is counted in
-//     input.unread_content.
+//     input.unread_content, and so are the scripts of the template of
+//     either.
 //   - What follows the last %%EOF of the file, padding aside, when it is
 //     text: UTF-8, or Latin-1 without control characters ("after_end").
 //     An update added to a file ends in a %%EOF of its own, so only what
@@ -580,7 +587,7 @@
 //     that covers the image by the rule that makes a word its text (of
 //     several, the one that covers the most of it). An XPS image is a
 //     link when the path that draws it, or what is around it, names an
-//     address.
+//     address. Its address counts against Limits.MaxTextBytes too.
 //
 // # Text
 //
@@ -756,12 +763,18 @@
 //	                          different objects; the table's is read
 //	input.active_content      JavaScript (in the name tree, on opening
 //	                          or closing, on a page, a link or a form
-//	                          field) or an action that starts a program.
+//	                          field, and that of an action that plays a
+//	                          rendition) or an action that starts a
+//	                          program.
 //	                          The message, worded by go-fast-core's
 //	                          ActiveContentMessage, counts the scripts
-//	                          (read as text into the stored part, or on
-//	                          their page) and the Launch actions, each
-//	                          once however often it is named
+//	                          and the Launch actions (read as text into
+//	                          the stored part, or on their page), each
+//	                          once however often it is named; a script
+//	                          whose stream could not be decoded whole and
+//	                          a launch that names what it starts by other
+//	                          than text are counted apart, and in
+//	                          input.unread_content too
 //	input.external_reference  a stream or an image whose data is in
 //	                          another file, a page of another document
 //	                          shown in this one, an action that goes to
@@ -783,8 +796,13 @@
 //	                          "audio or video clip", as go-fast-ooxml and
 //	                          go-fast-msbin name one), a RichMedia
 //	                          annotation, a 3D annotation ("3D model"),
-//	                          and the template of a dynamic XFA form, one
-//	                          whose catalog says NeedsRendering true. The
+//	                          the template of a dynamic XFA form, one
+//	                          whose catalog says NeedsRendering true, and
+//	                          each script of the template of an XFA form,
+//	                          static or dynamic, with code in it, a
+//	                          script whose stream could not be decoded
+//	                          whole, and a Launch action that names what
+//	                          it starts by other than text. The
 //	                          message, worded by go-fast-core's
 //	                          UnreadContentMessage, gives each kind with
 //	                          how many there are; each annotation counts

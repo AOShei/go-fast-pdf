@@ -976,14 +976,19 @@ const textChunk = 64 << 10
 // not the first of those read side by side waits for it; if the reading
 // has ended, the page is abandoned.
 func (in *interp) holdText() {
-	if in.opts.TextDone != nil && in.opts.TextDone.Load() {
+	if in.textEnded() {
 		in.full = true
 		return
 	}
 	cost := int64(len(in.text)) + int64(len(in.runs))*gofastcore.BlockCost
 	n := max(cost-in.textHeld, textChunk)
-	if !in.opts.TextTicket.take(n) {
+	if !in.opts.TextTicket.take(n, in.textEnded) {
 		in.stopped = true
+		in.full = true
+		return
+	}
+	if in.textEnded() {
+		// The limit ended the document while the page waited.
 		in.full = true
 		return
 	}
@@ -1000,6 +1005,10 @@ func (in *interp) tooMuchText() {
 	in.full = true
 	if in.overText(0) || len(in.runs) < maxRunsPerPage && len(in.text) <= maxTextPerPage {
 		in.res.TextCut = true
+		// The document ends here: the pages after this one, read at the
+		// same time, stop collecting text now.
+		EndText(in.opts.TextEnd, in.pageNumber)
+		in.opts.TextTicket.wake()
 		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			gofastcore.TextLimitMessage("the page has more text than the limit holds, with BlockCost for each piece of it; the rest of it is not read"))
 		return

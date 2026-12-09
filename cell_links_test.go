@@ -159,3 +159,69 @@ func TestCellLinksXPS(t *testing.T) {
 	doc = xpsExtract(t, nil, data)
 	wantCellLinks(t, doc)
 }
+
+// A tagged table that is no table on its page (its rows hold no cells,
+// its grid is larger than a table may be, or its cells are not where the
+// grid says) is paragraphs, laid out as the page sets them: a link over
+// a cell's text is a span of the paragraph, as anywhere else. Without
+// the link the paragraphs are the same, with no link.
+func TestCellLinksTaggedFallback(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(d *synthDoc)
+	}{
+		{"rows without cells", func(d *synthDoc) {
+			for _, i := range []int{8, 9, 10, 11, 12} {
+				d.Objects[i] = strings.Replace(strings.Replace(d.Objects[i], "/S /TD", "/S /P", 1), "/S /TH", "/S /P", 1)
+			}
+		}},
+		{"a grid too large", func(d *synthDoc) {
+			d.Objects[12] = strings.Replace(d.Objects[12], "/ColSpan 2", "/ColSpan 1024 /RowSpan 1024", 1)
+		}},
+		{"cells out of place", func(d *synthDoc) {
+			// The second row's "1" and the merged cell above the header.
+			d.Pages[0].Content = strings.Replace(d.Pages[0].Content, "300 660 Td (1)", "300 690 Td (1)", 1)
+			d.Pages[0].Content = strings.Replace(d.Pages[0].Content, "72 636 Td", "72 700 Td", 1)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			read := func(links bool) *gofastcore.Document {
+				d := tableDoc()
+				d.Objects = append([]string{}, d.Objects...)
+				d.Pages = append([]synthPage{}, d.Pages...)
+				c.edit(&d)
+				if links {
+					// "alpha" is set at 72, 660, 30 wide.
+					d.Objects = append(d.Objects, linkAnnot(70, 656, 104, 670, "https://example.com/alpha"))
+					d.Pages[0].Extra += fmt.Sprintf(" /Annots [%d 0 R]", len(d.Objects))
+				}
+				return mustExtract(t, d.bytes(), spansOn)
+			}
+			doc, plain := read(true), read(false)
+			var got []string
+			for _, b := range doc.Parts[0].Blocks {
+				if b.Kind == gofastcore.KindTable {
+					t.Fatalf("a table:\n%s", tablesOf(doc.Parts[0]))
+				}
+				for _, sp := range b.Spans {
+					if sp.Href != "" {
+						got = append(got, fmt.Sprintf("%s -> %s", b.Text[sp.Start:sp.End], sp.Href))
+					}
+				}
+			}
+			if strings.Join(got, "\n") != "alpha -> https://example.com/alpha" {
+				t.Errorf("links %q:\n%s", got, tablesOf(doc.Parts[0]))
+			}
+			if a, b := tablesOf(plain.Parts[0]), tablesOf(doc.Parts[0]); a != b || !strings.Contains(a, "alpha") {
+				t.Errorf("the blocks differ:\n%s\n%s", a, b)
+			}
+			for _, b := range plain.Parts[0].Blocks {
+				for _, sp := range b.Spans {
+					if sp.Href != "" {
+						t.Errorf("a link without one: %q %+v", b.Text, sp)
+					}
+				}
+			}
+		})
+	}
+}

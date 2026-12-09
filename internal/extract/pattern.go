@@ -186,7 +186,7 @@ func (in *interp) mayDrawImage(stm syntax.Value, depth int) (may bool) {
 		in.cellBuf = make([]byte, 0, 4096)
 	}
 	most := in.f.Limits().MaxStreamBytes
-	if !in.opts.Ticket.take(most) {
+	if !in.opts.Ticket.take(most, nil) {
 		in.stopped = true
 		return true
 	}

@@ -12,8 +12,9 @@ import (
 // kinds that are not read, once for each annotation or form, worded by
 // core's UnreadContentMessage: a sound, a movie, a screen annotation that
 // plays a rendition, a RichMedia and a 3D annotation, the template of a
-// dynamic XFA form. The same with one worker and several, and through a
-// handle with each page read twice.
+// dynamic XFA form, the scripts of the template of an XFA form. The same
+// with one worker and several, and through a handle with each page read
+// twice.
 func TestUnreadContent(t *testing.T) {
 	annot := func(subtype, rest string) string {
 		return "<< /Type /Annot /Subtype /" + subtype + " /Rect [72 600 200 650] " + rest + " >>"
@@ -28,6 +29,16 @@ func TestUnreadContent(t *testing.T) {
 	xfa := func(catalog string) synthDoc {
 		return synthDoc{Objects: []string{template}, Catalog: catalog, Pages: []synthPage{{Content: visibleLines}}}
 	}
+	// A template with two scripts with code and one without, and a whole
+	// form whose config packet has a script element of options, not code.
+	scripted := `<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1"><field name="a">` +
+		`<event activity="click"><script contentType="application/x-javascript">app.alert(1);</script></event>` +
+		`<calculate><script>Sum(b, c)</script></calculate><validate><script> </script></validate><script/></field></subform></template>`
+	scripts := func(catalog string) synthDoc {
+		return synthDoc{Objects: []string{pdftest.Stream("", scripted)}, Catalog: catalog, Pages: []synthPage{{Content: visibleLines}}}
+	}
+	whole := pdftest.Stream("", `<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config xmlns="http://www.xfa.org/schema/xci/3.0/">`+
+		`<acrobat><script><runScripts>both</runScripts></script></acrobat></config>`+scripted+`</xdp:xdp>`)
 	for _, c := range []struct {
 		name string
 		doc  synthDoc
@@ -72,6 +83,13 @@ func TestUnreadContent(t *testing.T) {
 		{"a static XFA form that says so", xfa("/NeedsRendering false /AcroForm << /Fields [] /XFA [(template) 1 0 R] >>"), ""},
 		{"an XFA form without a template", xfa("/NeedsRendering true /AcroForm << /Fields [] /XFA [(datasets) 1 0 R] >>"), ""},
 		{"NeedsRendering without a form", xfa("/NeedsRendering true"), ""},
+		{"a static XFA form with scripts", scripts("/AcroForm << /Fields [] /XFA [(template) 1 0 R] >>"), "2 XFA form scripts"},
+		{"a dynamic XFA form with scripts", scripts("/NeedsRendering true /AcroForm << /Fields [] /XFA [(template) 1 0 R] >>"),
+			"2 XFA form scripts, 1 XFA form template (dynamic form text not read)"},
+		{"an XFA form in one stream with scripts", synthDoc{Objects: []string{whole}, Catalog: "/AcroForm << /Fields [] /XFA 1 0 R >>",
+			Pages: []synthPage{{Content: visibleLines}}}, "2 XFA form scripts"},
+		{"scripts in the form's data, not its template", synthDoc{Objects: []string{pdftest.Stream("", scripted)},
+			Catalog: "/AcroForm << /Fields [] /XFA [(datasets) 1 0 R] >>", Pages: []synthPage{{Content: visibleLines}}}, ""},
 		{"of every kind", synthDoc{Objects: []string{sound, template},
 			Catalog: "/NeedsRendering true /AcroForm << /Fields [] /XFA [(template) 2 0 R] >>",
 			Pages: []synthPage{

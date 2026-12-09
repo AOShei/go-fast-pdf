@@ -419,14 +419,25 @@ func (pt *pageTables) fill(blocks []gofastcore.Block, lay *layout.Result) {
 		j++
 		if !pt.table(b, t, lay.CellText, lay.CellBox, lay.CellHref) {
 			// No grid to give: the text of its cells, row by row, as a
-			// paragraph.
-			var rows []string
+			// paragraph, and a cell that links somewhere a span over its
+			// text. (The grids that the tree and XPS story fragments give
+			// are bounded before the page is laid out, so that a table
+			// always has one; this keeps the text and the links if not.)
+			var sb strings.Builder
+			var spans []gofastcore.Span
 			for c, tc := range pt.cellTable {
-				if tc == t && lay.CellText[c] != "" {
-					rows = append(rows, lay.CellText[c])
+				if tc != t || lay.CellText[c] == "" {
+					continue
 				}
+				if sb.Len() > 0 {
+					sb.WriteByte('\n')
+				}
+				if c < len(lay.CellHref) && lay.CellHref[c] != "" {
+					spans = append(spans, gofastcore.Span{Start: sb.Len(), End: sb.Len() + len(lay.CellText[c]), Href: lay.CellHref[c]})
+				}
+				sb.WriteString(lay.CellText[c])
 			}
-			b.Kind, b.Text, b.Table = gofastcore.KindParagraph, strings.Join(rows, "\n"), nil
+			b.Kind, b.Text, b.Table, b.Spans = gofastcore.KindParagraph, sb.String(), nil, spans
 		}
 	}
 }

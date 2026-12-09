@@ -63,11 +63,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # linux/amd64, linux/arm64, darwin/arm64 and windows/amd64.
-        # A pull request runs every system; a push to main (a merge) runs
-        # Linux only, to test the merged code without waiting again for
-        # macOS and Windows runners.
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "ubuntu-24.04-arm"]') || fromJSON('["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]') }}
+        # linux/amd64, linux/arm64 and windows/amd64. A pull request runs
+        # Linux and Windows; a push to main (a merge) runs Linux only, to
+        # test the merged code without waiting again for a Windows runner.
+        # darwin/arm64 runs in macos.yml, which ci-ok does not wait for.
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "ubuntu-24.04-arm"]') || fromJSON('["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]') }}
         go: ['1.26.x', stable]
     runs-on: ${{ matrix.os }}
     steps:
@@ -76,7 +76,7 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       # The reference tools make the differential checks run. Without them
-      # those checks are skipped, as on macOS and Windows.
+      # those checks are skipped, as on Windows (and on macOS, in macos.yml).
       - name: Install poppler and qpdf
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils qpdf

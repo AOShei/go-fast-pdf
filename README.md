@@ -452,8 +452,10 @@ file can be read from many goroutines, and the result is the same for any number
   the 14 public files of the shared go-fast corpus (3 of them held out, 3 encrypted and refused), the
   words of those that are read compared with what PyMuPDF reads, run as a separate program; the public
   files cut short and with bytes changed, 1,600 copies.
-- **Every change of code** runs on linux/amd64, linux/arm64, darwin/arm64 and windows/amd64 under the race
-  detector, and as a 32-bit build. The tests run over 90 percent of the statements. A change of documents
+- **Every change of code** runs on linux/amd64, linux/arm64 and windows/amd64 under the race detector, and
+  as a 32-bit build; darwin/arm64 runs the tests too, for each pull request and every night on main, in a
+  check of its own that does not hold a merge back, as GitHub's macOS runners can be slow to come. The
+  tests run over 90 percent of the statements. A change of documents
   alone, as the pull request of a release is, runs the lint only: the code under it passed as the change before it.
 
 ## Limitations

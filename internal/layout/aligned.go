@@ -819,6 +819,13 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 		}
 	}
 	t.RowLocs = rowLocs(heights, bl.x0, bl.x1)
+	// Where the cells link to (celllinks.go).
+	hrefs := b.cellLinks(len(grid)*cols, func(k int, fn func(gofastcore.Rect)) {
+		for _, s := range grid[k/cols].cells[k%cols].segs {
+			b.segWords(s, fn)
+		}
+	})
+	tableCellLinks(t, hrefs, func(k int) (int, int) { return k / cols, k % cols })
 	return bl, 0, true
 }
 

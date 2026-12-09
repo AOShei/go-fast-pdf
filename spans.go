@@ -117,7 +117,7 @@ func cutSpans(b *gofastcore.Block, n int) {
 
 // blockBytes is what a block takes from the limit on text: its cost, its
 // text, its marker, the targets of its links, its anchor and the cells
-// of its table.
+// of its table, with the targets of their links.
 func blockBytes(b *gofastcore.Block) int {
 	n := gofastcore.BlockCost + len(b.Text) + len(b.Marker) + len(b.Loc.Anchor)
 	if t := b.Table; t != nil {
@@ -129,6 +129,11 @@ func blockBytes(b *gofastcore.Block) int {
 	}
 	for i := range b.Spans {
 		n += len(b.Spans[i].Href)
+	}
+	if t := b.Table; t != nil {
+		for i := range t.Cells {
+			n += len(t.Cells[i].Href)
+		}
 	}
 	return n
 }

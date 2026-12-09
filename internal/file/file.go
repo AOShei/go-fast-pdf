@@ -160,7 +160,10 @@ type File struct {
 	// hybrid holds, while the cross-reference stream of a hybrid section
 	// is read, where the section's table puts each object it has in use;
 	// disagree counts the objects the stream puts elsewhere (Disagree).
-	hybrid   map[int64]entry
+	hybrid map[int64]entry
+	// xmlNotes are what the XML packets read break of the rules of XML,
+	// by packet (NoteXML), under mu.
+	xmlNotes map[string]*xmlNoted
 	disagree int
 
 	mu sync.Mutex

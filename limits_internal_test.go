@@ -406,7 +406,7 @@ func TestLimitXML(t *testing.T) {
 	}
 	bag := "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><rdf:Description><dc:subject><rdf:Bag>" +
 		strings.Repeat("<rdf:li>k</rdf:li>", maxXMPValues+5) + "</rdf:Bag></dc:subject></rdf:Description></rdf:RDF>"
-	packetProperties(bag, warn)
+	packetProperties(bag, warn, nil)
 	if !has("values") {
 		t.Errorf("values: %v", got)
 	}
@@ -415,7 +415,7 @@ func TestLimitXML(t *testing.T) {
 		fmt.Fprintf(&attrs, " x:a%d=\"v\"", i)
 	}
 	got = nil
-	packetProperties("<rdf:RDF><rdf:Description"+attrs.String()+"/></rdf:RDF>", warn)
+	packetProperties("<rdf:RDF><rdf:Description"+attrs.String()+"/></rdf:RDF>", warn, nil)
 	if !has("attributes") {
 		t.Errorf("attributes: %v", got)
 	}
@@ -424,7 +424,7 @@ func TestLimitXML(t *testing.T) {
 		fmt.Fprintf(&props, "<x:p%d>v</x:p%d>", i, i)
 	}
 	got = nil
-	packetProperties("<rdf:RDF><rdf:Description>"+props.String()+"</rdf:Description></rdf:RDF>", warn)
+	packetProperties("<rdf:RDF><rdf:Description>"+props.String()+"</rdf:Description></rdf:RDF>", warn, nil)
 	if !has("properties") {
 		t.Errorf("properties: %v", got)
 	}
@@ -433,23 +433,23 @@ func TestLimitXML(t *testing.T) {
 		fmt.Fprintf(&many, "<x:q%d><rdf:Bag>%s</rdf:Bag></x:q%d>", i, strings.Repeat("<rdf:li>k</rdf:li>", maxXMPTotal/4), i)
 	}
 	got = nil
-	packetProperties("<rdf:RDF><rdf:Description>"+many.String()+"</rdf:Description></rdf:RDF>", warn)
+	packetProperties("<rdf:RDF><rdf:Description>"+many.String()+"</rdf:Description></rdf:RDF>", warn, nil)
 	if !has("values of the metadata packet past 65536") || has("values of one property") {
 		t.Errorf("all the values: %v", got)
 	}
 	got = nil
-	packetProperties("<rdf:RDF><rdf:Description>"+strings.Repeat("<x:p>v</x:p>", 10)+"</rdf:Description></rdf:RDF>", warn)
+	packetProperties("<rdf:RDF><rdf:Description>"+strings.Repeat("<x:p>v</x:p>", 10)+"</rdf:Description></rdf:RDF>", warn, nil)
 	if len(got) != 0 {
 		t.Errorf("under the bounds: %v", got)
 	}
 
 	got = nil
-	xfaValues("<xfa:datasets><xfa:data><f>"+strings.Repeat("a<b/>", maxXFAPieces+5)+"</f></xfa:data></xfa:datasets>", map[string]bool{}, warn, nil)
+	xfaValues("<xfa:datasets><xfa:data><f>"+strings.Repeat("a<b/>", maxXFAPieces+5)+"</f></xfa:data></xfa:datasets>", map[string]bool{}, warn, nil, nil)
 	if !has("pieces of text") {
 		t.Errorf("pieces: %v", got)
 	}
 	got = nil
-	xfaValues("<xfa:datasets><xfa:data>"+strings.Repeat("<n>", maxXFADepth+5)+"v"+strings.Repeat("</n>", maxXFADepth+5)+"</xfa:data></xfa:datasets>", map[string]bool{}, warn, nil)
+	xfaValues("<xfa:datasets><xfa:data>"+strings.Repeat("<n>", maxXFADepth+5)+"v"+strings.Repeat("</n>", maxXFADepth+5)+"</xfa:data></xfa:datasets>", map[string]bool{}, warn, nil, nil)
 	if !has("data has more than 64 levels") {
 		t.Errorf("nesting: %v", got)
 	}

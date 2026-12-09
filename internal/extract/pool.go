@@ -103,9 +103,11 @@ func (t *Ticket) take(n int64, ended func() bool) bool {
 // wake makes the pages that wait look again at what ends their waiting.
 func (t *Ticket) wake() {
 	if t != nil {
+		// Under the lock, so that a page that has just found nothing to
+		// end its waiting is waiting already.
 		t.p.mu.Lock()
-		t.p.mu.Unlock()
 		t.p.cond.Broadcast()
+		t.p.mu.Unlock()
 	}
 }
 

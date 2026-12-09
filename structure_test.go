@@ -403,8 +403,10 @@ func TestActiveContentCount(t *testing.T) {
 		{"scripts of the name tree", synthDoc{Objects: []string{js},
 			Catalog: "/Names << /JavaScript << /Names [(a) 1 0 R (b) " + js + "] >> >> /OpenAction 1 0 R",
 			Pages:   []synthPage{{Content: visibleLines}}}, script(2)},
+		{"the script of a rendition action that plays a clip", synthDoc{Pages: []synthPage{{Content: visibleLines,
+			Extra: "/Annots [" + link("<< /S /Rendition /OP 0 /R << /S /MR >> /JS (play\\(\\)) >>") + "]"}}}, script(1)},
 		{"a script and two programs", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(js) + link(launch) + link(launch) + "]"}}},
-			"2 actions that start a program or open a file, 1 script (read as text into the stored part); none of it is run"},
+			"2 actions that start a program or open a file (read as text into the stored part), 1 script (read as text into the stored part); none of it is run"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			data := c.doc.bytes()
@@ -451,6 +453,7 @@ func TestActiveContentAndExternalReferences(t *testing.T) {
 		{"JavaScript when the document closes", synthDoc{Catalog: "/AA << /WC << /S /JavaScript /JS (x) >> >>", Pages: []synthPage{{Content: visibleLines}}}, true, false},
 		{"JavaScript when a page opens", synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/AA << /O << /S /JavaScript /JS (x) >> >>"}}}, true, false},
 		{"JavaScript on a link", annot("<< /S /JavaScript /JS (x) >>"), true, false},
+		{"JavaScript of a rendition action", annot("<< /S /Rendition /OP 0 /JS (x) >>"), true, false},
 		{"JavaScript after a link's action", annot("<< /S /URI /URI (http://example.com/) /Next << /S /JavaScript /JS (x) >> >>"), true, false},
 		{"JavaScript in a list of next actions", annot("<< /S /URI /URI (http://example.com/) /Next [<< /S /Named /N /NextPage >> << /S /JavaScript /JS (x) >>] >>"), true, false},
 		{"JavaScript on a form field", synthDoc{
@@ -488,18 +491,27 @@ func TestActiveContentAndExternalReferences(t *testing.T) {
 					t.Errorf("text %q", got)
 				}
 				// A script is read as text, never run: a code block, on its
-				// page or in the stored part, with no display reason.
-				scripts := 0
+				// page or in the stored part, with no display reason; so is
+				// what a launch would start, without a language.
+				scripts, launches := 0, 0
 				for _, b := range doc.AllBlocks() {
 					if b.Kind == gofastcore.KindCode {
-						scripts++
-						if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Display != 0 || b.Language != "javascript" {
+						launch := strings.HasPrefix(b.Text, "Launch ")
+						if launch {
+							launches++
+						} else {
+							scripts++
+						}
+						if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Display != 0 || (b.Language == "javascript") == launch {
 							t.Errorf("a script: %+v", b)
 						}
 					}
 				}
 				if js := strings.Contains(c.name, "JavaScript") && !strings.Contains(c.name, "empty"); js != (scripts > 0) {
 					t.Errorf("%d scripts", scripts)
+				}
+				if launch := strings.Contains(c.name, "program started"); launch != (launches > 0) {
+					t.Errorf("%d launches", launches)
 				}
 			}
 		})
@@ -630,5 +642,74 @@ func TestAttachmentOrigins(t *testing.T) {
 		if o := got["inner.pdf"]; o == nil || o.Part != 0 || o.Loc.BBox != (gofastcore.Rect{}) {
 			t.Errorf("inner.pdf, attached to the document only: origin %+v", o)
 		}
+	}
+}
+
+// TestActiveContentNotReadWhole: what a Launch action would start is read
+// as text (a code block without a language, "Launch" and its keys); a
+// launch that names it by other than text, and a script whose stream
+// cannot be decoded, are active content not read whole, counted in
+// input.unread_content too. What could be decoded of a script is kept.
+func TestActiveContentNotReadWhole(t *testing.T) {
+	link := func(action string) string {
+		return "<< /Type /Annot /Subtype /Link /Rect [72 700 200 730] /A " + action + " >>"
+	}
+	onPage := func(objects []string, action string) synthDoc {
+		return synthDoc{Objects: objects, Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" + link(action) + "]"}}}
+	}
+	damaged := pdftest.Stream("/Filter /FlateDecode", "not deflate data at all")
+	launchText := func(n int) string {
+		return gofastcore.ActiveContentMessage([]gofastcore.Active{{N: n, One: "action that starts a program or opens a file", Stored: true}})
+	}
+	for _, c := range []struct {
+		name           string
+		doc            synthDoc
+		code           []string // the code blocks
+		active, unread string
+	}{
+		{"a launch for Windows", onPage(nil, "<< /S /Launch /Win << /F (cmd.exe) /D (C:\\\\) /O (open) /P (/c calc) >> >>"),
+			[]string{"Launch Win F: cmd.exe\nLaunch Win D: C:\\\nLaunch Win O: open\nLaunch Win P: /c calc"}, launchText(1), ""},
+		{"a launch of a file specification", onPage(nil, "<< /S /Launch /F << /Type /Filespec /F (report.doc) /UF (report.doc) >> /NewWindow true >>"),
+			[]string{"Launch F F: report.doc\nLaunch F UF: report.doc"}, launchText(1), ""},
+		{"a launch whose file is a stream", onPage([]string{damaged}, "<< /S /Launch /F 1 0 R >>"), nil,
+			"1 action that starts a program or opens a file named by other than text; none of it is run",
+			"1 launch action whose target is not text"},
+		{"a launch whose program is text and its parameters not", onPage(nil, "<< /S /Launch /Win << /F (cmd.exe) /P 7 >> >>"),
+			[]string{"Launch Win F: cmd.exe"},
+			"1 action that starts a program or opens a file named by other than text; none of it is run",
+			"1 launch action whose target is not text"},
+		{"a script whose stream is damaged", onPage([]string{damaged}, "<< /S /JavaScript /JS 1 0 R >>"), nil,
+			"1 script whose stream could not be decoded whole; none of it is run",
+			"1 script whose stream could not be decoded whole"},
+		{"a script of the name tree whose stream is damaged", synthDoc{Objects: []string{damaged},
+			Catalog: "/Names << /JavaScript << /Names [(init) << /S /JavaScript /JS 1 0 R >>] >> >>",
+			Pages:   []synthPage{{Content: visibleLines}}}, nil,
+			"1 script whose stream could not be decoded whole; none of it is run",
+			"1 script whose stream could not be decoded whole"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, workers := range []int{1, 4} {
+				doc := mustExtract(t, c.doc.bytes(), &gofastcore.Options{Workers: workers})
+				var code []string
+				for _, b := range doc.AllBlocks() {
+					if b.Kind == gofastcore.KindCode {
+						code = append(code, b.Text)
+						if b.Language != "" || b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro {
+							t.Errorf("a launch block: %+v", b)
+						}
+					}
+				}
+				if strings.Join(code, "|") != strings.Join(c.code, "|") {
+					t.Errorf("workers %d: code %q, want %q", workers, code, c.code)
+				}
+				if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); w.Message != c.active {
+					t.Errorf("workers %d: active %q, want %q", workers, w.Message, c.active)
+				}
+				w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent)
+				if w.Message != c.unread || ok && w.Severity != gofastcore.SeverityWarning {
+					t.Errorf("workers %d: unread %q (%s), want %q", workers, w.Message, w.Severity, c.unread)
+				}
+			}
+		})
 	}
 }

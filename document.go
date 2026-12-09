@@ -157,6 +157,9 @@ func (f *File) describe() *described {
 		if dynamicXFA(in, catalog) {
 			facts.unread.add(place{host: hostXFA}, unreadXFA)
 		}
+		for i := range int64(xfaScripts(in, catalog)) {
+			facts.unread.add(place{host: hostXFAScript, at: i}, unreadXFAScript)
+		}
 		d.active, d.external, d.unread = facts.active, facts.external, facts.unread
 
 		// --- attached files ---
@@ -176,7 +179,9 @@ func (f *File) describe() *described {
 		d.attachments = append(d.attachments, assoc.attachments...)
 
 		// --- what the file holds and shows nowhere ---
-		d.stored, d.storedCut = stored(in, catalog, md, facts.scripts, pk, &f.storedControls)
+		var notWhole []notRead
+		d.stored, d.storedCut = stored(in, catalog, md, facts.scripts, pk, &f.storedControls, &notWhole)
+		notReadWhole(&d.active, &d.unread, notWhole)
 		_, tail, _ := afterEnd(in.AfterEnd())
 		d.afterEnd = int64(tail)
 
@@ -848,6 +853,7 @@ const (
 	hostStream                 // a stream that is no object, on a page (at: the page's number)
 	hostXFA                    // the XFA form of the catalog's AcroForm
 	hostNames                  // a script of the JavaScript name tree written in it (at: its order)
+	hostXFAScript              // a script of the template of the XFA form (at: its order)
 )
 
 // placeKind is what a place points to, for the message.
@@ -930,16 +936,38 @@ func externalMessage(sets ...places) (msg string, ok bool) {
 type activeKind uint8
 
 const (
-	activeScript activeKind = iota // a JavaScript action, or a script the document names
-	activeLaunch                   // a Launch action: it starts a program or opens a file
+	activeScript        activeKind = iota // a JavaScript action, or a script the document names
+	activeLaunch                          // a Launch action: it starts a program or opens a file
+	activeScriptDamaged                   // a script whose stream could not be decoded whole
+	activeLaunchNotText                   // a Launch action that names what it starts by other than text
 	activeKinds
 )
 
-// activeNames name each kind. A script is read as text into the stored
-// part (or onto its page, stored there); a launch is not text.
+// activeNames name each kind. A script, and the instruction of a launch,
+// is read as text into the stored part (or onto its page, stored there);
+// of a script whose stream is damaged, what could be decoded is, and of a
+// launch, what is text: those are counted in input.unread_content too.
 var activeNames = [activeKinds]gofastcore.Active{
-	activeScript: {One: "script", Many: "scripts", Stored: true},
-	activeLaunch: {One: "action that starts a program or opens a file", Many: "actions that start a program or open a file"},
+	activeScript:        {One: "script", Many: "scripts", Stored: true},
+	activeLaunch:        {One: "action that starts a program or opens a file", Many: "actions that start a program or open a file", Stored: true},
+	activeScriptDamaged: {One: "script whose stream could not be decoded whole", Many: "scripts whose streams could not be decoded whole"},
+	activeLaunchNotText: {One: "action that starts a program or opens a file named by other than text", Many: "actions that start a program or open a file named by other than text"},
+}
+
+// notReadWhole marks in as and us the scripts and Launch actions not
+// read whole: active content of their own kind, and unread content.
+func notReadWhole(as *actives, us *unreads, nr []notRead) {
+	for _, n := range nr {
+		a, u := activeScriptDamaged, unreadScript
+		if n.launch {
+			a, u = activeLaunchNotText, unreadLaunch
+		}
+		if *as == nil {
+			*as = actives{}
+		}
+		(*as)[n.at] = a
+		us.add(n.at, u)
+	}
 }
 
 // actives are the places of a document that hold things meant to run,
@@ -976,6 +1004,9 @@ const (
 	unreadRichMedia                   // a RichMedia annotation (Flash, video, 3D, by a player of its own)
 	unread3D                          // a 3D annotation: a model in U3D or PRC
 	unreadXFA                         // the template of a dynamic XFA form
+	unreadXFAScript                   // a script of the template of an XFA form
+	unreadScript                      // a script whose stream could not be decoded whole
+	unreadLaunch                      // a Launch action that names what it starts by other than text
 	unreadKinds
 )
 
@@ -987,6 +1018,9 @@ var unreadNames = [unreadKinds]gofastcore.Unread{
 	unreadRichMedia: {One: "RichMedia annotation", Many: "RichMedia annotations"},
 	unread3D:        {One: "3D model", Many: "3D models"},
 	unreadXFA:       {One: "XFA form template (dynamic form text not read)", Many: "XFA form templates (dynamic form text not read)"},
+	unreadXFAScript: {One: "XFA form script", Many: "XFA form scripts"},
+	unreadScript:    {One: "script whose stream could not be decoded whole", Many: "scripts whose streams could not be decoded whole"},
+	unreadLaunch:    {One: "launch action whose target is not text", Many: "launch actions whose targets are not text"},
 }
 
 // unreads are the places of a document that hold content of a kind that
@@ -1031,6 +1065,75 @@ func unreadAnnot(f *file.File, a syntax.Value, p place, us *unreads) {
 		us.add(p, unreadRichMedia)
 	case "3D":
 		us.add(p, unread3D)
+	}
+}
+
+// xfaScripts counts the scripts of the template of the catalog's XFA
+// form: the script elements with code in them, which a viewer of XFA
+// forms runs when something happens to the form, to calculate a field or
+// to check its value. The template is not read (stored.go reads the
+// form's data), and neither are they. The template is the packet of
+// that name: an element of the stream of the whole form, or the stream
+// that an array of the packets names. One that does not fit the room of
+// the stored part (maxStoredBytes) is not looked at.
+func xfaScripts(f *file.File, catalog syntax.Value) int {
+	xfa := f.Resolve(f.Resolve(catalog.Get("AcroForm")).Get("XFA"))
+	var packet syntax.Value
+	switch xfa.Kind {
+	case syntax.Stream:
+		packet = xfa
+	case syntax.Array:
+		el := xfa.Elems()
+		for i := 0; i+1 < len(el); i += 2 {
+			if name := f.Resolve(el[i]); name.Kind == syntax.String && string(name.Data) == "template" {
+				packet = f.Resolve(el[i+1])
+				break
+			}
+		}
+	}
+	if packet.Kind != syntax.Stream {
+		return 0
+	}
+	r := &reader{f: f, room: maxStoredBytes}
+	src, ok := r.packet(packet)
+	if !ok || !strings.Contains(src, "script") {
+		return 0
+	}
+	// Nothing of the template is given, so the bounds of the reading cut
+	// nothing of the output.
+	x := &xmlScan{s: src, cut: func(*file.Bound, string, int64, int64) {}}
+	defer x.close()
+	n := 0
+	depth := 0 // inside the template element, from 1
+	script, code := false, false
+	for {
+		t := x.next()
+		switch t.kind {
+		case tokEnd:
+			return n
+		case tokOpen:
+			name := local(t.name)
+			switch {
+			case depth == 0:
+				if name == "template" && !t.closed {
+					depth = 1
+				}
+			case !t.closed:
+				depth++
+				script, code = name == "script", false
+			}
+		case tokText:
+			code = code || script && strings.TrimSpace(t.text) != ""
+		case tokClose:
+			if depth == 0 {
+				continue
+			}
+			if script && code {
+				n++
+			}
+			script, code = false, false
+			depth--
+		}
 	}
 }
 
@@ -1103,16 +1206,25 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 	outside := func(k placeKind) { out.external.add(self(), k) }
 	switch f.Resolve(act.Get("S")).NameString() {
 	case "JavaScript":
-		out.active.add(self(), activeScript)
+		p := self()
+		out.active.add(p, activeScript)
 		if len(out.scripts) < maxScripts {
-			out.scripts = append(out.scripts, script{js: act.Get("JS")})
+			out.scripts = append(out.scripts, script{js: act.Get("JS"), at: p})
 		} else {
 			cutDoc(f, boundScripts, 1, 0)
 		}
 	case "Launch":
-		out.active.add(self(), activeLaunch)
+		p := self()
+		out.active.add(p, activeLaunch)
 		if act.Has("F") || act.Has("Win") || act.Has("Mac") || act.Has("Unix") {
-			outside(placeGo)
+			// outside, at the same place.
+			out.external.add(p, placeGo)
+		}
+		// What it would start, read as text as a script is.
+		if len(out.scripts) < maxScripts {
+			out.scripts = append(out.scripts, script{js: raw, at: p, launch: true})
+		} else {
+			cutDoc(f, boundScripts, 1, 0)
 		}
 	case "GoToR":
 		outside(placeGo)
@@ -1126,11 +1238,26 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 		// that annotation, however many actions play in it. One that names
 		// none is counted as itself. An action that only stops, pauses or
 		// resumes a clip, or runs a script, has no rendition.
+		var p place
 		if f.Resolve(act.Get("R")).IsDict() {
 			if an := file.RefNumber(act.Get("AN")); an != 0 {
 				out.unread.add(place{obj: an}, unreadClip)
 			} else {
-				out.unread.add(self(), unreadClip)
+				p = self()
+				out.unread.add(p, unreadClip)
+			}
+		}
+		// Its script (JS, ISO 32000-1, table 214), read as a JavaScript
+		// action's is.
+		if js := f.Resolve(act.Get("JS")); js.Kind == syntax.String || js.Kind == syntax.Stream {
+			if p == (place{}) {
+				p = self()
+			}
+			out.active.add(p, activeScript)
+			if len(out.scripts) < maxScripts {
+				out.scripts = append(out.scripts, script{js: act.Get("JS"), at: p})
+			} else {
+				cutDoc(f, boundScripts, 1, 0)
 			}
 		}
 	case "Sound":

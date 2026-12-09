@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
@@ -65,6 +66,10 @@ func inside(q *[8]float64, x, y float64) bool {
 // reasons.
 func (b *builder) prepare() {
 	c := b.c
+	// A piece for each run with text: made at once, so that a page of
+	// many runs does not leave the arrays it grew through for the
+	// collector.
+	b.pieces = slices.Grow(b.pieces, len(c.Runs))
 	for i := range c.Runs {
 		r := &c.Runs[i]
 		if r.Len == 0 {

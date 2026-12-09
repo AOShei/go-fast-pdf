@@ -37,21 +37,28 @@ const (
 	maxVariables = 1024
 )
 
-// script is a script that an action of the file would run. controls is
-// the number of control characters removed from its name.
+// script is a script that an action of the file would run, at its place
+// (at), or with launch the action, a Launch action, whose instruction is
+// read as text (launchText). controls is the number of control characters
+// removed from its name.
 type script struct {
 	name     string
 	controls int64
 	js       syntax.Value
+	at       place
+	launch   bool
 }
 
 // reader reads strings of the file for blocks that do not come from the
 // content of a page, as long as there is room for them. rm counts the
 // control characters removed from what it reads for the output.
+// damaged is set when the last stream it read could not be decoded
+// whole: what came before the damage is what it gave.
 type reader struct {
-	f    *file.File
-	room int
-	rm   *removed
+	f       *file.File
+	room    int
+	rm      *removed
+	damaged bool
 }
 
 // text reads a text string, trimmed, and counts the control characters
@@ -118,6 +125,7 @@ func (r *reader) packet(v syntax.Value) (s string, ok bool) {
 // three times as many.
 func (r *reader) bytes(v syntax.Value) (data []byte, ok bool) {
 	v = r.f.Resolve(v)
+	r.damaged = false
 	switch v.Kind {
 	case syntax.String:
 		data = v.Data
@@ -130,6 +138,7 @@ func (r *reader) bytes(v syntax.Value) (data []byte, ok bool) {
 			return nil, false
 		}
 		data = decoded // what could be decoded, if the stream is damaged
+		r.damaged = err != nil
 	default:
 		return nil, true
 	}
@@ -141,12 +150,27 @@ func (r *reader) bytes(v syntax.Value) (data []byte, ok bool) {
 
 // scriptBlocks makes a block of every script: its text as it stands in
 // the file, as code. A script that many actions share, or that is
-// written out again for each of a thousand fields, is given once.
-func scriptBlocks(r *reader, scripts []script, seen map[string]bool) (blocks []gofastcore.Block, cut bool) {
+// written out again for each of a thousand fields, is given once. So is
+// the instruction of a Launch action (launchText). The scripts whose
+// stream could not be decoded whole, and the Launch actions that name
+// what they start by other than text, are in unread with their places:
+// what could be decoded of such a script is given all the same.
+func scriptBlocks(r *reader, scripts []script, seen map[string]bool) (blocks []gofastcore.Block, unread []notRead, cut bool) {
 	for _, s := range scripts {
-		src, controls, ok := r.source(s.js)
+		var src string
+		var controls int64
+		ok, whole := true, true
+		if s.launch {
+			src, controls, whole, ok = launchText(r, s.js)
+		} else {
+			src, controls, ok = r.source(s.js)
+			whole = !r.damaged
+		}
 		if !ok {
-			return blocks, true
+			return blocks, unread, true
+		}
+		if !whole {
+			unread = append(unread, notRead{s.at, s.launch})
 		}
 		if strings.TrimSpace(src) == "" || seen[src] {
 			continue
@@ -154,14 +178,98 @@ func scriptBlocks(r *reader, scripts []script, seen map[string]bool) (blocks []g
 		seen[src] = true
 		r.rm.add(int(controls))
 		b := gofastcore.Block{Kind: gofastcore.KindCode, Text: src, Origin: gofastcore.OriginNative}
-		b.Language, b.Attrs = "javascript", map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}
+		b.Attrs = map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}
+		if !s.launch {
+			b.Language = "javascript"
+		}
 		if s.name != "" {
 			b.Attrs[gofastcore.AttrName] = clipName(r.f, s.name)
 			r.rm.add(int(s.controls))
 		}
 		blocks = append(blocks, b)
 	}
-	return blocks, false
+	return blocks, unread, false
+}
+
+// notRead is a script, or with launch a Launch action, that is not read
+// whole, at its place.
+type notRead struct {
+	at     place
+	launch bool
+}
+
+// launchText reads the instruction of a Launch action (ISO 32000-1,
+// 12.6.4.5): the file it opens or starts (F, a string or a file
+// specification), and the parameters for Windows (Win: the file F, the
+// directory D, the operation O and the parameters P) and the other
+// systems (Mac, Unix), one to a line, each as "Launch" and its keys: its
+// value. whole is false when one of them is not text, which is left out.
+// ok is false when there is no room for it.
+func launchText(r *reader, act syntax.Value) (s string, controls int64, whole, ok bool) {
+	f := r.f
+	act = f.Resolve(act)
+	var sb strings.Builder
+	whole = true
+	line := func(key string, v syntax.Value) bool {
+		v = f.Resolve(v)
+		if v.Kind != syntax.String {
+			whole = false
+			return true
+		}
+		if 3*len(v.Data) > r.room {
+			return false
+		}
+		t, n := cleanCounted(charset.Text(v.Data))
+		r.room -= len(t)
+		controls += n
+		if sb.Len() > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString("Launch " + key + ": " + t)
+		return true
+	}
+	// A file specification names the file by its string entries.
+	spec := func(key string, v syntax.Value) bool {
+		d := f.Resolve(v)
+		if !d.IsDict() {
+			return line(key, v)
+		}
+		named := false
+		for _, k := range []string{"F", "UF", "DOS", "Mac", "Unix"} {
+			if e := d.Get(k); !e.IsNull() {
+				named = true
+				if !line(key+" "+k, e) {
+					return false
+				}
+			}
+		}
+		whole = whole && named
+		return true
+	}
+	if v := act.Get("F"); !v.IsNull() && !spec("F", v) {
+		return "", 0, false, false
+	}
+	if v := act.Get("Win"); !v.IsNull() {
+		win := f.Resolve(v)
+		if !win.IsDict() {
+			whole = false
+		} else {
+			if v := win.Get("F"); !v.IsNull() && !spec("Win F", v) {
+				return "", 0, false, false
+			}
+			for _, k := range []string{"D", "O", "P"} {
+				if v := win.Get(k); !v.IsNull() && !line("Win "+k, v) {
+					return "", 0, false, false
+				}
+			}
+		}
+	}
+	for _, k := range []string{"Mac", "Unix"} {
+		if v := act.Get(k); !v.IsNull() && !line(k, v) {
+			return "", 0, false, false
+		}
+	}
+	return sb.String(), controls, whole, true
 }
 
 // The entries of the document information that the format defines.
@@ -176,7 +284,10 @@ var standardInfo = map[string]bool{
 // pk the metadata packet, read already for the document information.
 //
 // The control characters removed from what it reads are counted in rm.
-func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts []script, pk packet, rm *removed) (blocks []gofastcore.Block, cut bool) {
+//
+// The scripts and Launch actions not read whole are put in unread.
+func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts []script, pk packet, rm *removed, unread *[]notRead) (blocks []gofastcore.Block, cut bool) {
+	var code []gofastcore.Block
 	r := &reader{f: f, room: maxStoredBytes, rm: rm}
 	// What the document information says, and what has been said here
 	// already: a value is given once. Programs write the same title in
@@ -210,6 +321,7 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 
 	// --- scripts: those the document names, then those of its actions ---
 	var named []script
+	n := int64(0) // as the document's facts count them (describe)
 	walkTree(f, f.Resolve(catalog.Get("Names")).Get("JavaScript"), "Names", func(key, val syntax.Value) bool {
 		if len(named) >= maxScripts {
 			cutDoc(f, boundScripts, 1, 0) // and on, to count them
@@ -218,11 +330,16 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 		if act := f.Resolve(val); act.IsDict() {
 			var rm removed
 			name := text(f, key, &rm)
-			named = append(named, script{name: name, controls: rm.count(), js: act.Get("JS")})
+			p := place{host: hostNames, at: n}
+			if obj := file.RefNumber(val); obj != 0 {
+				p = place{obj: obj}
+			}
+			named = append(named, script{name: name, controls: rm.count(), js: act.Get("JS"), at: p})
 		}
+		n++
 		return true
 	})
-	code, cut := scriptBlocks(r, append(named, scripts...), map[string]bool{})
+	code, *unread, cut = scriptBlocks(r, append(named, scripts...), map[string]bool{})
 	blocks = append(blocks, code...)
 	if cut {
 		return blocks, true

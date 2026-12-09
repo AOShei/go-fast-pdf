@@ -151,10 +151,39 @@ type Options struct {
 	// than the pool together. It is given back by whoever holds the page
 	// once its text is counted (Ticket.Done), not when the page is done.
 	TextTicket *Ticket
-	// TextDone, once set, says that no more text of the page is wanted:
-	// the limit on text has ended the document at an earlier page. The
-	// page collects none from then on, and says nothing of it.
-	TextDone *atomic.Bool
+	// TextEnd, if set, holds the number of the first page that the
+	// limit on text is known to end the document at, 0 while there is
+	// none: a page that MaxTextBytes cuts (Result.TextCut) ends it there,
+	// whatever is read before it. No text of a page after it is wanted.
+	// Such a page collects none from then on, says nothing of it, and
+	// gives none of what it collected before; one that waits for its
+	// TextTicket stops waiting. A page that MaxTextBytes cuts sets it
+	// (EndText).
+	TextEnd *atomic.Int64
+}
+
+// EndText says that the limit on text ends the document at page number
+// page, unless it ends it before (Options.TextEnd).
+func EndText(end *atomic.Int64, page int) {
+	if end == nil {
+		return
+	}
+	for {
+		n := end.Load()
+		if n > 0 && n <= int64(page) || end.CompareAndSwap(n, int64(page)) {
+			return
+		}
+	}
+}
+
+// textEnded reports whether no text of the page is wanted: the limit on
+// text ends the document at an earlier page (Options.TextEnd).
+func (in *interp) textEnded() bool {
+	if e := in.opts.TextEnd; e != nil {
+		n := e.Load()
+		return n > 0 && n < int64(in.pageNumber)
+	}
+	return false
 }
 
 // Result is what one page yields.
@@ -327,6 +356,9 @@ type interp struct {
 	spent     bool
 	// textHeld is what the page has taken of Options.TextTicket.
 	textHeld int64
+	// pageNumber is the number of the page, for Options.TextEnd; 0 for
+	// a page of no PDF.
+	pageNumber int
 	// lastFontNum and lastFont are the font object last loaded (loadFont).
 	lastFontNum int64
 	lastFont    *font.Font
@@ -530,6 +562,12 @@ func (in *interp) finish() {
 	}
 	in.endLine()
 	in.settleMarks()
+	if in.textEnded() {
+		// The limit on text ended the document while the page was read:
+		// what it collected before is not wanted either.
+		in.text, in.runs = in.text[:0], in.runs[:0]
+		in.gaps, in.joins, in.breaks, in.clusters = in.gaps[:0], in.joins[:0], in.breaks[:0], in.clusters[:0]
+	}
 	if in.opts.Use != nil {
 		if !utf8.Valid(in.text) {
 			// Every text the fonts hand out is valid by construction;
@@ -684,9 +722,6 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	if opts.TextTicket != nil {
 		in.textHeld = 0
 	}
-	if opts.TextDone != nil && opts.TextDone.Load() {
-		in.full = true
-	}
 	clear(in.external)
 	in.level = 0
 	if p != nil {
@@ -702,7 +737,13 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	clear(in.images) // the dictionaries and data of inline images
 	in.gaps, in.joins, in.images, in.clusters = in.gaps[:0], in.joins[:0], in.images[:0], in.clusters[:0]
 	in.pending = in.pending[:0]
-	in.prev, in.full, in.rtlLine, in.joints = lineEnd{}, false, false, in.joints[:0]
+	in.pageNumber = 0
+	if p != nil {
+		in.pageNumber = p.Number
+	}
+	// A page read after the limit on text has ended the document collects
+	// no text (Options.TextEnd).
+	in.prev, in.full, in.rtlLine, in.joints = lineEnd{}, in.textEnded(), false, in.joints[:0]
 	in.sealed = false
 	in.unmapped, in.assumed, in.byOutline, in.fontMissing = 0, 0, 0, false
 	in.formActive, in.formCalls = in.formActive[:0], 0
@@ -764,7 +805,7 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 	// What the stream may decode to is taken from the pool before it is
 	// decoded, and what it did not is given back.
 	most := min(room, in.f.Limits().MaxStreamBytes)
-	if !in.opts.Ticket.take(most) {
+	if !in.opts.Ticket.take(most, nil) {
 		in.stopped = true
 		return nil
 	}
@@ -835,7 +876,7 @@ func (in *interp) loadNewFont(ref syntax.Value) *font.Font {
 	}
 	if !ok {
 		most := in.f.Limits().MaxStreamBytes
-		if !in.opts.Ticket.take(most) {
+		if !in.opts.Ticket.take(most, nil) {
 			in.stopped = true
 			return nil
 		}
@@ -843,7 +884,7 @@ func (in *interp) loadNewFont(ref syntax.Value) *font.Font {
 		f, parsed = font.LoadParsed(in.f, ref)
 		in.opts.Ticket.give(most)
 		if parsed && f != nil {
-			in.opts.Ticket.take(f.Decoded())
+			in.opts.Ticket.take(f.Decoded(), nil)
 		}
 	}
 	if f == nil || !in.useFont(f, fontLoaded) || f.Decoded() == 0 {
@@ -887,7 +928,7 @@ func (in *interp) useFont(f *font.Font, bit uint8) bool {
 // returns it, for programUsed to give back.
 func (in *interp) programTake() int64 {
 	most := in.f.Limits().MaxStreamBytes
-	if !in.opts.Ticket.take(most) {
+	if !in.opts.Ticket.take(most, nil) {
 		in.stopped = true
 		return 0
 	}

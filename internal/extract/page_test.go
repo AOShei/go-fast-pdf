@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -533,4 +534,61 @@ func hasWarning(ws []gofastcore.Warning, code string) bool {
 		}
 	}
 	return false
+}
+
+// TestTextEnd: a page after the one that the limit on text ends the
+// document at collects no text and gives none (Options.TextEnd), also
+// when it is read by the state that read the page cut (Worker), and a
+// page that waits for its share of the text stops waiting once the cut
+// is made. The page cut, and a page before it, keep their text.
+func TestTextEnd(t *testing.T) {
+	var body strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&body, "BT /F1 10 Tf 72 %d Td (A line of text that is drawn again and again, down the page, line after line) Tj ET\n", 760-12*i)
+	}
+	pages := make([]pdftest.PageSpec, 3)
+	for i := range pages {
+		pages[i].Content = body.String()
+	}
+	f := open(t, pdftest.Doc(pdftest.DocOptions{}, pages...).Bytes(), file.Limits{})
+	ps := f.Pages()
+	read := func(i int, w *Worker, end *atomic.Int64, ticket *Ticket) (runs int, cut bool) {
+		res := Page(f, &ps[i], Options{Worker: w, MaxTextBytes: 4000, TextEnd: end, TextTicket: ticket, Use: func(c *Content) { runs = len(c.Runs) }})
+		return runs, res.TextCut
+	}
+
+	var w Worker
+	defer w.Release()
+	var end atomic.Int64
+	if runs, cut := read(1, &w, &end, nil); runs == 0 || !cut || end.Load() != 2 {
+		t.Fatalf("the page cut: %d runs, cut %v, end %d", runs, cut, end.Load())
+	}
+	if runs, cut := read(2, &w, &end, nil); runs != 0 || cut {
+		t.Errorf("a page after the cut: %d runs, cut %v", runs, cut)
+	}
+	if runs, _ := read(0, &w, &end, nil); runs == 0 {
+		t.Error("a page before the cut has no text")
+	}
+
+	// Page 3 waits for the pool, which page 2, the head, empties.
+	end.Store(0)
+	pool := NewPool(4000, 1)
+	done := make(chan int)
+	go func() {
+		runs, _ := read(2, nil, &end, pool.Ticket(2))
+		done <- runs
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if runs, cut := read(1, nil, &end, pool.Ticket(1)); runs == 0 || !cut {
+		t.Fatalf("the head: %d runs, cut %v", runs, cut)
+	}
+	select {
+	case runs := <-done:
+		if runs != 0 {
+			t.Errorf("the page that waited: %d runs", runs)
+		}
+	case <-time.After(10 * time.Second):
+		pool.Close()
+		t.Fatal("the page after the cut still waits")
+	}
 }

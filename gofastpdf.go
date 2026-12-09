@@ -258,13 +258,14 @@ type want struct {
 	// decode at once (extract.Pool); nil for a page read by itself.
 	// textTicket is its share of the text they may hold.
 	ticket, textTicket *extract.Ticket
-	// textDone is set once the limit on text has ended the document at a
-	// page: the pages of a PDF read after it collect no text
-	// (extract.Options.TextDone), which would not be handed on. Those of
-	// an XPS document are read as before: its reader stops reading a page
-	// whose text is full, and what else it finds on the page would then
-	// depend on when the page was read.
-	textDone *atomic.Bool
+	// textEnd holds the number of the first page that the limit on text
+	// is known to end the document at, 0 for none yet: the pages of a PDF
+	// read after it collect no text (extract.Options.TextEnd), which
+	// would not be handed on. Those of an XPS document are read as
+	// before: its reader stops reading a page whose text is full, and
+	// what else it finds on the page would then depend on when the page
+	// was read.
+	textEnd *atomic.Int64
 }
 
 // page extracts one page into a part. It never fails: a page that
@@ -379,7 +380,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// it is held with what it takes, for each page.
 	lines, structure := w.lines, w.structure
 	res := extract.Page(f, p, extract.Options{Words: w.lines, Rules: !e.NoRuledTables, Stop: w.stop, Annot: annot, Worker: exWorker,
-		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts), TextTicket: w.textTicket, TextDone: w.textDone,
+		MaxDecodedBytes: w.limit, Ticket: w.ticket, MaxTextBytes: textLimit(opts), TextTicket: w.textTicket, TextEnd: w.textEnd,
 		InlineDicts: opts.Images != gofastcore.ImagesNone, InlineData: opts.Images == gofastcore.ImagesData,
 		Use: func(c *extract.Content) {
 			// The links of the page's annotations, read by now, make
@@ -527,9 +528,11 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// The scripts of the page's actions and of its annotations: stored
 	// and never shown, so read as text, marked with what they are, after
 	// everything else of the page.
-	if code, cut := scriptBlocks(&notes, out.scripts, map[string]bool{}); len(code) > 0 || cut {
+	code, notWhole, scriptsCut := scriptBlocks(&notes, out.scripts, map[string]bool{})
+	notReadWhole(&out.active, &out.unread, notWhole)
+	if len(code) > 0 || scriptsCut {
 		part.Blocks = append(part.Blocks, code...)
-		if cut && !notesCut {
+		if scriptsCut && !notesCut {
 			noteWarning(part)
 		}
 	}

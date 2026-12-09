@@ -289,7 +289,7 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   lists of authors and keywords as the file declares them, and what the document information leaves out;
   attached files, and the files associated (`/AF`) with the document, its pages, annotations, XObjects or
   structure elements (a Factur-X invoice's XML), are handed to a child extractor that you supply, each once
-- **What a file stores and shows nowhere** - scripts, the metadata packet, entries of the file's own making
+- **What a file stores and shows nowhere** - scripts, what a Launch action would start, the metadata packet, entries of the file's own making
   in the document information, form fields on no page, the filled-in data of an XFA form, text after the
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are
   on the page; the rest is in a last part of kind `stored`. The renderers leave both out unless asked
@@ -299,12 +299,14 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   read: a sound or movie annotation, a screen annotation that plays a rendition, a sound that an action
   plays (each an "audio or video clip", as go-fast-ooxml and go-fast-msbin name one); a RichMedia
   annotation; a 3D annotation ("3D model"); the template of a dynamic XFA form ("XFA form template
-  (dynamic form text not read)"). Each annotation counts once however often pages list it, and a screen
+  (dynamic form text not read)"); each script of an XFA form's template ("XFA form script"); a script
+  whose stream could not be decoded whole (what was decoded is given) and a Launch action that names what
+  it starts by other than text. Each annotation counts once however often pages list it, and a screen
   once however many renditions play in it. As for scripts, the pages that are extracted, the catalog
   and the form fields are looked at
 - **Lines and words** - `Page.Lines` gives every line with its font and size and the box of each word
-- **Not read** - the template of an XFA form (its filled-in data is read; a dynamic form's template is
-  counted in `input.unread_content`); sounds, movies, renditions, RichMedia and 3D models (counted, their
+- **Not read** - the template of an XFA form (its filled-in data is read; a dynamic form's template and the
+  scripts of any form's template are counted in `input.unread_content`); sounds, movies, renditions, RichMedia and 3D models (counted, their
   `/Contents` read); scripts are read as text and never run; of a signature, its bytes, certificates and
   validity (who signed, why, where and how to reach them are read); the data of JBIG2 images (listed
   without it); the text and paths of a tiling pattern's cell (its images are listed); the appearances of

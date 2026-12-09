@@ -517,13 +517,14 @@ func (st *state) settle() {
 // scripts, entries of its own in the document information, what its
 // metadata packet says beyond that, fields of a form that are on no
 // page. It comes after the pages and is numbered after them, and it is
-// there only when the whole document was asked for and read to its end.
+// there only when the whole document was asked for and read to its end,
+// and holds something or was cut by its bound, which it then says.
 // ok is false when there is no such part, and whole when the limit on
 // text cut it.
 func (st *state) stored() (part gofastcore.Part, ok, whole bool) {
 	f := st.f
 	d := f.describe()
-	if len(d.stored) == 0 || f.opts.Parts != (gofastcore.PartRange{}) || f.tooMany {
+	if len(d.stored) == 0 && !d.storedCut || f.opts.Parts != (gofastcore.PartRange{}) || f.tooMany {
 		return part, false, true
 	}
 	part = gofastcore.Part{Kind: gofastcore.PartStored, Number: f.n + 1}
@@ -540,7 +541,7 @@ func (st *state) stored() (part gofastcore.Part, ok, whole bool) {
 	}
 	if d.storedCut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the file stores more than %d bytes of text that it shows on no page; the rest is not read", maxStoredBytes))
+			fmt.Sprintf("the text that the file stores and shows on no page does not fit the %d bytes the stored part holds, where a string or a stream takes room for three times its bytes until it is read; the rest is not read", maxStoredBytes))
 	}
 	if w, ok := f.trailingData(); ok && f.storedComes() {
 		part.Warnings = append(part.Warnings, w)

@@ -752,6 +752,14 @@
 //	input.repaired            the cross-reference data was unusable, or
 //	                          wrong about some object, and the objects
 //	                          were found by scanning the file
+//	input.stream_damaged      the stream of the metadata packet (XMP) or
+//	                          of a packet of an XFA form could not be
+//	                          decoded to its end, or its XML could not
+//	                          be read to its end; the message says which,
+//	                          and where and why, and what was read
+//	                          before it is used; a warning. In an
+//	                          XPS document, also a part that is damaged
+//	                          (see above)
 //	input.ambiguous           the file had to be read by scanning and
 //	                          defines an object more than once. The last
 //	                          definition is read, as it is the newest in

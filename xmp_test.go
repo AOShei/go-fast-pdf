@@ -13,7 +13,17 @@ import (
 // rdf:Description holds body, and with info as its document
 // information.
 func xmpDoc(body, info string) synthDoc {
-	packet := `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+	return synthDoc{
+		Objects: []string{pdftest.Stream("/Type /Metadata /Subtype /XML", xmpPacket(body))},
+		Catalog: "/Metadata 1 0 R",
+		Info:    info,
+		Pages:   []synthPage{{Content: pdftest.TextPage("A page.")}},
+	}
+}
+
+// xmpPacket is the metadata packet of xmpDoc.
+func xmpPacket(body string) string {
+	return `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
@@ -25,12 +35,6 @@ func xmpDoc(body, info string) synthDoc {
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>`
-	return synthDoc{
-		Objects: []string{pdftest.Stream("/Type /Metadata /Subtype /XML", packet)},
-		Catalog: "/Metadata 1 0 R",
-		Info:    info,
-		Pages:   []synthPage{{Content: pdftest.TextPage("A page.")}},
-	}
 }
 
 // The lists of the packet are the authors and the keywords; what the

@@ -2,6 +2,8 @@ package gofastpdf
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -119,6 +121,17 @@ func (r *reader) packet(v syntax.Value) (s string, ok bool) {
 	}
 	r.room -= len(s)
 	return s, true
+}
+
+// packetDamaged says, where the stream of the packet of XML that r read
+// last could not be decoded to its end, that what was decoded is what is
+// read. label names the packet (xmlNote). Two readings of one stream say
+// it once (file.Warn).
+func (r *reader) packetDamaged(label string) {
+	if r.damaged {
+		r.f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			label+" could not be decoded to its end: its stream is damaged; what was decoded is read")
+	}
 }
 
 // bytes reads the bytes of a string or a stream, if there is room for
@@ -366,10 +379,12 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 
 	// --- the metadata packet: what it says that the document
 	// information does not ---
-	if pk.read {
+	// A packet too large to be read is left out, which the document says
+	// (readPacket), and what follows it is read.
+	if pk.read && pk.whole {
 		// The packet takes its room here, after the scripts and the
 		// information, as if it were read here.
-		if !pk.whole || 3*pk.size > r.room {
+		if 3*pk.size > r.room {
 			return blocks, true
 		}
 		r.room -= pk.size
@@ -603,6 +618,7 @@ func xfaData(r *reader, v syntax.Value, named map[string]bool) (blocks []gofastc
 	if !ok {
 		return nil, true
 	}
+	r.packetDamaged(xfaLabel)
 	return xfaValues(src, named, cutter(r.f), xmlNote{r.f, xfaLabel}, r.rm)
 }
 
@@ -1218,11 +1234,34 @@ func (x *xmlScan) close() {
 		}
 		if x.note.f != nil {
 			x.note.f.NoteXML(x.note.label, x.s, x.sc)
+			// Where the scanner stopped before the end of the text, what
+			// follows is not read. Two readings of one packet stop at
+			// the same place, and say it once (file.Warn).
+			if err := x.sc.Err(); err != nil {
+				x.note.f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+					fmt.Sprintf("%s could not be read to its end: at byte %d of its decoded text, %s; what was read before it is used",
+						x.note.label, x.sc.Offset(), scanStopped(err)))
+			}
 		}
 		x.sc.Release()
 		xmlScanners.Put(x.sc)
 		x.sc = nil
 	}
+}
+
+// scanStopped says why the scanner stopped, with err, before the end of
+// a packet. The packets are read with Recover, through markup that is
+// not well formed: what stops it is what it does not read.
+func scanStopped(err error) string {
+	switch {
+	case errors.Is(err, xmlscan.ErrDTD):
+		return "a document type declaration with an internal subset, or out of place, is not read"
+	case errors.Is(err, xmlscan.ErrTokenTooLarge):
+		return fmt.Sprintf("a piece of markup is larger than the %d bytes of one token", xmlscan.DefaultMaxTokenBytes)
+	case errors.Is(err, xmlscan.ErrDepth):
+		return "elements are nested too deeply"
+	}
+	return "the markup is damaged"
 }
 
 // within returns the part of the text that a token the scanner says is

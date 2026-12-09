@@ -188,8 +188,10 @@ type Result struct {
 	External []ExternalStream
 	// Associated are the files that the XObjects the page draws name as
 	// associated with them (/AF, ISO 32000-2, 14.13): the file
-	// specifications, each XObject's once.
-	Associated []syntax.Value
+	// specifications, each XObject's once. AssociatedCut counts those
+	// past MaxAssociated, which are not given.
+	Associated    []syntax.Value
+	AssociatedCut int
 	// Err is set when the page could not be read at all.
 	Err error
 }
@@ -293,6 +295,9 @@ type interp struct {
 	lastPattern lastPattern
 	// withAF are the XObjects whose associated files were noted.
 	withAF map[uint32]bool
+	// patternsCut are the tiling patterns past maxPatternCells whose
+	// cells were not read, each counted once.
+	patternsCut map[uint32]bool
 
 	f    *file.File
 	opts Options
@@ -669,6 +674,7 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	clear(in.withAF)
 	clear(in.patternAt)
 	clear(in.patternImage)
+	clear(in.patternsCut)
 	in.cuts.Reset()
 	clear(in.cutFonts)
 	clear(in.fontUsed)
@@ -1557,9 +1563,9 @@ func (in *interp) drawXObject(rawName []byte) {
 	}
 }
 
-// maxAssociated bounds the associated files taken from the XObjects of
+// MaxAssociated bounds the associated files taken from the XObjects of
 // one page.
-const maxAssociated = 4096
+const MaxAssociated = 4096
 
 // associated notes the files that XObject xobj names as associated with
 // it, once for the XObject however often it is drawn.
@@ -1573,12 +1579,13 @@ func (in *interp) associated(xobj syntax.Value) {
 		}
 		in.withAF[xobj.Obj] = true
 	}
-	for _, fs := range in.f.Resolve(xobj.Get("AF")).Elems() {
-		if len(in.res.Associated) >= maxAssociated {
-			return
-		}
-		in.res.Associated = append(in.res.Associated, fs)
+	files := in.f.Resolve(xobj.Get("AF")).Elems()
+	room := max(MaxAssociated-len(in.res.Associated), 0)
+	if len(files) > room {
+		in.res.AssociatedCut += len(files) - room
+		files = files[:room]
 	}
+	in.res.Associated = append(in.res.Associated, files...)
 }
 
 // outside notes stream stm, through which the page draws from outside

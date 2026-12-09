@@ -24,6 +24,9 @@ var (
 	boundText = &file.Bound{Key: "text", Message: func(int64, int64) string {
 		return fmt.Sprintf("the page has more than %d bytes of text, or more than %d pieces of it; the rest were not read", maxTextPerPage, maxRunsPerPage)
 	}}
+	boundPatterns = &file.Bound{Key: "tiling patterns", Message: func(n, _ int64) string {
+		return fmt.Sprintf("tiling patterns of a page past %d were not read for the images their cells draw (%d patterns)", maxPatternCells, n)
+	}}
 	boundInline = &file.Bound{Key: "inline dictionaries", Message: func(n, _ int64) string {
 		return fmt.Sprintf("dictionaries of inline images longer than %d bytes were not read, and their images have no size or encoding (%d dictionaries)", maxInlineDict, n)
 	}}

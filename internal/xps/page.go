@@ -80,6 +80,16 @@ type PageInfo struct {
 	// the document lists as addressable, when they are asked for.
 	Links   []Link
 	Anchors []Anchor
+	// HrefsCut counts the elements whose address, their own or their
+	// Canvas's, was longer than MaxHref and was not kept; LinksCut the
+	// links past MaxLinks and AnchorsCut the addressable names past
+	// MaxAnchors, which were not kept.
+	HrefsCut, LinksCut, AnchorsCut int
+	// MarksCut counts the named elements of the page's story fragments
+	// past MaxMarks, or with a name longer than MaxName, each name once,
+	// and CellsCut the cells of its tables past MaxCells: what the
+	// fragments declare of them was not read.
+	MarksCut, CellsCut int
 	// Marks is what the story fragments of the page say of its named
 	// elements, nil when it has none. The strings of a named element
 	// have its mark as their identifier (extract.Run.MCID).
@@ -116,11 +126,12 @@ type Anchor struct {
 	X, Y float64
 }
 
-// Bounds on the links and the names of one page.
+// Bounds on the links and the names of one page: the links and the
+// addressable names kept, and the longest address kept.
 const (
-	maxLinks   = 1 << 14
-	maxAnchors = 1 << 14
-	maxHref    = 4096
+	MaxLinks   = 1 << 14
+	MaxAnchors = 1 << 14
+	MaxHref    = 4096
 )
 
 // canvas is what an open Canvas gives the elements in it.
@@ -129,7 +140,11 @@ type canvas struct {
 	opacity float64 // the opacities declared around the element, multiplied
 	mark    int     // the resources that were there when it was opened
 	href    string  // the address the elements in it link to, "" for none
-	id      int32   // the mark of the named element it is, or is in; -1 for none
+	// hrefCut is set when it, or a Canvas around it after the one that
+	// gave href, names an address longer than MaxHref: the address of
+	// the elements in it that name none of their own was not kept.
+	hrefCut bool
+	id      int32 // the mark of the named element it is, or is in; -1 for none
 }
 
 // glyphs is a Glyphs element as it is being read.
@@ -147,8 +162,11 @@ type glyphs struct {
 	// The names of the resources that its transformation and its fill
 	// are, when they are written as such, in key.
 	key, transformKey, fillKey []byte
-	// Its name and the address it links to, when links are asked for.
+	// Its name and the address it links to, when links are asked for;
+	// hrefCut is set when the address is longer than MaxHref and was not
+	// kept.
 	name, href []byte
+	hrefCut    bool
 }
 
 // item is one cluster of a Glyphs element: the text of some of its
@@ -439,8 +457,10 @@ func (r *reader) canvas() {
 	if w.links {
 		// A Canvas that names an address gives it to what is in it.
 		if v, ok := s.Attr(xmlscan.NoSpace, "FixedPage.NavigateUri"); ok {
-			if href := r.href(v); href != "" {
-				top.href = href
+			if len(v) > MaxHref {
+				top.hrefCut = true
+			} else if href := r.href(v); href != "" {
+				top.href, top.hrefCut = href, false
 			}
 		}
 	}
@@ -532,7 +552,7 @@ func (r *reader) glyphs() {
 // document lists on one, and "" for an address inside the document that
 // names nothing known, or one longer than is kept.
 func (r *reader) href(v []byte) string {
-	if len(v) > maxHref {
+	if len(v) > MaxHref {
 		return ""
 	}
 	address := strings.TrimSpace(string(v))
@@ -551,17 +571,24 @@ func (r *reader) href(v []byte) string {
 }
 
 // element notes an element of the page that names an address or has a
-// name: box is where it is, as [x0 y0 x1 y1] in the space that m takes
-// to the page, with y downwards.
-func (r *reader) element(name, href []byte, inherited string, m matrix, box [4]float64) {
-	link := inherited
+// name: href is its address, hrefCut is set when the address it names
+// was longer than MaxHref, and in is the Canvas it is in. box is where
+// it is, as [x0 y0 x1 y1] in the space that m takes to the page, with y
+// downwards. What the bounds on the links of a page leave out is counted
+// in r.info.
+func (r *reader) element(name, href []byte, hrefCut bool, in *canvas, m matrix, box [4]float64) {
+	link := ""
 	if len(href) > 0 {
-		if h := r.href(href); h != "" {
-			link = h
-		}
+		link = r.href(href)
+	}
+	// An address too long to keep: the element's own, or the Canvas's
+	// that it would take.
+	cut := hrefCut || link == "" && in.hrefCut
+	if link == "" {
+		link = in.href
 	}
 	named := len(name) > 0 && r.d.Target(r.d.Pages[r.page].Doc, name, r.page)
-	if link == "" && !named {
+	if link == "" && !named && !cut {
 		return
 	}
 	// The box on the page, whatever the transformation turns it into.
@@ -576,11 +603,22 @@ func (r *reader) element(name, href []byte, inherited string, m matrix, box [4]f
 		}
 		out[0], out[1], out[2], out[3] = min(out[0], x), min(out[1], y), max(out[2], x), max(out[3], y)
 	}
-	if link != "" && len(r.info.Links) < maxLinks {
-		r.info.Links = append(r.info.Links, Link{Box: out, Href: link})
+	if cut {
+		r.info.HrefsCut++
 	}
-	if named && len(r.info.Anchors) < maxAnchors {
+	switch {
+	case link == "":
+	case len(r.info.Links) < MaxLinks:
+		r.info.Links = append(r.info.Links, Link{Box: out, Href: link})
+	default:
+		r.info.LinksCut++
+	}
+	switch {
+	case !named:
+	case len(r.info.Anchors) < MaxAnchors:
 		r.info.Anchors = append(r.info.Anchors, Anchor{Name: string(name), X: out[0], Y: out[3]})
+	default:
+		r.info.AnchorsCut++
 	}
 }
 
@@ -612,8 +650,10 @@ func (w *Worker) readGlyphs(s *xmlscan.Scanner) *glyphs {
 				g.name = append(g.name, v...)
 			}
 		case "FixedPage.NavigateUri":
-			if w.links && len(v) <= maxHref {
+			if w.links && len(v) <= MaxHref {
 				g.href = append(g.href, v...)
+			} else if w.links {
+				g.hrefCut = true
 			}
 		case "FontUri":
 			g.fontURI = append(g.fontURI, v...)
@@ -726,7 +766,7 @@ func (r *reader) show() bool {
 		fx.Mark(id)
 	}
 	w.clusters(face)
-	if w.links && (len(g.href) > 0 || len(g.name) > 0 || top.href != "") {
+	if w.links && (len(g.href) > 0 || len(g.name) > 0 || g.hrefCut || top.href != "" || top.hrefCut) {
 		// Where the element is: as far as its glyphs advance, and as high
 		// as a line of its size.
 		total := 0.0
@@ -737,7 +777,7 @@ func (r *reader) show() bool {
 		if g.bidi&1 == 1 {
 			x0, x1 = g.x-total, g.x
 		}
-		r.element(g.name, g.href, top.href, m, [4]float64{x0, g.y - 0.8*g.size, x1, g.y + 0.2*g.size})
+		r.element(g.name, g.href, g.hrefCut, top, m, [4]float64{x0, g.y - 0.8*g.size, x1, g.y + 0.2*g.size})
 	}
 
 	size := g.size

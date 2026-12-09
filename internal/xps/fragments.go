@@ -1,6 +1,7 @@
 package xps
 
 import (
+	"hash/maphash"
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core/opc"
@@ -24,8 +25,8 @@ const (
 
 // Bounds on the structure of one page.
 const (
-	maxMarks       = 1 << 17 // named elements
-	maxCells       = 1 << 16 // cells of the tables of a page
+	MaxMarks       = 1 << 17 // named elements
+	MaxCells       = 1 << 16 // cells of the tables of a page
 	maxSpan        = 1 << 10 // the rows or columns one cell spans
 	maxFragDepth   = 64      // nesting of structure elements
 	relFragmentsXP = nsXPS + "/storyfragments"
@@ -146,6 +147,7 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 		f.kind = kind
 		f.children(scope{cell: -1}, 0)
 	}
+	info.MarksCut, info.CellsCut = f.marksCut, f.cellsCut
 	damaged = s.Err() != nil
 	if len(f.m.Marks) == 0 {
 		return nil, damaged
@@ -166,6 +168,12 @@ type fragments struct {
 	// rows are the rows of the tables: of each cell, the row it is in,
 	// by the order of the rows of its table.
 	cellRow []int32
+	// What the bounds left out: the named elements past MaxMarks or
+	// with a name longer than MaxName, each name once (cutNames holds
+	// their hashes), and the cells past MaxCells.
+	marksCut, cellsCut int
+	cutNames           map[uint64]bool
+	seed               maphash.Seed
 }
 
 // scope is what an element is in.
@@ -200,7 +208,13 @@ func (f *fragments) children(in scope, depth int) {
 		case "NamedElement":
 			v, ok := s.Attr(xmlscan.NoSpace, "NameReference")
 			s.Skip()
-			if !ok || len(v) == 0 || len(v) > MaxName || len(f.m.Marks) >= maxMarks {
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if len(v) > MaxName || len(f.m.Marks) >= MaxMarks {
+				if _, seen := f.m.Names[string(v)]; !seen {
+					f.cut(v)
+				}
 				continue
 			}
 			name := string(v)
@@ -245,7 +259,10 @@ func (f *fragments) children(in scope, depth int) {
 			rows++
 			sc.row = rows
 		case "TableCellStructure":
-			if in.table == 0 || in.cell >= 0 || in.row < 0 || len(f.m.Cells) >= maxCells {
+			if in.table == 0 || in.cell >= 0 || in.row < 0 || len(f.m.Cells) >= MaxCells {
+				if in.table != 0 && in.cell < 0 && in.row >= 0 {
+					f.cellsCut++
+				}
 				f.children(in, depth+1)
 				continue
 			}
@@ -267,6 +284,17 @@ func (f *fragments) children(in scope, depth int) {
 		// Sections, figures, lists and what else there is: what is in
 		// them is where they are.
 		f.children(sc, depth+1)
+	}
+}
+
+// cut counts a named element that the bounds leave out, each name once.
+func (f *fragments) cut(name []byte) {
+	if f.cutNames == nil {
+		f.cutNames, f.seed = map[uint64]bool{}, maphash.MakeSeed()
+	}
+	if h := maphash.Bytes(f.seed, name); !f.cutNames[h] {
+		f.cutNames[h] = true
+		f.marksCut++
 	}
 }
 

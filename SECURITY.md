@@ -19,7 +19,8 @@ The library
   it starts by other than text.
 - **reads the metadata packet and the data of an XFA form as text and nothing more.** It is XML: tags, attributes, text and the five
   entities of XML are read, by the scanner of go-fast-core that the go-fast libraries share. No schema, no entity of the file's
-  making, nothing fetched.
+  making, nothing fetched. A document type declaration is passed over: nothing it declares is read or acted on, and a
+  reference to an entity it declares is kept as written.
 - **fetches nothing and opens no other file.** A file that refers to data outside itself gets
   `input.external_reference`, and that data is not read.
 - **starts no program and writes no file.**

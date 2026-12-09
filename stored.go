@@ -1072,11 +1072,14 @@ type xmlToken struct {
 // The scanner reads on through markup that is not well formed, as a
 // lenient reader does (xmlscan.Options.Recover): a packet is XML of a
 // simple and regular kind that programs write by hand, and its
-// properties are read as far as they can be told.
+// properties are read as far as they can be told. Comments, processing
+// instructions and a document type declaration are passed over (xmlScan.read).
 type xmlScan struct {
 	s string
 	// cut counts what a bound of the reading leaves out.
 	cut cutFunc
+	// opts are the scanner's options; nil is xmlScanOptions.
+	opts *xmlscan.Options
 
 	// note, if set, keeps what the scanner read that breaks the rules of
 	// XML when the reading ends.
@@ -1093,12 +1096,38 @@ type xmlScan struct {
 	// held is the token the scanner is at when it was read ahead of a
 	// text, 0 for none.
 	held xmlscan.Kind
+	// doctypes counts the document type declarations with an internal
+	// subset passed over (xmlScan.read).
+	doctypes int
 }
 
 // xmlScanOptions are the options the packets are read with. The text is
 // UTF-8 already, whatever a declaration in it says: it was decoded when
 // the stream was read.
-var xmlScanOptions = xmlscan.Options{Decoded: true, Recover: true, Spans: true, MaxAttrs: maxXMLAttrs}
+//
+// With Markup, the scanner hands comments, processing instructions and
+// the document type declaration over as tokens, which xmlScan.read
+// passes over. Without it, the scanner passes over the first two itself,
+// the same way (what it counts of them and the text around them are the
+// same), but stops at a document type declaration with an internal
+// subset, one out of place or a second one (xmlscan.ErrDTD), and what
+// follows it is not read. Passed over as a token, such a declaration is
+// not acted on: the scanner checks how its markup declarations are
+// written (RuleDoctypeSyntax) and declares nothing by them, expands no
+// entity but the five of XML (Resolve is nil) and fetches nothing. A
+// reference to an entity it declares is kept as written and counted as
+// one to an entity not declared. A declaration larger than MaxTokenBytes
+// would be cut (Stats.DoctypesCut), but a packet is read whole only
+// below a third of the stored part's 16 MiB (packetMost), which is less.
+var xmlScanOptions = xmlscan.Options{Decoded: true, Recover: true, Spans: true, Markup: true, MaxAttrs: maxXMLAttrs}
+
+// options are the options the scanner reads with.
+func (x *xmlScan) options() *xmlscan.Options {
+	if x.opts != nil {
+		return x.opts
+	}
+	return &xmlScanOptions
+}
 
 // name holds a name to maxNameBytes, and counts a cut.
 func (x *xmlScan) name(s string) string {
@@ -1114,7 +1143,7 @@ func (x *xmlScan) next() xmlToken {
 		x.started = true
 		x.data = []byte(x.s)
 		x.sc = xmlScanners.Get().(*xmlscan.Scanner)
-		x.sc.ResetBytes(x.data, &xmlScanOptions)
+		x.sc.ResetBytes(x.data, x.options())
 	}
 	sc := x.sc
 	if sc == nil {
@@ -1124,7 +1153,7 @@ func (x *xmlScan) next() xmlToken {
 		// The token read ahead of a text, or the next one.
 		k := x.held
 		if x.held = 0; k == 0 {
-			k = sc.Next()
+			k = x.read()
 		}
 		switch k {
 		case xmlscan.EOF:
@@ -1176,7 +1205,7 @@ func (x *xmlScan) next() xmlToken {
 			first, _ := x.str(sc.Text(), at, to)
 			pieces := 1
 			for section := x.section(); !section; {
-				if x.held = sc.Next(); x.held != xmlscan.Text || x.section() {
+				if x.held = x.read(); x.held != xmlscan.Text || x.section() {
 					break
 				}
 				x.held = 0
@@ -1195,6 +1224,46 @@ func (x *xmlScan) next() xmlToken {
 			return xmlToken{kind: tokText, text: first}
 		}
 	}
+}
+
+// read returns the scanner's next token that is not a comment, a
+// processing instruction or a document type declaration: those are
+// passed over, the text on both sides of one is one text (next), as
+// when the scanner passes over them itself (xmlScanOptions). A document
+// type declaration with an internal subset is counted.
+func (x *xmlScan) read() xmlscan.Kind {
+	for {
+		switch k := x.sc.Next(); k {
+		case xmlscan.Comment, xmlscan.PI:
+		case xmlscan.Doctype:
+			if internalSubset(x.sc.Text()) {
+				x.doctypes++
+			}
+		default:
+			return k
+		}
+	}
+}
+
+// internalSubset reports whether d, what a document type declaration
+// holds between "<!DOCTYPE" and its final ">", has an internal subset:
+// a "[" outside the quotes of its external identifier, as the scanner
+// tells one without Markup (xmlscan.ErrDTD).
+func internalSubset(d []byte) bool {
+	var quote byte
+	for _, c := range d {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[':
+			return true
+		}
+	}
+	return false
 }
 
 // The labels of the XML packets read, as the document's input.repaired
@@ -1233,14 +1302,14 @@ func (x *xmlScan) close() {
 			}
 		}
 		if x.note.f != nil {
-			x.note.f.NoteXML(x.note.label, x.s, x.sc)
+			x.note.f.NoteXML(x.note.label, x.s, x.sc, x.doctypes)
 			// Where the scanner stopped before the end of the text, what
 			// follows is not read. Two readings of one packet stop at
 			// the same place, and say it once (file.Warn).
 			if err := x.sc.Err(); err != nil {
 				x.note.f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
 					fmt.Sprintf("%s could not be read to its end: at byte %d of its decoded text, %s; what was read before it is used",
-						x.note.label, x.sc.Offset(), scanStopped(err)))
+						x.note.label, x.sc.Offset(), scanStopped(err, x.options())))
 			}
 		}
 		x.sc.Release()
@@ -1251,13 +1320,17 @@ func (x *xmlScan) close() {
 
 // scanStopped says why the scanner stopped, with err, before the end of
 // a packet. The packets are read with Recover, through markup that is
-// not well formed: what stops it is what it does not read.
-func scanStopped(err error) string {
+// not well formed, and with Markup, past any document type declaration:
+// what stops it is what it does not read. opts are the options it read
+// with.
+func scanStopped(err error, opts *xmlscan.Options) string {
 	switch {
-	case errors.Is(err, xmlscan.ErrDTD):
-		return "a document type declaration with an internal subset, or out of place, is not read"
 	case errors.Is(err, xmlscan.ErrTokenTooLarge):
-		return fmt.Sprintf("a piece of markup is larger than the %d bytes of one token", xmlscan.DefaultMaxTokenBytes)
+		most := opts.MaxTokenBytes
+		if most == 0 {
+			most = xmlscan.DefaultMaxTokenBytes
+		}
+		return fmt.Sprintf("a piece of markup is larger than the %d bytes of one token", most)
 	case errors.Is(err, xmlscan.ErrDepth):
 		return "elements are nested too deeply"
 	}

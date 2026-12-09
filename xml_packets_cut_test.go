@@ -155,59 +155,20 @@ func TestXMLPacketTooLarge(t *testing.T) {
 	}
 }
 
-// TestXMLPacketDamaged: a packet of XML that the scanner cannot read to
-// its end is said, as input.stream_damaged, a warning, with where it
-// stops and why; what was read before it is used. So is a packet whose
-// stream cannot be decoded to its end. Before, the scanner's error was
-// not looked at, nor was the stream's, and what followed was left out
-// with no warning.
+// TestXMLPacketDamaged: a packet of XML whose stream cannot be decoded to
+// its end is said, as input.stream_damaged, a warning; what was decoded
+// is read. Before, the stream's error was not looked at, and what was
+// decoded was read with nothing said. (Where the scanner stops before
+// the end of a packet, the same code says where and why:
+// TestXMLScanStopped. A document type declaration with an internal
+// subset, which stopped it, is now passed over: TestXMLPacketDoctype.)
 func TestXMLPacketDamaged(t *testing.T) {
-	const dtd = `<!DOCTYPE x [<!ENTITY e "v">]>`
-	damaged := func(label, packet string) []string {
-		return []string{fmt.Sprintf("warning: %s could not be read to its end: at byte %d of its decoded text, a document type declaration with an internal subset, or out of place, is not read; what was read before it is used",
-			label, strings.Index(packet, dtd))}
-	}
 	check := func(t *testing.T, doc *gofastcore.Document, want []string) {
 		t.Helper()
 		if got := withCode(doc.Warnings, gofastcore.WarnInputStreamDamaged); strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("input.stream_damaged:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
-
-	// The metadata: the title before the declaration is read, the
-	// authors after it are not.
-	body := `<d:title><rdf:Alt><rdf:li>A title</rdf:li></rdf:Alt></d:title>` + dtd +
-		`<d:creator><rdf:Seq><rdf:li>An Author</rdf:li></rdf:Seq></d:creator>`
-	doc := mustExtract(t, xmpDoc(body, "").bytes(), nil)
-	check(t, doc, damaged("the XMP metadata", xmpPacket(body)))
-	if doc.Metadata.Title != "A title" || len(doc.Metadata.Authors) != 0 {
-		t.Errorf("title %q, authors %q", doc.Metadata.Title, doc.Metadata.Authors)
-	}
-
-	// The data of an XFA form: the values before the declaration are
-	// read.
-	datasets := strings.Replace(xfaDatasets, `<zip>75001</zip>`, `<zip>75001</zip>`+dtd, 1)
-	form := synthDoc{
-		Objects: []string{pdftest.Stream("", xfaTemplate), pdftest.Stream("", datasets)},
-		Catalog: "/NeedsRendering true /AcroForm << /Fields [] /XFA [(template) 1 0 R (datasets) 2 0 R] >>",
-		Pages:   []synthPage{{Content: "BT /F1 12 Tf 72 700 Td (Please wait...) Tj ET"}},
-	}
-	doc = mustExtract(t, form.bytes(), nil)
-	check(t, doc, damaged("the XFA form", datasets))
-	if stored := storedOf(doc); stored == nil || !strings.Contains(blockText(stored), "75001") {
-		t.Errorf("the stored part: %+v", stored)
-	}
-
-	// One XDP document, read for the template's scripts and for the
-	// data, both stopped at the same place: said once.
-	template := strings.Replace(xfaTemplate, `<subform name="form1">`, `<subform name="form1"><script>x</script>`+dtd, 1)
-	xdp := `<?xml version="1.0" encoding="UTF-8"?><xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">` + template + xfaDatasets + `</xdp:xdp>`
-	one := synthDoc{
-		Objects: []string{pdftest.Stream("", xdp)},
-		Catalog: "/AcroForm << /Fields [] /XFA 1 0 R >>",
-		Pages:   []synthPage{{Content: visibleLines}},
-	}
-	check(t, mustExtract(t, one.bytes(), nil), damaged("the XFA form", xdp))
 
 	// A packet whose stream cannot be decoded to its end: what was
 	// decoded is read, and said to be all.
@@ -228,13 +189,13 @@ func TestXMLPacketDamaged(t *testing.T) {
 		words.String() + `</rdf:li></rdf:Alt></d:description>`
 	xmp := xmpDoc(long, "")
 	xmp.Objects[0] = strings.Replace(cutShort(xmpPacket(long)), "<< ", "<< /Type /Metadata /Subtype /XML ", 1)
-	doc = mustExtract(t, xmp.bytes(), nil)
+	doc := mustExtract(t, xmp.bytes(), nil)
 	check(t, doc, streamDamaged("the XMP metadata"))
 	if doc.Metadata.Title != "A title" {
 		t.Errorf("title %q", doc.Metadata.Title)
 	}
 	longData := strings.Replace(xfaDatasets, `<zip>75001</zip>`, `<zip>75001</zip><more>`+words.String()+`</more>`, 1)
-	form = synthDoc{
+	form := synthDoc{
 		Objects: []string{pdftest.Stream("", xfaTemplate), cutShort(longData)},
 		Catalog: "/NeedsRendering true /AcroForm << /Fields [] /XFA [(template) 1 0 R (datasets) 2 0 R] >>",
 		Pages:   []synthPage{{Content: "BT /F1 12 Tf 72 700 Td (Please wait...) Tj ET"}},

@@ -431,18 +431,22 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// The files associated (/AF) with the page, with what it draws and
 	// with the structure elements of its content: attached files of the
 	// page, given once each by the document.
+	// What bounds left out on the way is counted with them.
 	associated(f, p.Dict().Get("AF"), &out)
 	assoc := res.Associated
+	cut := res.AssociatedCut
 	if ordered != nil {
 		assoc = append(assoc, ordered.w.associated...)
+		cut += ordered.w.associatedCut
 	}
-	for _, fs := range assoc {
+	for i, fs := range assoc {
 		if len(out.attachments) >= maxAttachments {
-			cutDoc(f, boundAttachments, 1, 0)
+			cut += len(assoc) - i
 			break
 		}
 		out.attachments = append(out.attachments, attachment{spec: fs})
 	}
+	cutDoc(f, boundAttachments, int64(cut), 0)
 	tables.fill(lay.Blocks, &lay)
 	part.Blocks = lay.Blocks
 	part.Warnings = append(part.Warnings, res.Warnings...)

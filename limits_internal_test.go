@@ -533,3 +533,75 @@ func TestNestingPastBound(t *testing.T) {
 		t.Errorf("q: %+v, want %+v", got, want)
 	}
 }
+
+// Tiling patterns past those whose cells are read on a page: each is
+// counted once, however often it fills.
+func TestLimitPatternCells(t *testing.T) {
+	build := func(n int) []byte {
+		b := pdftest.New()
+		img := b.AddStream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", []byte("\x00\x40\x80\xff"))
+		var res, content strings.Builder
+		for i := range n {
+			pat := b.AddStream(fmt.Sprintf("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << /XObject << /Im %d 0 R >> >>", img),
+				[]byte("q 20 0 0 20 0 0 cm /Im Do Q"))
+			fmt.Fprintf(&res, "/P%d %d 0 R ", i, pat)
+			fmt.Fprintf(&content, "/Pattern cs /P%d scn %d 100 1 1 re f\n", i, i%500)
+		}
+		// The last pattern fills a second time: it is counted once.
+		fmt.Fprintf(&content, "/Pattern cs /P%d scn 10 300 5 5 re f\n", n-1)
+		return pdftest.Doc(pdftest.DocOptions{Base: b}, pdftest.PageSpec{Content: content.String(), Resources: "/Pattern << " + res.String() + ">>"}).Bytes()
+	}
+	doc := limitsDoc(t, &Extractor{}, build(258), nil)
+	if !limitIn(doc.Parts[0].Warnings, "tiling patterns of a page past 256 were not read for the images their cells draw (2 patterns)") {
+		t.Errorf("past the bound: %v", doc.Parts[0].Warnings)
+	}
+	noLimits(t, limitsDoc(t, &Extractor{}, build(20), nil))
+}
+
+// Files associated (/AF) with what a page draws and with the page itself,
+// past the bounds on them: every file left out is counted.
+func TestLimitAssociatedFiles(t *testing.T) {
+	build := func(onPage, onForm int) []byte {
+		b := pdftest.New()
+		spec := b.Add("<< /Type /Filespec /F (f.xml) /AFRelationship /Data >>")
+		ref := fmt.Sprintf("%d 0 R ", spec)
+		form := b.AddStream(fmt.Sprintf("/Type /XObject /Subtype /Form /BBox [0 0 10 10] /AF [%s]", strings.Repeat(ref, onForm)), []byte("0 0 1 1 re f"))
+		return pdftest.Doc(pdftest.DocOptions{Base: b}, pdftest.PageSpec{
+			Content:   "BT /F1 12 Tf 72 700 Td (x) Tj ET /Fm Do",
+			Resources: fmt.Sprintf("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Fm %d 0 R >>", form),
+			Extra:     fmt.Sprintf("/AF [%s]", strings.Repeat(ref, onPage)),
+		}).Bytes()
+	}
+	for _, c := range []struct {
+		onPage, onForm, cut int
+	}{
+		{0, extract.MaxAssociated + 3, 3},   // the XObject's, past the bound of the page's XObjects
+		{10, extract.MaxAssociated, 10},     // the XObject's, past the page's own
+		{10, extract.MaxAssociated + 3, 13}, // both
+		{maxAttachments + 2, 1, 3},          // the page's own, and then the XObject's
+	} {
+		doc := limitsDoc(t, &Extractor{}, build(c.onPage, c.onForm), nil)
+		want := fmt.Sprintf("attached files past %d were not read (%d files)", maxAttachments, c.cut)
+		if !limitIn(doc.Warnings, want) {
+			t.Errorf("%d on the page, %d on the form: %v, want %q", c.onPage, c.onForm, doc.Warnings, want)
+		}
+	}
+	noLimits(t, limitsDoc(t, &Extractor{}, build(10, 10), nil))
+
+	// The files of a structure element that the page's content is in.
+	tagged := func(n int) []byte {
+		b := pdftest.New()
+		spec := b.Add("<< /Type /Filespec /F (f.xml) /AFRelationship /Data >>")
+		root := b.Reserve()
+		el := b.Add(fmt.Sprintf("<< /Type /StructElem /S /P /P %d 0 R /K 0 /AF [%s] >>", root, strings.Repeat(fmt.Sprintf("%d 0 R ", spec), n)))
+		b.Set(root, fmt.Sprintf("<< /Type /StructTreeRoot /K [%d 0 R] /ParentTree << /Nums [0 [%d 0 R]] >> >>", el, el))
+		d := pdftest.Doc(pdftest.DocOptions{Base: b}, pdftest.PageSpec{Content: "/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (tagged) Tj ET EMC", Extra: "/StructParents 0"})
+		catalog(d, fmt.Sprintf("/StructTreeRoot %d 0 R /MarkInfo << /Marked true >>", root))
+		return d.Bytes()
+	}
+	doc := limitsDoc(t, &Extractor{}, tagged(maxAttachments+2), nil)
+	if want := fmt.Sprintf("attached files past %d were not read (2 files)", maxAttachments); !limitIn(doc.Warnings, want) {
+		t.Errorf("structure: %v, want %q", doc.Warnings, want)
+	}
+	noLimits(t, limitsDoc(t, &Extractor{}, tagged(10), nil))
+}

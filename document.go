@@ -792,9 +792,10 @@ func annotActions(f *file.File, a syntax.Value, out *pageOut, at *actionHost) {
 // Factur-X invoice's XML) to the files attached to a page or the
 // document. The document gives each file once (state.attach).
 func associated(f *file.File, af syntax.Value, out *pageOut) {
-	for _, fs := range f.Resolve(af).Elems() {
+	files := f.Resolve(af).Elems()
+	for i, fs := range files {
 		if len(out.attachments) >= maxAttachments {
-			cutDoc(f, boundAttachments, 1, 0)
+			cutDoc(f, boundAttachments, int64(len(files)-i), 0)
 			return
 		}
 		out.attachments = append(out.attachments, attachment{spec: fs})

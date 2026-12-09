@@ -3,6 +3,11 @@
 ## Unreleased
 
 - **Links in the cells of tables.** With `Spans`, a cell of a table whose text a link covers says where it links, in `Table.Cells` (go-fast-core's `CellDetail.Href`, at the cell's top left): in tables found by their rules, their shading or by alignment, the tables of a tagged PDF and those of an XPS document's story fragments. A link annotation over a cell was lost before: the table's words are no paragraph's, so they had no span. A word of a cell is a link's text by the rule that makes a word of a paragraph one; a link over several cells goes to the cell it covers most (by the area of its boxes over the words of each), and a cell that several links go to takes the one that covers most of it; of equals, the first. The addresses count against `Limits.MaxTextBytes`, as those of spans do. Without links, or without `Spans`, the output is the same.
+- **Every bound on links, names, patterns and associated files counts what it leaves out**, as `limit.exceeded`, an error, with a count. Before, these cut with no warning:
+  - XPS: an address longer than 4,096 bytes, of a Glyphs or Path element or of a Canvas that the elements in it take (`links whose address is longer than 4096 bytes were not kept`, as for a PDF link); the links past 16,384 and the addressable names past 16,384 on a page; of a page's story fragments, the named elements past 131,072 or with a name longer than 512 bytes, and the table cells past 65,536. The links count where they are used, with `Spans` or for an image; the names with `Spans`.
+  - PDF: the tiling patterns of a page past 256, whose cells are not read for their images, each once; the files associated (`/AF`) with the XObjects of a page past 4,096 and those of a page's structure elements past 4,096, which were dropped with no count. Where the files of a page, its XObjects and its structure elements together passed 4,096, and where one `/AF` array passed what was left, one file was counted however many were left out; now each is.
+- README: the status line names v0.12.0 on go-fast-core v0.5.0; the limitations of images say that a sampled function asking for cubic interpolation (`/Order 3`) is interpolated linearly. SECURITY.md lists the bounds above.
+- CI: a push to main runs on Linux only; pull requests keep the full matrix.
 
 ## v0.12.0 (2026-12-08)
 

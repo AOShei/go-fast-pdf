@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Links in the cells of tables.** With `Spans`, a cell of a table whose text a link covers says where it links, in `Table.Cells` (go-fast-core's `CellDetail.Href`, at the cell's top left): in tables found by their rules, their shading or by alignment, the tables of a tagged PDF and those of an XPS document's story fragments. A link annotation over a cell was lost before: the table's words are no paragraph's, so they had no span. A word of a cell is a link's text by the rule that makes a word of a paragraph one; a link over several cells goes to the cell it covers most (by the area of its boxes over the words of each), and a cell that several links go to takes the one that covers most of it; of equals, the first. The addresses count against `Limits.MaxTextBytes`, as those of spans do. Without links, or without `Spans`, the output is the same.
+
 ## v0.12.0 (2026-12-08)
 
 - **The module moved to `github.com/go-fast-docs/go-fast-pdf`**, with the repository, which is now in the go-fast-docs organisation. Import it by its new path. Earlier versions stay available under the old path, `github.com/AOShei/go-fast-pdf`, from the Go module proxy.

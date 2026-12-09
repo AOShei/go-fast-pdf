@@ -257,7 +257,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   PDF, the items of the lists of its structure tree, with their labels as markers, also where the bullet
   is drawn and not written
 - **Bold, italic and links** - with `Options.Spans`: spans by the fonts of the words, and links to web
-  addresses or to pages of the document (`#page=N`). An image that is a link has its address in
+  addresses or to pages of the document (`#page=N`). A cell of a table whose text a link covers links
+  there (`Table.Cells`), by the rule that makes a word a link's text; a link over several cells goes to
+  the one it covers most, and a cell under several links takes the one that covers most of it. An image that is a link has its address in
   `Image.Href` with spans or without: by a tagged PDF's Link element around its figure, or by the link
   that covers it
 - **Anchors** - the identifiers of the elements of a tagged PDF, and with `Options.Spans` the names of

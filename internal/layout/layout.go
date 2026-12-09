@@ -145,6 +145,9 @@ type Result struct {
 	// of its largest text; zero for a cell without text.
 	CellBox  []gofastcore.Rect
 	CellSize []float64
+	// CellHref is where each cell links to, "" for a cell that links
+	// nowhere, with Options.Links; nil when none does (celllinks.go).
+	CellHref []string
 }
 
 // Style is how the text of a block is set: by its line with the most
@@ -365,9 +368,10 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 	var cellText []string
 	var cellBox []gofastcore.Rect
 	var cellSize []float64
+	var cellHref []string
 	if cellsFrom < hiddenFrom {
 		var set []int32
-		cellText, cellBox, cellSize, set = b.tables(cellsFrom, hiddenFrom)
+		cellText, cellBox, cellSize, cellHref, set = b.tables(cellsFrom, hiddenFrom)
 		visible = b.insertByPosition(visible, set)
 	}
 
@@ -388,7 +392,7 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 		lo = hi
 	}
 
-	res := Result{Controls: b.controls, Stats: b.stats, CellText: cellText, CellBox: cellBox, CellSize: cellSize}
+	res := Result{Controls: b.controls, Stats: b.stats, CellText: cellText, CellBox: cellBox, CellSize: cellSize, CellHref: cellHref}
 	res.Blocks = make([]gofastcore.Block, 0, len(final)+len(c.Images)*btoi(opts.Images))
 	for _, i := range final {
 		bl := &b.blocks[i]

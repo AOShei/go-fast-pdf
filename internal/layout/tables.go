@@ -20,9 +20,15 @@ import (
 
 // tables makes the blocks of the tables from b.blocks[from:to], the
 // blocks of the cells, which are in order of cell. It returns the text,
-// the box and the size of the text of each cell, and the new blocks, one
-// for each table with text.
-func (b *builder) tables(from, to int) (text []string, boxes []gofastcore.Rect, sizes []float64, set []int32) {
+// the box and the size of the text of each cell, where each links to
+// (cellLinks; nil for none), and the new blocks, one for each table with
+// text.
+func (b *builder) tables(from, to int) (text []string, boxes []gofastcore.Rect, sizes []float64, hrefs []string, set []int32) {
+	// The blocks of each cell, from b.blocks[from:to], for its links.
+	var blocksOf [][2]int
+	if len(b.opts.Links) > 0 {
+		blocksOf = make([][2]int, len(b.opts.CellTable))
+	}
 	text = make([]string, len(b.opts.CellTable))
 	boxes = make([]gofastcore.Rect, len(b.opts.CellTable))
 	sizes = make([]float64, len(b.opts.CellTable))
@@ -50,6 +56,9 @@ func (b *builder) tables(from, to int) (text []string, boxes []gofastcore.Rect, 
 			sb.WriteString(b.blocks[bi].text)
 		}
 		text[cell-1] = sb.String()
+		if blocksOf != nil {
+			blocksOf[cell-1] = [2]int{lo, hi}
+		}
 		first := &b.blocks[group[0]]
 		x0, y0, x1, y1, size := first.x0, first.y0, first.x1, first.y1, first.size
 		for _, bi := range group {
@@ -75,5 +84,14 @@ func (b *builder) tables(from, to int) (text []string, boxes []gofastcore.Rect, 
 		tb.members = append(tb.members, group...)
 		lo = hi
 	}
-	return text, boxes, sizes, set
+	if blocksOf != nil {
+		hrefs = b.cellLinks(len(blocksOf), func(k int, fn func(gofastcore.Rect)) {
+			for bi := blocksOf[k][0]; bi < blocksOf[k][1]; bi++ {
+				for li := b.blocks[bi].line; li >= 0; li = b.lines[li].next {
+					b.lineWords(li, fn)
+				}
+			}
+		})
+	}
+	return text, boxes, sizes, hrefs, set
 }

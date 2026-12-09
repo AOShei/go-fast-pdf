@@ -108,7 +108,8 @@
 // With Options.Spans, an element that names an address (NavigateUri, on
 // text, on a path or on the Canvas around them) makes the words it
 // covers a link, to the address as written or, for a place of the
-// document, to "#page=N"; and a name the document lists as addressable
+// document, to "#page=N", and a cell of a table whose words it covers
+// links there (Table.Cells), as in a PDF; and a name the document lists as addressable
 // is the Loc.Anchor of the block that begins there. An image that such
 // an element covers has the address in Image.Href, with spans or
 // without.
@@ -564,6 +565,14 @@
 //     tenth more time on pages of text, up to a third on short
 //     documents. With Spans, the names of the destinations of the
 //     document are also anchors: see "Anchors".
+//
+//     A cell of a table, of any kind, links where a link over its
+//     words goes, by the same rule: Table.Cells has its address, at its
+//     top left. A link over several cells goes to the cell it covers
+//     most, by the area of its boxes over the words of each, and a cell
+//     that several links go to takes the one that covers most of it;
+//     of equals, the first. Its address counts against
+//     Limits.MaxTextBytes too.
 //
 //     An image that is a link has its address in Image.Href whatever
 //     Spans says, as the image's own: the link that a tagged PDF's Link

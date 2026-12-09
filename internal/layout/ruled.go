@@ -787,6 +787,16 @@ func (b *builder) ruledTable(first int, g grid) (blk, []int32, bool) {
 	}
 	t.RowLocs = rowLocs(heights, X0, X1)
 
+	// Where the cells link to (celllinks.go).
+	hrefs := b.cellLinks(len(cells), func(k int, fn func(gofastcore.Rect)) {
+		if sp := spans[k]; sp.r1 >= sp.r0 && sp.c1 >= sp.c0 {
+			for _, s := range cells[k].segs {
+				b.segWords(s, fn)
+			}
+		}
+	})
+	tableCellLinks(t, hrefs, func(k int) (int, int) { return spans[k].r0, spans[k].c0 })
+
 	firstLine := &b.lines[mine[0]]
 	bl := blk{grid: t, tlines: mine, line: -1, key: firstLine.key, size: firstLine.size,
 		x0: X0, y0: Y0, x1: X1, y1: Y1}

@@ -417,7 +417,7 @@ func (pt *pageTables) fill(blocks []gofastcore.Block, lay *layout.Result) {
 		}
 		t := lay.Tables[j]
 		j++
-		if !pt.table(b, t, lay.CellText, lay.CellBox) {
+		if !pt.table(b, t, lay.CellText, lay.CellBox, lay.CellHref) {
 			// No grid to give: the text of its cells, row by row, as a
 			// paragraph.
 			var rows []string
@@ -432,8 +432,10 @@ func (pt *pageTables) fill(blocks []gofastcore.Block, lay *layout.Result) {
 }
 
 // table makes block b the table t of the page from the text of its
-// cells. It reports false when there is no grid to give.
-func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes []gofastcore.Rect) bool {
+// cells, and where they link to (hrefs, nil for nowhere: a cell's link
+// is at its top left, and of two cells in one place the first's). It
+// reports false when there is no grid to give.
+func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes []gofastcore.Rect, hrefs []string) bool {
 	g := pt.grids[t]
 	lo, hi := g.rows, int32(-1)
 	for c, tc := range pt.cellTable {
@@ -456,6 +458,7 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes [
 	heights := make([]gofastcore.Rect, len(rows))
 	type span struct{ row, col, rows, cols int32 }
 	var spans []span
+	var cells []gofastcore.CellDetail
 	for c, tc := range pt.cellTable {
 		if tc != t || text[c] == "" {
 			continue
@@ -473,6 +476,9 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes [
 			*cell = text[c]
 		} else {
 			*cell += "\n" + text[c]
+		}
+		if c < len(hrefs) && hrefs[c] != "" {
+			cells = append(cells, gofastcore.CellDetail{Row: int(r), Col: int(col), Href: hrefs[c]})
 		}
 		if at.rows > 1 || at.cols > 1 {
 			spans = append(spans, span{r, col, min(at.rows, hi-at.row+1), min(at.cols, g.cols-col)})
@@ -512,7 +518,22 @@ func (pt *pageTables) table(b *gofastcore.Block, t int32, text []string, boxes [
 		continued = continued || !g.header[r]
 	}
 	b.Kind, b.Text, b.Origin, b.Continued = gofastcore.KindTable, "", gofastcore.OriginNative, continued
-	b.Table = &gofastcore.Table{HeaderRows: head, Rows: rows, Merges: merges}
+	// The links of the cells, in order of row and column, one for a
+	// cell: the first.
+	sort.SliceStable(cells, func(i, j int) bool {
+		return cells[i].Row < cells[j].Row || cells[i].Row == cells[j].Row && cells[i].Col < cells[j].Col
+	})
+	n := 0
+	for _, c := range cells {
+		if n == 0 || cells[n-1].Row != c.Row || cells[n-1].Col != c.Col {
+			cells[n] = c
+			n++
+		}
+	}
+	if n == 0 {
+		cells = nil
+	}
+	b.Table = &gofastcore.Table{HeaderRows: head, Rows: rows, Merges: merges, Cells: cells[:n:n]}
 	for r, h := range heights {
 		if h == (gofastcore.Rect{}) {
 			continue

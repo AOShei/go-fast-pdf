@@ -164,8 +164,9 @@ file holds for one, with these particulars.
 
 - **The archive and its XML** are read by go-fast-core (`opc`, `xmlscan`). A document type declaration
   in a part is passed over: nothing it declares is read or acted on, and a reference to an entity it
-  declares is kept as written (the table of content types and the relationships parts, which `opc`
-  reads itself, are read to the first declaration that declares anything and no further). No entity of
+  declares is kept as written, in the table of content types and the relationships parts too, which
+  `opc` reads itself (with go-fast-core v0.6.4; before, they were read to the first declaration that
+  declares anything and no further). No entity of
   the file's making is expanded, and nothing a part names outside the package is fetched: a resource
   dictionary or an image at an address outside it gets `input.external_reference`. A tag, processing
   instruction, document type declaration or character reference longer than 16 MiB is cut there and
@@ -188,8 +189,10 @@ file holds for one, with these particulars.
   visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
   4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table
   cells; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
-  of text; 64 MiB read of all images together to find their sizes. The text and the shapes of one page
-  are bounded as those of a PDF page are.
+  of text; 1 MiB read of one image and 64 MiB of all images together to find their sizes (an image
+  whose size these, or `MaxDecodedBytes`, leave unread is given none, with `limit.exceeded` on its page,
+  as one damaged where its size is written is with `input.stream_damaged`). The text and the shapes of
+  one page are bounded as those of a PDF page are.
 - **A page** is read under a recover, as a PDF page is: a defect ends that page with `part.failed`, not
   the process. A page whose markup breaks off keeps what stands before the break, with
   `input.stream_damaged`.

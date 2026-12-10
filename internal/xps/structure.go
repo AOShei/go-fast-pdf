@@ -45,9 +45,10 @@ type OutlineEntry struct {
 // Outline reads the outlines of the fixed documents, in their order,
 // until the titles take more than limit bytes: cut is set when they do,
 // and many when there are more entries than are read. damaged is set
-// when a structure part breaks off; what stands before the damage is
-// read.
-func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, damaged bool) {
+// when a structure part breaks off, and spent when the limit on
+// decompressed bytes cuts one; what stands before the damage or the cut
+// is read.
+func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, damaged, spent bool) {
 	var s xmlscan.Scanner
 	for i := range d.Docs {
 		name := d.Docs[i].Structure
@@ -56,7 +57,11 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 		}
 		closer, err := d.scanRest(name, &s, &structureOptions)
 		if err != nil {
-			damaged = true
+			if limitCut(err) {
+				spent = true
+			} else {
+				damaged = true
+			}
 			continue
 		}
 		for !cut && !many {
@@ -89,7 +94,9 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 			}
 			entries = append(entries, e)
 		}
-		if s.Err() != nil {
+		if err := s.Err(); limitCut(err) {
+			spent = true
+		} else if err != nil {
 			damaged = true
 		}
 		d.noteRefs(&s)
@@ -98,7 +105,7 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 			break
 		}
 	}
-	return entries, cut, many, damaged
+	return entries, cut, many, damaged, spent
 }
 
 // pageOf returns the index of the page that an address inside the
@@ -176,11 +183,12 @@ const (
 // asked for on the page with index page are to mean, in the order of
 // the definitions. A definition that names no page of the document is
 // on the first page of its fixed document. cut is set when there are
-// more definitions, or more text, than are read, and damaged when a
-// part of them breaks off.
-func (d *Document) Intents(page int) (intents []string, cut, damaged bool) {
+// more definitions, or more text, than are read, damaged when a part of
+// them breaks off, and spent when the limit on decompressed bytes cuts
+// one.
+func (d *Document) Intents(page int) (intents []string, cut, damaged, spent bool) {
 	d.intentsOnce.Do(d.readIntents)
-	return d.intents[page], d.intentsCut, d.intentsDamaged
+	return d.intents[page], d.intentsCut, d.intentsDamaged, d.intentsSpent
 }
 
 func (d *Document) readIntents() {
@@ -203,7 +211,11 @@ func (d *Document) readIntents() {
 		}
 		closer, err := d.scanRest(name, &s, &signatureOptions)
 		if err != nil {
-			d.intentsDamaged = true
+			if limitCut(err) {
+				d.intentsSpent = true
+			} else {
+				d.intentsDamaged = true
+			}
 			continue
 		}
 		page := first
@@ -247,7 +259,9 @@ func (d *Document) readIntents() {
 				d.intents[page] = append(d.intents[page], text)
 			}
 		}
-		if s.Err() != nil {
+		if err := s.Err(); limitCut(err) {
+			d.intentsSpent = true
+		} else if err != nil {
 			d.intentsDamaged = true
 		}
 		d.noteRefs(&s)

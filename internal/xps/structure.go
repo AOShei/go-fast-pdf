@@ -54,7 +54,7 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 		if name == "" {
 			continue
 		}
-		closer, err := d.pkg.Scan(name, &s, &structureOptions)
+		closer, err := d.scanRest(name, &s, &structureOptions)
 		if err != nil {
 			damaged = true
 			continue
@@ -201,7 +201,7 @@ func (d *Document) readIntents() {
 		if first < 0 {
 			continue
 		}
-		closer, err := d.pkg.Scan(name, &s, &signatureOptions)
+		closer, err := d.scanRest(name, &s, &signatureOptions)
 		if err != nil {
 			d.intentsDamaged = true
 			continue

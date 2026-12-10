@@ -16,7 +16,7 @@ share.
   exhaust them.
 - It starts no program, fetches nothing, runs nothing that a file contains, and does no OCR.
 
-> **Status.** v0.12.0 (2026-12-08), on go-fast-core v0.5.0 (schema 0.4). The API is not that of v0.1:
+> **Status.** v0.13.0 (2026-12-10), on go-fast-core v0.6.4 (schema 0.4). The API is not that of v0.1:
 > [MIGRATION.md](MIGRATION.md) says what became what; [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Speed

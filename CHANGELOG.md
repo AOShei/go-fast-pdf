@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.13.0 (2026-12-10)
 
 - Pins go-fast-core v0.6.4 (v0.6.3, v0.6.2 and v0.6.1 before it), which the entries below use.
 - **PDF: where `Limits.MaxDecodedBytes` and `Limits.MaxTextBytes` cut a document, the output no longer depends on the number of workers or on when each page is read.** It did in two ways.
@@ -71,7 +71,7 @@
 - **Every bound on links, names, patterns and associated files counts what it leaves out**, as `limit.exceeded`, an error, with a count. Before, these cut with no warning:
   - XPS: an address longer than 4,096 bytes, of a Glyphs or Path element or of a Canvas that the elements in it take (`links whose address is longer than 4096 bytes were not kept`, as for a PDF link); the links past 16,384 and the addressable names past 16,384 on a page; of a page's story fragments, the named elements past 131,072 or with a name longer than 512 bytes, and the table cells past 65,536. The links count where they are used, with `Spans` or for an image; the names with `Spans`.
   - PDF: the tiling patterns of a page past 256, whose cells are not read for their images, each once; the files associated (`/AF`) with the XObjects of a page past 4,096 and those of a page's structure elements past 4,096, which were dropped with no count. Where the files of a page, its XObjects and its structure elements together passed 4,096, and where one `/AF` array passed what was left, one file was counted however many were left out; now each is.
-- README: the status line names v0.12.0 on go-fast-core v0.5.0; the limitations of images say that a sampled function asking for cubic interpolation (`/Order 3`) is interpolated linearly. SECURITY.md lists the bounds above.
+- README: the status line names v0.13.0 on go-fast-core v0.6.4; the limitations of images say that a sampled function asking for cubic interpolation (`/Order 3`) is interpolated linearly. SECURITY.md lists the bounds above.
 - CI: a push to main runs on Linux only; pull requests keep the full matrix.
 - Tests: the manifest of the public corpus and its baseline are one file per set, so that reading the tune set's entries never shows a held-out file's name: `testdata/corpus-public.json` is now `corpus-public-tune.json` (1,089 files) and `corpus-public-held.json` (561), and `testdata/baseline-public.json` is now `baseline-public-tune.json` and `baseline-public-held.json`, each entry unchanged. `TestPublicCorpus` reads both and, with `GOFASTPDF_UPDATE=1`, writes both; `bench/compare` and `internal/file`'s corpus test, which use the tune set only, read `corpus-public-tune.json`. Each reads the same files as before. A test no longer names a held-out file: `TestPublicCorpus` names a tune file that gets worse, as before, and counts the held-out ones by what got worse ("2 held-out files worse than the baseline (not named): 1 F1, 1 status ok to error"), failing all the same; `TestSoak` counts a held-out file that fails by outcome, and names one of the tune set or one read by the soak test alone (in no set), as before.
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
+	gofastpdf "github.com/go-fast-docs/go-fast-pdf"
 
 	"github.com/go-fast-docs/go-fast-pdf/internal/pdftest"
 )
@@ -184,6 +185,98 @@ table inferred continued=false header=0 merges=[]
 			t.Errorf("got:\n%s", got)
 		}
 	})
+}
+
+// The rows of three tables set side by side, a name and a time in each,
+// and where their columns are.
+var (
+	threeTables = [][6]string{
+		{"Faith No More", "21:00", "Motley Crue", "20:35", "Ghost", "22:10"},
+		{"Korn", "19:15", "Opeth", "19:10", "Mastodon", "20:40"},
+		{"Limp Bizkit", "17:45", "Lacuna Coil", "18:00", "Gojira", "18:30"},
+		{"", "", "Voivod", "16:20", "", ""},
+	}
+	threeTablesAt   = []int{40, 140, 220, 320, 400, 500}
+	threeTablesWant = `table inferred continued=false header=0 merges=[]
+  | Faith No More | 21:00 |
+  | Korn | 19:15 |
+  | Limp Bizkit | 17:45 |
+table inferred continued=false header=0 merges=[]
+  | Motley Crue | 20:35 |
+  | Opeth | 19:10 |
+  | Lacuna Coil | 18:00 |
+  | Voivod | 16:20 |
+table inferred continued=false header=0 merges=[]
+  | Ghost | 22:10 |
+  | Mastodon | 20:40 |
+  | Gojira | 18:30 |
+`
+)
+
+// checkThreeTables reads a page of the three tables and requires them,
+// each with a box of its own columns, and lines that are those of the
+// part, one for each name and time.
+func checkThreeTables(t *testing.T, content string) {
+	t.Helper()
+	data := synthDoc{Font: fontCourier, Pages: []synthPage{{Content: content}}}.bytes()
+	doc := mustExtract(t, data, nil)
+	part := &doc.Parts[0]
+	if got := tablesOf(*part); got != threeTablesWant {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, threeTablesWant)
+	}
+	for i := 1; i < len(part.Blocks); i++ {
+		if a, b := part.Blocks[i-1].Loc.BBox, part.Blocks[i].Loc.BBox; a.X1 >= b.X0 {
+			t.Errorf("the boxes of tables %d and %d overlap: %v and %v", i-1, i, a, b)
+		}
+	}
+	f, err := gofastpdf.OpenBytes(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := f.Page(1)
+	lines, err := page.Lines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 20 {
+		t.Errorf("%d lines, want 20: a name or a time each", len(lines))
+	}
+	if diff := linesAgainstPart(lines, part); diff != "" {
+		t.Errorf("the lines: %s\n%s", diff, describe(part))
+	}
+}
+
+// Tables set side by side are read as one region first, and a line with
+// text in two of them is cut where its text passes to the next, so that
+// each table has its own lines. The cut was looked for where the segment
+// before along the row was of the same line and in another table, which
+// holds for a line drawn from left to right by itself. It does not hold
+// where a row is two lines whose segments alternate along it, below, nor
+// where a line's pieces go back along it, as in the fuzz input
+// f16a7306bed52796 (a segment starts where its last piece, drawn behind
+// the one before, does); in that input and in the nightly one
+// d47c8b5ca69cf52d, text of the part was in two blocks or in none.
+
+// TestTablesSideBySideInTwoPasses: the names of all three tables set in
+// one size and drawn first, the times in a larger size drawn after. A
+// row is then two lines on one baseline whose cells alternate along it:
+// a name, a time, a name, a time, a name, a time. Neither line was cut:
+// the tables' boxes covered the others, and Lines gave the same lines to
+// more than one table.
+func TestTablesSideBySideInTwoPasses(t *testing.T) {
+	var sb strings.Builder
+	for _, pass := range []struct{ size, first int }{{10, 0}, {12, 1}} {
+		for i, r := range threeTables {
+			sb.WriteString(fmt.Sprintf("BT /F1 %d Tf ", pass.size))
+			for k := pass.first; k < len(r); k += 2 {
+				if r[k] != "" {
+					sb.WriteString(fmt.Sprintf("1 0 0 1 %d %d Tm (%s) Tj ", threeTablesAt[k], 600-16*i, r[k]))
+				}
+			}
+			sb.WriteString("ET\n")
+		}
+	}
+	checkThreeTables(t, sb.String())
 }
 
 // Text set in columns that is not a table stays paragraphs.

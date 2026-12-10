@@ -39,14 +39,33 @@ import "github.com/go-fast-docs/go-fast-core/xmlscan"
 // which it does not count without Markup, where it passes over them.
 // Nothing of them is read here, and those bytes are not counted: the
 // count is what it was before the token.
+//
+// Most loops of the reader of a page write next out in place, as
+//
+//	inv := r.s.Stats.InvalidUTF8
+//	k := r.s.Next()
+//	if k > xmlscan.Text {
+//		k = r.markup(inv)
+//	}
+//
+// as a call to next for each token costs about a third of a percent of
+// the instructions of reading the XPS files of the shared corpus, and
+// next, with its two calls, is too large for the compiler to inline.
 func next(s *xmlscan.Scanner, part string, seen *[]Place) xmlscan.Kind {
-	for {
-		invalid := s.Stats.InvalidUTF8
-		switch k := s.Next(); k {
+	invalid := s.Stats.InvalidUTF8
+	if k := s.Next(); k <= xmlscan.Text {
+		return k
+	}
+	return nextMarkup(s, part, seen, invalid)
+}
+
+// nextMarkup is next where the current token is not a start tag, an end
+// tag or text, read with Stats.InvalidUTF8 at invalid before it.
+func nextMarkup(s *xmlscan.Scanner, part string, seen *[]Place, invalid int) xmlscan.Kind {
+	for k := s.Kind(); ; k = s.Next() {
+		switch k {
 		case xmlscan.Comment, xmlscan.PI:
-			s.Stats.InvalidUTF8 = invalid
 		case xmlscan.Doctype:
-			s.Stats.InvalidUTF8 = invalid
 			if InternalSubset(s.Text()) {
 				at, _ := s.Span()
 				*seen = append(*seen, Place{Part: part, Offset: at})
@@ -54,6 +73,7 @@ func next(s *xmlscan.Scanner, part string, seen *[]Place) xmlscan.Kind {
 		default:
 			return k
 		}
+		s.Stats.InvalidUTF8 = invalid
 	}
 }
 
@@ -165,4 +185,10 @@ func (r *reader) next() xmlscan.Kind {
 // is noted on the page.
 func (f *fragments) next() xmlscan.Kind {
 	return next(f.s, f.part, f.doctypes)
+}
+
+// markup is nextMarkup for the part the reader is reading, where next is
+// written out in place (next).
+func (r *reader) markup(invalid int) xmlscan.Kind {
+	return nextMarkup(r.s, r.name, &r.info.Doctypes, invalid)
 }

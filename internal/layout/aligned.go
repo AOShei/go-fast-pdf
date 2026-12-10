@@ -910,11 +910,22 @@ func (b *builder) sideBySide(texts [][]string, grid []tgrow, cols int) int {
 }
 
 // cutAcross cuts each line of the rows of tables set side by side
-// (sideBySide) that has text in two of them, at the start of the text of
-// the next: a line belongs to one block. The pieces of a line are in
-// order along it, and its segments are pieces from one wide space to the
-// next. The part after a cut is a new line, at the end of b.lines, and
+// (sideBySide) that has text in two of them, where its text passes from
+// one to another: a line belongs to one block. Its segments are pieces
+// from one wide space to the next, and each is in the table its start
+// is in. The part after a cut is a new line, at the end of b.lines, and
 // the segments in it say so.
+//
+// The segments of a line are taken in the order of its pieces, and the
+// line is cut wherever its text passes to another table, back to an
+// earlier one too. Along the row, the segment before another need not be
+// of the same line (a row can hold several lines on one baseline whose
+// segments alternate along it), nor come before it in the line (a line's
+// pieces go back along it where the page draws a string behind the one
+// before). Where the cut was looked for only after a segment of the
+// same line along the row, a line could keep text of another table:
+// that table's cells held it as well, or, where that table was not
+// found, the text was in no block.
 func (b *builder) cutAcross(rows []trow, g []gutter, period int) {
 	table := func(u float64) int {
 		m := 0
@@ -924,10 +935,30 @@ func (b *builder) cutAcross(rows []trow, g []gutter, period int) {
 		return m
 	}
 	stats := b.stats // the line is counted once, as it was
+	var order []int
+	var orig []int32
 	for _, r := range rows {
-		for x := 1; x < len(r.segs); x++ {
-			s, prev := &r.segs[x], &r.segs[x-1]
-			if s.line != prev.line || table(s.u0) == table(prev.u0) {
+		// The segments of the row, line by line, each line's in the
+		// order of its pieces. A line is in one row only.
+		order, orig = order[:0], orig[:0]
+		for x := range r.segs {
+			order = append(order, x)
+			orig = append(orig, r.segs[x].line)
+		}
+		slices.SortFunc(order, func(x, y int) int {
+			if c := cmp.Compare(orig[x], orig[y]); c != 0 {
+				return c
+			}
+			return cmp.Compare(r.segs[x].lo, r.segs[y].lo)
+		})
+		for n := 1; n < len(order); n++ {
+			x, y := order[n], order[n-1]
+			if orig[x] != orig[y] {
+				continue
+			}
+			// prev's line is the one s is in, cut or not.
+			s, prev := &r.segs[x], &r.segs[y]
+			if s.line = prev.line; table(s.u0) == table(prev.u0) {
 				continue
 			}
 			old, at := b.lines[s.line], s.line
@@ -940,11 +971,7 @@ func (b *builder) cutAcross(rows []trow, g []gutter, period int) {
 			b.lineText(&tail)
 			b.lines[at] = head
 			b.lines = append(b.lines, tail)
-			for y := x; y < len(r.segs); y++ {
-				if r.segs[y].line == at {
-					r.segs[y].line = int32(len(b.lines) - 1)
-				}
-			}
+			s.line = int32(len(b.lines) - 1)
 		}
 	}
 	b.stats = stats

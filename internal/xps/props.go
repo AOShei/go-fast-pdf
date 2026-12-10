@@ -30,10 +30,14 @@ type Properties struct {
 	Category, ContentStatus                     string
 	// Cut is the number of values longer than is kept.
 	Cut int
+	// Damaged is set when the part cannot be read to its end, and
+	// Spent when the limit on decompressed bytes cuts it: the properties
+	// after that are not read.
+	Damaged, Spent bool
 }
 
 // Properties reads the core properties part. ok is false when the
-// package has none or it cannot be read.
+// package has none or it cannot be opened (Damaged, Spent).
 func (d *Document) Properties() (p Properties, ok bool) {
 	if d.Core == "" || !d.pkg.Has(d.Core) {
 		return p, false
@@ -41,6 +45,8 @@ func (d *Document) Properties() (p Properties, ok bool) {
 	var s xmlscan.Scanner
 	closer, err := d.pkg.Scan(d.Core, &s, &propOptions)
 	if err != nil {
+		p.Spent = limitCut(err)
+		p.Damaged = !p.Spent
 		return p, false
 	}
 	defer closer.Close()
@@ -91,6 +97,10 @@ func (d *Document) Properties() (p Properties, ok bool) {
 			p.Cut++
 		}
 		*dst = string(buf)
+	}
+	if err := s.Err(); err != nil {
+		p.Spent = limitCut(err)
+		p.Damaged = !p.Spent
 	}
 	return p, true
 }

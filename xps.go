@@ -12,6 +12,7 @@ import (
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/envelope"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
 	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
@@ -118,13 +119,14 @@ func (f *File) describeFixed() {
 		}
 	}
 	// The outline: the entries of the structure of each fixed document.
-	entries, cut, many, damaged := f.x.Outline(f.textLimit)
+	entries, cut, many, damaged, spent := f.x.Outline(f.textLimit)
 	for _, e := range entries {
 		d.outline = append(d.outline, gofastcore.OutlineItem{Title: fixedText(e.Title, &f.controls), Level: e.Level, Part: e.Page})
 	}
 	d.outlineCut = cut
-	f.fixedOutlineMany, f.fixedStructureDamaged = many, damaged
+	f.fixedOutlineMany, f.fixedStructureDamaged, f.fixedStructureSpent = many, damaged, spent
 	p, ok := f.x.Properties()
+	f.fixedPropsDamaged, f.fixedPropsSpent = p.Damaged, p.Spent
 	if !ok {
 		return
 	}
@@ -175,6 +177,14 @@ func invalidUTF8Warning(n int) gofastcore.Warning {
 	return gofastcore.Warning{Code: gofastcore.WarnTextUnmappedGlyphs, Severity: gofastcore.SeverityWarning, Message: message}
 }
 
+// fixedDocuments says "1 fixed document" or "n fixed documents".
+func fixedDocuments(n int) string {
+	if n == 1 {
+		return "1 fixed document"
+	}
+	return fmt.Sprintf("%d fixed documents", n)
+}
+
 // fixedText returns a string of an XPS document that is text to be read,
 // such as a title, as the strings of a PDF are given: without control
 // characters, which rm counts, and with ligatures and presentation forms
@@ -222,14 +232,41 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
 			"the part that holds the outline of the document is damaged; the entries after the damage are not read")
 	}
+	if f.fixedStructureSpent {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			gofastcore.DecodeLimitMessage("the outline of the document is read as far as the limit goes; the entries after that are not read"))
+	}
 	if f.fixedOutlineMany {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the outline has more than %d entries; the rest are not read", xps.MaxOutline))
 	}
-	if _, cut, damaged := f.x.Intents(0); cut || damaged {
+	// The relationships of the fixed documents, which name their outline
+	// and their signature definitions: what they name before a cut or
+	// damage is read.
+	if n := f.x.RelsDamaged; n > 0 {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			fmt.Sprintf("the relationships of %s cannot be read to their end; an outline or signature definitions named after the damage are not read", fixedDocuments(n)))
+	}
+	if n := f.x.RelsCut; n > 0 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			gofastcore.DecodeLimitMessage(fmt.Sprintf("the relationships of %s are read as far as the limit goes; an outline or signature definitions named after that are not read", fixedDocuments(n))))
+	}
+	if f.fixedPropsDamaged {
+		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			"the part that holds the core properties of the document is damaged; the properties after the damage are not read")
+	}
+	if f.fixedPropsSpent {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			gofastcore.DecodeLimitMessage("the core properties of the document are read as far as the limit goes; the properties after that are not read"))
+	}
+	if _, cut, damaged, spent := f.x.Intents(0); cut || damaged || spent {
 		if damaged {
 			add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
 				"a part that holds the signature definitions of the document is damaged; what stands after the damage is not read")
+		}
+		if spent {
+			add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+				gofastcore.DecodeLimitMessage("the signature definitions of the document are read as far as the limit goes; what stands after that is not read"))
 		}
 		if cut {
 			add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
@@ -261,7 +298,21 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 	for _, p := range f.x.Doctypes() {
 		all.add(place{part: p.Part, obj: p.Offset}, struct{}{})
 	}
-	if msg := doctypesMessage(len(all)); msg != "" {
+	// Those the package passed over in the parts it reads itself, its
+	// table of content types and relationships, each part once: a part
+	// the reader read too (one a made-up package names as a page) counts
+	// with the most either reading counted.
+	n := len(all)
+	for part, k := range f.x.PackageDoctypes() {
+		own := 0
+		for p := range all {
+			if p.part == part {
+				own++
+			}
+		}
+		n += max(k-own, 0)
+	}
+	if msg := xmlscan.InternalSubsetMessage(n); msg != "" {
 		ws = repaired(ws, msg)
 	}
 	if msg := cuts.Malformed.Message(); msg != "" {
@@ -496,7 +547,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	// content, as what an annotation of a PDF says is.
 	var extras []extra
 	if err == nil {
-		intents, _, _ := f.x.Intents(i)
+		intents, _, _, _ := f.x.Intents(i)
 		for _, intent := range intents {
 			if text := strings.TrimSpace(fixedText(intent, &controls)); text != "" {
 				extras = append(extras, extra{block: gofastcore.Block{Kind: gofastcore.KindNote, Text: text,

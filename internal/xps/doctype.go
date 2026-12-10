@@ -1,6 +1,10 @@
 package xps
 
-import "github.com/go-fast-docs/go-fast-core/xmlscan"
+import (
+	"maps"
+
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
+)
 
 // Document type declarations.
 //
@@ -66,7 +70,7 @@ func nextMarkup(s *xmlscan.Scanner, part string, seen *[]Place, invalid int) xml
 		switch k {
 		case xmlscan.Comment, xmlscan.PI:
 		case xmlscan.Doctype:
-			if InternalSubset(s.Text()) {
+			if xmlscan.InternalSubset(s.Text()) {
 				at, _ := s.Span()
 				*seen = append(*seen, Place{Part: part, Offset: at})
 			}
@@ -105,28 +109,6 @@ func skip(s *xmlscan.Scanner) bool {
 	ok := s.Skip()
 	s.Stats.InvalidUTF8 = invalid
 	return ok
-}
-
-// InternalSubset reports whether d, what a document type declaration
-// holds between "<!DOCTYPE" and its final ">" (xmlscan.Scanner.Text of a
-// Doctype token), has an internal subset: a "[" outside the quotes of its
-// external identifier, as the scanner tells one without Markup
-// (xmlscan.ErrDTD).
-func InternalSubset(d []byte) bool {
-	var quote byte
-	for _, c := range d {
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '[':
-			return true
-		}
-	}
-	return false
 }
 
 // next is next for a part that belongs to no page: what it passes over
@@ -173,6 +155,30 @@ func (d *Document) Doctypes() []Place {
 		out = append(out, p)
 	}
 	return out
+}
+
+// notePackageDoctypes notes n document type declarations with an
+// internal subset passed over in one reading of the part name by the
+// package itself (opc's Package.SetDoctypesFunc): the most one reading
+// counted.
+func (d *Document) notePackageDoctypes(name string, n int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.pkgDoctypes == nil {
+		d.pkgDoctypes = map[string]int{}
+	}
+	d.pkgDoctypes[name] = max(d.pkgDoctypes[name], n)
+}
+
+// PackageDoctypes returns how many document type declarations with an
+// internal subset the package passed over in each part it reads itself,
+// by part: the table of content types and the relationships of the
+// package and of its fixed documents (opc's Package.Doctypes, part by
+// part). The parts the reader reads itself are in Doctypes.
+func (d *Document) PackageDoctypes() map[string]int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.pkgDoctypes)
 }
 
 // next is next for the part the reader is reading: what it passes over

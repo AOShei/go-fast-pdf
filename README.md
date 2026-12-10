@@ -338,8 +338,10 @@ command take one as they take a PDF file. What a file is, is told by its content
 - **Text after the end of the archive** - kept in the stored part (`after_end`), with
   `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
-  keeps what stands before the break; a document type declaration in a page or another part the
-  library reads is passed over, nothing it declares read (`input.repaired` says so); text in a font
+  keeps what stands before the break, as do the relationships of a fixed document or a page, the
+  outline, the signature definitions and the core properties, each saying so; a document type
+  declaration in any part, the table of content types and the relationships included, is passed over,
+  nothing it declares read (`input.repaired` says so); text in a font
   the package lacks is still read (`xps.font_unreadable`); an encrypted package (rights management)
   is refused with what it is
 - **Not read** - print tickets and thumbnails (printer settings, and a picture of a page); the signer,

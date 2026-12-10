@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 	"github.com/go-fast-docs/go-fast-pdf/internal/function"
@@ -68,8 +69,10 @@ type File struct {
 	// of the document, storedControls those of the stored part.
 	controls, storedControls removed
 
-	// What reading the structure of an XPS document found (xps.go).
-	fixedOutlineMany, fixedStructureDamaged bool
+	// What reading the structure of an XPS document found (xps.go): of
+	// its outline, and of its core properties.
+	fixedOutlineMany, fixedStructureDamaged, fixedStructureSpent bool
+	fixedPropsDamaged, fixedPropsSpent                           bool
 
 	// What the pages read through this handle have shown so far: their
 	// places that hold things meant to run, those that point outside the
@@ -1086,20 +1089,6 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	return doc, nil
 }
 
-// doctypesMessage says that n document type declarations with an
-// internal subset were passed over, in the words of the document's
-// input.repaired (the XML packets of a PDF, the parts of an XPS
-// document); "" for none.
-func doctypesMessage(n int) string {
-	switch {
-	case n == 1:
-		return "1 document type declaration with an internal subset passed over: nothing it declares is read, so a reference to an entity it declares is kept as written and counted as one to an entity not declared"
-	case n > 1:
-		return fmt.Sprintf("%d document type declarations with an internal subset passed over: nothing they declare is read, so a reference to an entity they declare is kept as written and counted as one to an entity not declared", n)
-	}
-	return ""
-}
-
 // xmlNotesMessage words what the XML packets read break of the rules of
 // XML, each kind named by what it is: "the XMP metadata: 1 place breaks
 // the rules of XML, read as written: 1 attribute given twice in one tag".
@@ -1109,7 +1098,7 @@ func xmlNotesMessage(notes []file.XMLNotes) string {
 	var all []string
 	for _, n := range notes {
 		var said []string
-		if msg := doctypesMessage(n.Doctypes); msg != "" {
+		if msg := xmlscan.InternalSubsetMessage(n.Doctypes); msg != "" {
 			said = append(said, msg)
 		}
 		if n.Lenient == 1 {

@@ -15,6 +15,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/opc"
@@ -76,6 +77,9 @@ const (
 	// MaxName is the longest name of an element that is kept: a name cut
 	// short names nothing.
 	MaxName = 512
+	// unbounded is the budget the package is left with once it is open:
+	// more than can be read, so that it bounds nothing (Open).
+	unbounded = math.MaxInt64 / 2
 )
 
 // ErrNotXPS is the error of an input that is no XPS document: not a zip
@@ -110,6 +114,11 @@ type Document struct {
 	// limit is the number of bytes that may be decompressed for the
 	// document, which one page by itself may not pass either.
 	limit int64
+	// rest is what is left of the limit for the parts that belong to no
+	// page and are read once the package is open: the outline, the core
+	// properties, the signature definitions and the beginnings of images
+	// (openRest).
+	rest atomic.Int64
 	// Docs are the fixed documents of the sequence, in order.
 	Docs []Doc
 	// targets are the names that the documents list as addressable, each
@@ -196,11 +205,11 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	// asks for it, and so cannot say which page of a document is the one
 	// that reaches a limit. What a page costs is therefore counted page
 	// by page, in the order of the pages, by who puts the document
-	// together (PageInfo.Decoded, Fonts), and given back to the package
-	// as it is read (counted): a document is then cut at the same page
-	// for any number of workers. What the package itself is left to
-	// bound is what belongs to no page: its table of content types, its
-	// relationships, the lists of its documents and pages, its outline.
+	// together (PageInfo.Decoded, Fonts): a document is then cut at the
+	// same page for any number of workers. The package bounds what is
+	// read to open it: its table of content types, its relationships,
+	// the lists of its documents and pages. What belongs to no page and
+	// is read after that is counted against what it left (rest).
 	pkg, err := opc.Open(r, size, opc.Limits{MaxDecodedBytes: lim.MaxDecodedBytes, MaxMembers: maxMembers})
 	if err != nil {
 		switch {
@@ -274,6 +283,14 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	if len(d.Pages) == 0 {
 		return nil, fmt.Errorf("%w: the document has no pages", gofastcore.ErrMalformed)
 	}
+	// From here on the package bounds nothing. Its count is one for all
+	// workers: a part read for a page, a font that pages share, would
+	// find it as the other workers had left it at that moment, and be
+	// cut there or not by when it was read. A page counts what it reads
+	// itself (counted), a font is counted with the first page that uses
+	// it, and what belongs to no page is counted against rest.
+	d.rest.Store(pkg.Budget())
+	pkg.Restore(unbounded)
 	return d, nil
 }
 
@@ -481,7 +498,9 @@ func (d *Document) fontBytesOf(part string) int64 {
 // font.MaxFaceBytes, than what is left of maxFontBytes, or than one byte
 // past the limit on decompressed bytes, which says that the program is
 // longer than a document may decompress (the page that uses it is the
-// one at which the document ends). size is what was read.
+// one at which the document ends). size is what was read. A program
+// that the limit cuts is not used: what is past the limit is not read,
+// and the tables of a program cut short say the wrong widths.
 func (d *Document) readProgram(part string) (data []byte, size int64) {
 	d.mu.Lock()
 	room := maxFontBytes - d.fontBytes
@@ -498,10 +517,14 @@ func (d *Document) readProgram(part string) (data []byte, size int64) {
 		return nil, 0
 	}
 	defer rc.Close()
+	// Counted with the first page that uses the font, in page order
+	// (PageInfo.Fonts), whichever page reads it: it is read the same
+	// way for every page.
 	data, err = io.ReadAll(io.LimitReader(rc, most))
 	size = int64(len(data))
-	// Counted with the first page that uses the font, in page order.
-	d.pkg.Refund(size)
+	if d.limit < math.MaxInt64/2 && size > d.limit {
+		return nil, size
+	}
 	if err != nil && len(data) < 64 {
 		return nil, size
 	}
@@ -527,12 +550,10 @@ func (d *Document) readProgram(part string) (data []byte, size int64) {
 // errSpent is the error of a part that is longer than a document may be.
 var errSpent = errors.New("the limit on decompressed bytes was reached")
 
-// counted reads a part and counts what it reads, up to a bound. What it
-// counts it gives back to the package, which counts every byte read of
-// it: these bytes are counted here, to a page.
+// counted reads a part for a page and counts what it reads to the page,
+// up to a bound.
 type counted struct {
 	r     io.Reader
-	pkg   *opc.Package
 	n     *int64
 	left  int64
 	spent *bool
@@ -546,17 +567,60 @@ func (c *counted) Read(p []byte) (int, error) {
 	if int64(len(p)) > c.left {
 		p = p[:c.left]
 	}
-	// Given back before it is taken, so that the package's count is not
-	// short, for a moment, of what several workers are reading.
-	c.pkg.Refund(int64(len(p)))
 	n, err := c.r.Read(p)
-	c.pkg.Charge(int64(len(p) - n))
 	*c.n += int64(n)
 	c.left -= int64(n)
-	if errors.Is(err, opc.ErrBudget) {
-		*c.spent = true
+	return n, err
+}
+
+// rested reads a part that belongs to no page and counts what it reads
+// against what is left for such parts (Document.rest). Past that it
+// hands on what there was room for, with opc.ErrBudget, as a part read
+// through the package is cut by its budget.
+type rested struct {
+	io.ReadCloser
+	rest *atomic.Int64
+}
+
+func (r *rested) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		if left := r.rest.Add(-int64(n)); left < 0 {
+			return max(n+int(max(left, -int64(n))), 0), opc.ErrBudget
+		}
 	}
 	return n, err
+}
+
+// openRest opens a part that belongs to no page (rested).
+func (d *Document) openRest(name string) (io.ReadCloser, error) {
+	rc, err := d.pkg.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return &rested{rc, &d.rest}, nil
+}
+
+// scanRest is the package's Scan for a part that belongs to no page
+// (rested). The caller closes the closer when it is done.
+func (d *Document) scanRest(name string, s *xmlscan.Scanner, opts *xmlscan.Options) (io.Closer, error) {
+	rc, err := d.openRest(name)
+	if err != nil {
+		return nil, err
+	}
+	s.Reset(rc, d.pkg.Window(name, opts))
+	return scanned{rc, s}, nil
+}
+
+// scanned closes a part and hands the window of its scanner back.
+type scanned struct {
+	io.Closer
+	s *xmlscan.Scanner
+}
+
+func (r scanned) Close() error {
+	r.s.Release()
+	return r.Closer.Close()
 }
 
 // released closes a part and hands the window of its scanner back,
@@ -589,7 +653,7 @@ func (d *Document) scan(name string, s *xmlscan.Scanner, opts *xmlscan.Options, 
 	if info.limit < math.MaxInt64/2 {
 		left = info.limit + 1 - info.Decoded
 	}
-	s.Reset(&counted{r: rc, pkg: d.pkg, n: &info.Decoded, left: left, spent: &info.Spent}, d.pkg.Window(name, opts))
+	s.Reset(&counted{r: rc, n: &info.Decoded, left: left, spent: &info.Spent}, d.pkg.Window(name, opts))
 	return released{rc, s, info}, nil
 }
 

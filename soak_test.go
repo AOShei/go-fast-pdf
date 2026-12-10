@@ -117,9 +117,10 @@ func TestSoak(t *testing.T) {
 	}
 	wg.Wait()
 
-	// Only a file of the tune set is named, with what went wrong. One
-	// held out, or read by this test alone, is not looked at: it is
-	// counted, by what went wrong, and fails the test all the same.
+	// A file that fails is named, with what went wrong, if it is of the
+	// tune set or read by this test alone (in no set). One held out is
+	// not looked at: it is counted, by what went wrong, and fails the
+	// test all the same.
 	var tuneSet []publicFile
 	readJSON(t, publicManifestPath("tune"), &tuneSet)
 	nameable := map[string]bool{}
@@ -143,7 +144,7 @@ func TestSoak(t *testing.T) {
 		}
 		switch r.Status {
 		case "crash", "timeout", "memory", "invalid":
-			if nameable[names[i]] {
+			if nameable[names[i]] || strings.HasPrefix(names[i], soakOnly) {
 				t.Errorf("%s: %s: %s", names[i], r.Status, r.Detail)
 			} else {
 				unnamed[r.Status]++
@@ -170,7 +171,7 @@ func TestSoak(t *testing.T) {
 			n += unnamed[s]
 			kinds = append(kinds, fmt.Sprintf("%d %s", unnamed[s], s))
 		}
-		t.Errorf("%d files held out or read by this test alone failed (not named): %s", n, strings.Join(kinds, ", "))
+		t.Errorf("%d held-out files failed (not named): %s", n, strings.Join(kinds, ", "))
 	}
 
 	var sb strings.Builder

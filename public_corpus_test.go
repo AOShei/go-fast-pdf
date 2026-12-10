@@ -29,7 +29,10 @@ import (
 
 // The public corpus: several
 // thousand PDFs from public test suites and collections, downloaded by
-// testdata/fetch.sh into a cache outside the repository.
+// testdata/fetch.sh into a cache outside the repository, one tree per
+// set: dev/<source>/ for the tuning set and heldout/<source>/ for the
+// held-out set, so that listing the tuning files never shows a held-out
+// file's name.
 //
 //   - testdata/corpus-public-tune.json and corpus-public-held.json list
 //     every file with its hash, its labels and the set it belongs to
@@ -52,7 +55,8 @@ import (
 // an uninstrumented build.
 
 type publicFile struct {
-	// Name is the path below the cache directory: source/file.pdf.
+	// Name is the path below the tree of the file's set in the cache
+	// (publicTree): source/file.pdf.
 	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
@@ -123,6 +127,22 @@ var publicSets = []string{"tune", "held"}
 func publicManifestPath(set string) string { return "testdata/corpus-public-" + set + ".json" }
 func publicBaselinePath(set string) string { return "testdata/baseline-public-" + set + ".json" }
 
+// publicTrees are the directories of the cache that hold the files of
+// the public corpus, one per set, so that listing the tuning set's files
+// never shows a held-out file's name.
+var publicTrees = []string{"dev", "heldout"}
+
+// publicTree is the directory of the cache that holds the files of a set.
+func publicTree(set string) string {
+	if set == "tune" {
+		return "dev"
+	}
+	return "heldout"
+}
+
+// publicRel is where a file of the manifest is, below the cache.
+func publicRel(f publicFile) string { return publicTree(f.Set) + "/" + f.Name }
+
 // readPublicManifest reads the manifest of every set, in the order of
 // the names.
 func readPublicManifest(t *testing.T) []publicFile {
@@ -151,15 +171,21 @@ func TestPublicCorpus(t *testing.T) {
 	cache := corpusCache()
 
 	// Child process: extract one file, score it, hand back the result.
+	// Its name is the file's path below the cache (publicRel).
 	if name := pdftest.ChildID(); name != "" {
 		pdftest.ChildMain(func() (string, error) {
-			sum, _ := fileSHA256(filepath.Join(cache, name))
-			out, _ := json.Marshal(scorePublicFile(filepath.Join(cache, name), refPath(cache, sum, ".txt")))
+			path := filepath.Join(cache, filepath.FromSlash(name))
+			sum, _ := fileSHA256(path)
+			out, _ := json.Marshal(scorePublicFile(path, refPath(cache, sum, ".txt")))
 			return string(out), nil
 		})
 	}
 
-	entries, _ := filepath.Glob(filepath.Join(cache, "*", "*.pdf"))
+	var entries []string
+	for _, tree := range publicTrees {
+		found, _ := filepath.Glob(filepath.Join(cache, tree, "*", "*.pdf"))
+		entries = append(entries, found...)
+	}
 	if len(entries) == 0 {
 		t.Skipf("no public corpus in %s; run testdata/fetch.sh", cache)
 	}
@@ -202,7 +228,7 @@ func TestPublicCorpus(t *testing.T) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, max(runtime.NumCPU()/2, 1))
 	for i, f := range manifest {
-		path := filepath.Join(cache, f.Name)
+		path := filepath.Join(cache, filepath.FromSlash(publicRel(f)))
 		if !update {
 			if sum, err := fileSHA256(path); err != nil || sum != f.SHA256 {
 				continue
@@ -325,7 +351,7 @@ func TestPublicCorpus(t *testing.T) {
 }
 
 func runPublicFile(t *testing.T, f publicFile) *publicResult {
-	out, err := pdftest.Spawn(t, f.Name, 30*time.Second)
+	out, err := pdftest.Spawn(t, publicRel(f), 30*time.Second)
 	if err != nil {
 		status := "crash"
 		if strings.Contains(err.Error(), "hang") {
@@ -526,23 +552,22 @@ func clipString(s string, n int) string {
 	return s
 }
 
-// buildPublicManifest lists the cache, and for each file records its
-// hash, runs the reference reader once (results are kept in the cache)
-// and derives the labels.
+// buildPublicManifest lists the trees of the sets in the cache, and for
+// each file records its hash, runs the reference reader once (results are
+// kept in the cache) and derives the labels. The files that are there for
+// the soak test alone are not in those trees: they are read and never
+// scored.
 func buildPublicManifest(t *testing.T, cache string) []publicFile {
-	var paths []string
-	filepath.WalkDir(cache, func(path string, d fs.DirEntry, err error) error {
-		// Not the reference texts, and not the files that are there for
-		// the soak test alone: those are read and never scored.
-		if err == nil && d.IsDir() && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), soakOnly)) {
-			return filepath.SkipDir
-		}
-		if err == nil && !d.IsDir() && strings.EqualFold(filepath.Ext(path), ".pdf") {
-			paths = append(paths, path)
-		}
-		return nil
-	})
-	sort.Strings(paths)
+	var paths, trees []string
+	for _, tree := range publicTrees {
+		filepath.WalkDir(filepath.Join(cache, tree), func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.EqualFold(filepath.Ext(path), ".pdf") {
+				paths = append(paths, path)
+				trees = append(trees, tree)
+			}
+			return nil
+		})
+	}
 	if err := os.MkdirAll(filepath.Join(cache, ".ref"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -556,10 +581,26 @@ func buildPublicManifest(t *testing.T, cache string) []publicFile {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			out[i] = labelPublicFile(cache, path)
+			out[i] = labelPublicFile(cache, filepath.Join(cache, trees[i]), path)
 		}()
 	}
 	wg.Wait()
+	// A file is in the tree of the set its hash gives (testdata/fetch.sh
+	// puts it there); one that is not would be scored in the other set.
+	// A held-out file is counted, not named.
+	misplaced := 0
+	for i, f := range out {
+		if f.SHA256 == "" || publicTree(f.Set) == trees[i] {
+			continue
+		}
+		misplaced++
+		if f.Set == "tune" {
+			t.Errorf("%s: in %s/, and of the tuning set by its hash", f.Name, trees[i])
+		}
+	}
+	if misplaced > 0 {
+		t.Fatalf("%d files are not in the tree of their set: run testdata/fetch.sh", misplaced)
+	}
 	return out
 }
 
@@ -622,8 +663,9 @@ func referenceVersion() string {
 	return strings.TrimSpace(line)
 }
 
-func labelPublicFile(cache, path string) publicFile {
-	rel, _ := filepath.Rel(cache, path)
+// labelPublicFile labels one file of the tree of a set in the cache.
+func labelPublicFile(cache, tree, path string) publicFile {
+	rel, _ := filepath.Rel(tree, path)
 	f := publicFile{Name: filepath.ToSlash(rel)}
 	data, err := os.ReadFile(path)
 	if err != nil {

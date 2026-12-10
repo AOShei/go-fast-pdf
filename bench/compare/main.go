@@ -417,7 +417,7 @@ func documents() ([]document, error) {
 		if f.Set != "tune" || !f.Reference || f.Pages < 30 || strings.Contains(flags, "encrypted") || strings.Contains(flags, "damaged") || perProducer[f.Producer] >= 2 {
 			continue
 		}
-		path := filepath.Join(cache, filepath.FromSlash(f.Name))
+		path := filepath.Join(cache, "dev", filepath.FromSlash(f.Name)) // the tuning set's tree
 		if _, err := os.Stat(path); err != nil {
 			continue // not fetched
 		}

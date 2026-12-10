@@ -373,7 +373,7 @@ func tuningSet() (workload, error) {
 		if f.Set != "tune" {
 			continue
 		}
-		path := filepath.Join(cache, filepath.FromSlash(f.Name))
+		path := filepath.Join(cache, "dev", filepath.FromSlash(f.Name)) // the tuning set's tree
 		if _, err := os.Stat(path); err != nil {
 			continue // not fetched
 		}

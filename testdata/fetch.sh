@@ -13,7 +13,12 @@
 #   testdata/fetch.sh pubsec     fetch files encrypted for a certificate, with
 #                                their keys (needs openssl)
 #
-# Cache: $GOFASTPDF_CACHE, or ~/.cache/gofastpdf-corpus.
+# Cache: $GOFASTPDF_CACHE, or ~/.cache/gofastpdf-corpus. The scored files
+# are in one tree per set, dev/<source>/ (the tuning set) and
+# heldout/<source>/ (the held-out set), chosen by each file's hash as the
+# manifest chooses it, so that listing the tuning files never shows a
+# held-out file's name. A source fetched before the cache was split by set
+# (in <source>/) is moved into the two trees and not downloaded again.
 # An archive that is already in $GOFASTPDF_ARCHIVES is taken from there
 # and not downloaded; its hash is checked all the same.
 # Needs: git, curl, tar, unzip, sha256sum.
@@ -56,6 +61,41 @@ replace_dir() {
 	mkdir -p "$1"
 }
 
+# place <source> <dir>: move the files of a directory (not those whose
+# names begin with a dot) into the trees of their sets, replacing what the
+# trees held of the source. A file is held
+# out where the first four bytes of its SHA-256, as a number, are a
+# multiple of three (labelPublicFile in public_corpus_test.go); else it is
+# of the tuning set.
+place() {
+	local dev=$cache/dev/$1 held=$cache/heldout/$1 f sum
+	replace_dir "$dev"
+	replace_dir "$held"
+	find "$2" -maxdepth 1 -type f ! -name '.*' -print0 | while IFS= read -r -d '' f; do
+		sum=$(sha256sum <"$f")
+		if (((16#${sum:0:8}) % 3 == 0)); then
+			mv -- "$f" "$held/"
+		else
+			mv -- "$f" "$dev/"
+		fi
+	done
+}
+
+# migrate <source> <marker>: a source fetched whole into <source>/, as
+# before the cache was split by set, is moved into the trees of the sets.
+# One fetched in part is removed.
+migrate() {
+	local old=$cache/$1
+	[ -d "$old" ] || return 0
+	if [ -f "$old/$2" ] && [ ! -f "$cache/dev/$1/$2" ]; then
+		place "$1" "$old"
+		touch "$cache/dev/$1/$2"
+	fi
+	case $old in
+	"$cache"/?*) rm -rf -- "$old" ;;
+	esac
+}
+
 # The largest download is under 500 MB and the corpus unpacks to 300 MB.
 max_download_mb=1024
 max_unpacked_bytes=$((2 * 1024 * 1024 * 1024))
@@ -88,8 +128,8 @@ check_size() {
 # reports and are of mixed origin. Used for testing only, not redistributed.
 pdfjs_commit=74b5f3eed80e1449356758c6153f7de788bc5c47
 fetch_pdfjs() {
-	local dest=$cache/pdfjs
-	[ -f "$dest/.done-$pdfjs_commit" ] && return
+	migrate pdfjs ".done-$pdfjs_commit"
+	[ -f "$cache/dev/pdfjs/.done-$pdfjs_commit" ] && return
 	local work
 	work=$(workdir)
 	git -C "$work" init -q
@@ -98,9 +138,10 @@ fetch_pdfjs() {
 	contained 1800 "$max_download_mb" git -C "$work" fetch -q --depth 1 --filter=blob:none origin "$pdfjs_commit"
 	contained 1800 "$max_download_mb" git -C "$work" checkout -q FETCH_HEAD
 	check_size "$(du -sb "$work/test/pdfs" | cut -f1)" "the pdf.js test files"
-	replace_dir "$dest"
-	cp "$work"/test/pdfs/*.pdf "$dest"/
-	touch "$dest/.done-$pdfjs_commit"
+	mkdir "$work/pdfs"
+	cp "$work"/test/pdfs/*.pdf "$work/pdfs"/
+	place pdfjs "$work/pdfs"
+	touch "$cache/dev/pdfjs/.done-$pdfjs_commit"
 }
 
 # PDFium test resources: forms, annotations, encryption, damaged files.
@@ -109,21 +150,22 @@ fetch_pdfjs() {
 # it is pinned by commit; each file's hash is in the corpus manifest.
 pdfium_commit=68f43efa71ac66ba843ba286bb76d075aa1c49df
 fetch_pdfium() {
-	local dest=$cache/pdfium
-	[ -f "$dest/.done-$pdfium_commit" ] && return
+	migrate pdfium ".done-$pdfium_commit"
+	[ -f "$cache/dev/pdfium/.done-$pdfium_commit" ] && return
 	local work
 	work=$(workdir)
 	download "https://pdfium.googlesource.com/pdfium/+archive/$pdfium_commit/testing/resources.tar.gz" "$work/resources.tar.gz"
 	check_size "$(tar -tzvf "$work/resources.tar.gz" | awk '{ s += $3 } END { print s + 0 }')" "the PDFium archive"
 	mkdir "$work/x"
 	contained 600 512 tar -xzf "$work/resources.tar.gz" -C "$work/x"
-	replace_dir "$dest"
+	mkdir "$work/flat"
 	# Flatten: directory separators become double underscores.
 	(cd "$work/x" && find . -type f -iname '*.pdf' -print0) | while IFS= read -r -d '' f; do
 		f=${f#./}
-		cp "$work/x/$f" "$dest/${f//\//__}"
+		cp "$work/x/$f" "$work/flat/${f//\//__}"
 	done
-	touch "$dest/.done-$pdfium_commit"
+	place pdfium "$work/flat"
+	touch "$cache/dev/pdfium/.done-$pdfium_commit"
 }
 
 # GovDocs1, thread 000: about a thousand files collected from .gov sites,
@@ -132,25 +174,33 @@ fetch_pdfium() {
 # Terms: public documents of United States government sites, published by
 # Digital Corpora for research. Used for testing only, not redistributed.
 govdocs_sha256=7fb4673ac1905a3ed16a9c5780a70c729c3abc575b06c155b7042b91fa5946aa
-fetch_govdocs() { govdocs_thread 000 "$govdocs_sha256" "$cache/govdocs1-000"; }
-
-# govdocs_thread <number> <sha256 of the archive> <directory>
-govdocs_thread() {
-	local dest=$3
-	[ -f "$dest/.done" ] && return
+fetch_govdocs() {
+	migrate govdocs1-000 .done
+	[ -f "$cache/dev/govdocs1-000/.done" ] && return
 	local work
 	work=$(workdir)
-	download "https://downloads.digitalcorpora.org/corpora/files/govdocs1/zipfiles/$1.zip" "$work/$1.zip"
-	echo "$2  $work/$1.zip" | sha256sum --check --quiet
-	check_size "$(unzip -Zt "$work/$1.zip" | awk '{ print $3 }')" "the GovDocs archive $1"
-	replace_dir "$dest"
-	contained 600 512 unzip -q -j "$work/$1.zip" '*.pdf' -d "$dest"
-	# The archive is large and there may be more to come: remove it now
-	# and not when the script ends.
-	case $work in
-	"$cache"/.work.*) rm -rf -- "$work" ;;
+	govdocs_thread 000 "$govdocs_sha256" "$work" "$work/pdfs"
+	place govdocs1-000 "$work/pdfs"
+	remove_work_now "$work"
+	touch "$cache/dev/govdocs1-000/.done"
+}
+
+# govdocs_thread <number> <sha256 of the archive> <work directory> <dir>:
+# unpacks the PDFs of a thread into a directory.
+govdocs_thread() {
+	download "https://downloads.digitalcorpora.org/corpora/files/govdocs1/zipfiles/$1.zip" "$3/$1.zip"
+	echo "$2  $3/$1.zip" | sha256sum --check --quiet
+	check_size "$(unzip -Zt "$3/$1.zip" | awk '{ print $3 }')" "the GovDocs archive $1"
+	contained 600 512 unzip -q -j "$3/$1.zip" '*.pdf' -d "$4"
+}
+
+# remove_work_now <work directory>: the archives are large and there may
+# be more to come: one is removed when it has been read and not when the
+# script ends.
+remove_work_now() {
+	case $1 in
+	"$cache"/.work.*) rm -rf -- "$1" ;;
 	esac
-	touch "$dest/.done"
 }
 
 # Further threads of GovDocs1, for the soak test alone (soak_test.go).
@@ -166,10 +216,15 @@ soak_threads="
 006 2f3807411eacfe710c2a13d380c71524266d8a1e98ade13862542cb1174ba342
 "
 fetch_soak() {
-	local n sum
+	local n sum dest work
 	while read -r n sum; do
-		if [ -n "$n" ]; then
-			govdocs_thread "$n" "$sum" "$cache/soak-govdocs1-$n"
+		dest=$cache/soak-govdocs1-$n
+		if [ -n "$n" ] && [ ! -f "$dest/.done" ]; then
+			work=$(workdir)
+			replace_dir "$dest"
+			govdocs_thread "$n" "$sum" "$work" "$dest"
+			remove_work_now "$work"
+			touch "$dest/.done"
 		fi
 	done <<<"$soak_threads"
 }
@@ -220,6 +275,8 @@ for s in "${sources[@]}"; do
 	echo "fetching $s into $cache" >&2
 	"fetch_$s"
 done
-for d in "$cache"/*/; do
-	printf '%6d files  %s\n' "$(find "$d" -maxdepth 1 -iname '*.pdf' | wc -l)" "$d"
+for d in "$cache"/dev/*/ "$cache"/heldout/*/ "$cache"/soak-*/; do
+	if [ -d "$d" ]; then
+		printf '%6d files  %s\n' "$(find "$d" -maxdepth 1 -iname '*.pdf' | wc -l)" "$d"
+	fi
 done

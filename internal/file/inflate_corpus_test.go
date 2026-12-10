@@ -49,7 +49,8 @@ var corpusStreams = sync.OnceValues(func() (streams [][]byte, sizes []int) {
 		if f.Set != "tune" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(cache, filepath.FromSlash(f.Name)))
+		// The tuning set's files are in the cache's dev tree.
+		data, err := os.ReadFile(filepath.Join(cache, "dev", filepath.FromSlash(f.Name)))
 		if err != nil {
 			continue
 		}

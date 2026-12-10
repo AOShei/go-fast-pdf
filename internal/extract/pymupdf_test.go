@@ -49,9 +49,20 @@ func TestAgainstPyMuPDF(t *testing.T) {
 	required := len(paths)
 	if !testing.Short() {
 		// A sample of the corpus, chosen by hash so that it is the same
-		// on every run.
-		home, _ := os.UserHomeDir()
-		corpus, _ := filepath.Glob(filepath.Join(home, ".cache", "gofastpdf-corpus", "*", "*.pdf"))
+		// on every run: the cache of testdata/fetch.sh ($GOFASTPDF_CACHE,
+		// or gofastpdf-corpus in the user's cache directory), whose
+		// scored files are in one tree per set (dev/, heldout/) and the
+		// soak test's in soak-*.
+		cache := os.Getenv("GOFASTPDF_CACHE")
+		if cache == "" {
+			base, _ := os.UserCacheDir()
+			cache = filepath.Join(base, "gofastpdf-corpus")
+		}
+		var corpus []string
+		for _, pattern := range []string{"dev/*/*.pdf", "heldout/*/*.pdf", "soak-*/*.pdf"} {
+			found, _ := filepath.Glob(filepath.Join(cache, filepath.FromSlash(pattern)))
+			corpus = append(corpus, found...)
+		}
 		sort.Strings(corpus)
 		for _, p := range corpus {
 			if sum := sha256.Sum256([]byte(filepath.Base(p))); sum[0] < 40 {
@@ -64,9 +75,13 @@ func TestAgainstPyMuPDF(t *testing.T) {
 	// The files that are in the cache for the soak test alone are
 	// counted apart: see the end.
 	soakFiles, soakTotal, soakAgree := 0, 0, 0
+	// The files under 95% are named, but for held-out ones, which are
+	// counted.
 	var worst []string
+	heldWorst := 0
 	for i, path := range paths {
 		soak := strings.HasPrefix(filepath.Base(filepath.Dir(path)), "soak-")
+		held := filepath.Base(filepath.Dir(filepath.Dir(path))) == "heldout"
 		data, err := os.ReadFile(path)
 		if err != nil || len(data) > 8<<20 {
 			continue
@@ -129,7 +144,11 @@ func TestAgainstPyMuPDF(t *testing.T) {
 		total += max(na, nb)
 		agree += same
 		if share < 0.95 {
-			worst = append(worst, filepath.Base(path))
+			if held {
+				heldWorst++
+			} else {
+				worst = append(worst, filepath.Base(path))
+			}
 
 			if i < required {
 				t.Errorf("%s: the two readers agree on %.1f%% of the glyphs (%d and %d)\n ours   %v\n theirs %v", filepath.Base(path), 100*share, na, nb, a, b)
@@ -140,8 +159,8 @@ func TestAgainstPyMuPDF(t *testing.T) {
 		t.Skip("nothing to compare")
 	}
 	overall := float64(agree) / float64(total)
-	t.Logf("%d files compared, %d glyphs: render mode and opacity agree for %.2f%% of the glyphs; %d files under 95%%: %s",
-		compared, total, 100*overall, len(worst), strings.Join(worst, " "))
+	t.Logf("%d files compared, %d glyphs: render mode and opacity agree for %.2f%% of the glyphs; %d files under 95%% (%d held out, not named): %s",
+		compared, total, 100*overall, len(worst)+heldWorst, heldWorst, strings.Join(worst, " "))
 	// Where the two differ, the cause is known and is not a different
 	// reading of the page's state: PyMuPDF reports text that is both
 	// filled and stroked twice.

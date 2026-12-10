@@ -19,9 +19,9 @@ import (
 )
 
 // The soak test reads every PDF in the
-// corpus cache: the files of the scored corpus, and files that
-// testdata/fetch.sh puts in directories named soak-* for this test
-// alone. Those are never scored and nobody looks at what they hold; they
+// corpus cache: the files of the scored corpus (in dev/ and heldout/,
+// one tree per set), and files that testdata/fetch.sh puts in
+// directories named soak-* for this test alone. Those are never scored and nobody looks at what they hold; they
 // are there so that the library meets several thousand documents it has
 // not seen.
 //
@@ -125,7 +125,7 @@ func TestSoak(t *testing.T) {
 	readJSON(t, publicManifestPath("tune"), &tuneSet)
 	nameable := map[string]bool{}
 	for _, f := range tuneSet {
-		nameable[f.Name] = true
+		nameable[publicRel(f)] = true
 	}
 	unnamed := map[string]int{}
 

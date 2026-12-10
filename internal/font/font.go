@@ -355,7 +355,9 @@ func Load(f *file.File, ref syntax.Value) *Font {
 func Lookup(f *file.File, ref syntax.Value) (*Font, bool) {
 	if num := file.RefNumber(ref); num != 0 {
 		if e, ok := f.Cache.Load(cacheKey{num}); ok && e.(*cacheEntry).done.Load() {
-			return e.(*cacheEntry).get(), true
+			e := e.(*cacheEntry)
+			f.Use(e.rec)
+			return e.get(), true
 		}
 	}
 	return nil, false
@@ -363,11 +365,14 @@ func Lookup(f *file.File, ref syntax.Value) (*Font, bool) {
 
 // cacheEntry is a font of the file, parsed once. The font is held in
 // the entry, which takes one allocation for both; ok says whether there
-// is one.
+// is one. rec is what parsing it read and found, which each reader of
+// the font notes (file.File.Use): the font is the same whoever parsed
+// it.
 type cacheEntry struct {
 	once sync.Once
 	done atomic.Bool
 	ok   bool
+	rec  *file.Record
 	font Font
 }
 
@@ -413,14 +418,17 @@ func LoadParsed(f *file.File, ref syntax.Value) (_ *Font, parsed bool) {
 	}
 	e := v.(*cacheEntry)
 	e.once.Do(func() {
-		if dict := f.Resolve(ref); dict.Kind == syntax.Dict {
-			parseInto(&e.font, f, dict)
-			e.font.Obj = num
-			e.ok = true
-		}
+		e.rec = f.Record(func(f *file.File) {
+			if dict := f.Resolve(ref); dict.Kind == syntax.Dict {
+				parseInto(&e.font, f, dict)
+				e.font.Obj = num
+				e.ok = true
+			}
+		})
 		e.done.Store(true)
 		parsed = true
 	})
+	f.Use(e.rec)
 	return e.get(), parsed
 }
 
@@ -433,6 +441,17 @@ func (f *Font) Decoded() int64 { return f.decoded }
 // ProgramPending reports whether the font reads its program the first
 // time a code of it has no text otherwise, and has not read it yet.
 func (f *Font) ProgramPending() bool { return f.tt != nil && !f.tt.done.Load() }
+
+// ProgramRecord returns what reading the program for the text of the
+// font's glyphs read and found, once it has been read (Shown.Program),
+// for the page that asks for the text to note (file.File.Use); nil
+// before.
+func (f *Font) ProgramRecord() *file.Record {
+	if f.tt == nil || !f.tt.done.Load() {
+		return nil
+	}
+	return f.tt.rec
+}
 
 // ProgramBytes returns the number of bytes that the program read for the
 // text of the font's glyphs decoded to, once it has been read
@@ -1089,7 +1108,7 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 	}
 	if program := f.Resolve(descendant.Get("FontDescriptor")).Get("FontFile2"); font.coll == nil && !program.IsNull() &&
 		f.Resolve(descendant.Get("Subtype")).IsName("CIDFontType2") {
-		font.tt = &trueTypeText{f: f, program: f.Resolve(program), gidMap: f.Resolve(descendant.Get("CIDToGIDMap"))}
+		font.tt = &trueTypeText{f: f.Root(), program: f.Resolve(program), gidMap: f.Resolve(descendant.Get("CIDToGIDMap"))}
 	}
 	if dw, ok := f.Resolve(descendant.Get("DW")).Float(); ok {
 		font.dw = advance(dw * 0.001)

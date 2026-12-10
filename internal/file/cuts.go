@@ -139,8 +139,13 @@ func MoreMessage(where, things string, limit int) func(n, bytes int64) string {
 	}
 }
 
-// Cut counts what a bound left out of the document as a whole.
+// Cut counts what a bound left out of the document as a whole. A view
+// counts it in its log (Apply).
 func (f *File) Cut(b *Bound, n, bytes int64) {
+	if f.log != nil {
+		f.log.cuts.Add(b, n, bytes)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cuts.Add(b, n, bytes)
@@ -148,6 +153,10 @@ func (f *File) Cut(b *Bound, n, bytes int64) {
 
 // CutOnce is Cut of what id names, counted once (Cuts.AddOnce).
 func (f *File) CutOnce(b *Bound, id string, n, bytes int64) {
+	if f.log != nil {
+		f.log.cuts.AddOnce(b, id, n, bytes)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cuts.AddOnce(b, id, n, bytes)

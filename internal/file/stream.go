@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	zlib "github.com/go-fast-docs/go-fast-core/inflate"
@@ -384,73 +385,124 @@ type objStmCache struct {
 	stms  map[int64]*objStm
 	order []int64
 	bytes int64
-	// most is, of each stream decoded once, how far it was decoded: the
-	// first decoding is counted against Limits.MaxDecodedBytes, and one
-	// after it, of a stream that was let go, stops where the first did.
-	most map[int64]int64
+	// recs holds, of each stream decoded once, what decoding it used and
+	// found, kept when the stream is let go.
+	recs map[int64]*stmRec
+}
+
+// stmRec is what decoding an object stream used and found. It is the
+// same whoever decodes it: the stream is decoded to MaxStreamBytes, as
+// far as it goes, through a view of its own (Record). The file is
+// charged for it, against Limits.MaxDecodedBytes, once.
+type stmRec struct {
+	obj  int64 // the object number of the stream
+	size int64 // what it decodes to
+	// fx is what decoding it used and found: the object streams of the
+	// objects its dictionary refers to, its warnings, and its cut at
+	// MaxStreamBytes, when it decodes to more.
+	fx *Record
+	// charged is set once the file has been charged for it.
+	charged atomic.Bool
+}
+
+// deps returns the keys of the object streams that decoding the stream
+// used.
+func (r *stmRec) deps() []int64 {
+	if r.fx == nil {
+		return nil
+	}
+	return r.fx.stms
+}
+
+// rec returns the record of the stream with the given key, or nil if it
+// has not been decoded.
+func (c *objStmCache) rec(key int64) *stmRec {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recs[key]
 }
 
 // size is what a decoded object stream takes in the cache.
 func (s *objStm) size() int64 { return int64(len(s.data)) + 12*int64(cap(s.nums)) }
 
-// loadObjStm returns the object stream with the given cache key. get
-// fetches the stream object when it is not cached.
-func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objStm, error) {
+// objStm returns the object stream with the given cache key, as
+// loadObjStm does, if f may use it (useStm): errObjStmSpent if not.
+func (f *File) objStm(key int64, depth int, get func(*File) syntax.Value) (*objStm, *stmRec, error) {
+	if !f.mayDecode(key) {
+		return nil, nil, errObjStmSpent
+	}
+	s, rec, err := f.loadObjStm(key, depth, get)
+	if rec != nil && !f.useStm(key, rec) {
+		return nil, rec, errObjStmSpent
+	}
+	return s, rec, err
+}
+
+// loadObjStm returns the object stream with the given cache key, and
+// what decoding it used and found. get fetches the stream object when
+// it is not cached. Whoever decodes it, and whenever, it decodes the
+// same: as far as MaxStreamBytes, read through a view of its own. rec is
+// nil only when the stream was not decoded: it is no stream.
+func (f *File) loadObjStm(key int64, depth int, get func(*File) syntax.Value) (*objStm, *stmRec, error) {
 	c := &f.stms
 	c.mu.Lock()
-	if s := c.stms[key]; s != nil {
-		c.mu.Unlock()
-		return s, nil
-	}
-	most, again := c.most[key]
+	s, rec := c.stms[key], c.recs[key]
 	c.mu.Unlock()
+	if s != nil {
+		return s, rec, nil
+	}
 
-	stm := get()
-	if stm.Kind != syntax.Stream {
-		return nil, fmt.Errorf("an object stream is a %s", stm.Kind)
-	}
-	past := func() string { return "object streams past it are not read" }
-	if !again {
-		// The first decoding is counted against the limit on decoded
-		// bytes, and goes no further than what is left of it.
-		if most = min(f.limits.MaxStreamBytes, f.left.Load()); most <= 0 {
-			f.charge(1, past)
-			return nil, fmt.Errorf("object stream %d: %w", stm.Obj, errObjStmSpent)
+	var data []byte
+	var err error
+	var n, first int64
+	var obj int64
+	stmOK := true
+	fx := f.Record(func(v *File) {
+		stm := get(v)
+		if stm.Kind != syntax.Stream {
+			err, stmOK = fmt.Errorf("an object stream is a %s", stm.Kind), false
+			return
 		}
-	}
-	data, err := f.decode(stm, nil, most, true, depth+1)
-	if !again {
+		obj = int64(stm.Obj)
+		data, err = v.decode(stm, nil, v.limits.MaxStreamBytes, true, depth+1)
+		n, _ = v.resolve(stm.Get("N"), depth+1).Integer()
+		first, _ = v.resolve(stm.Get("First"), depth+1).Integer()
+	})
+	if rec == nil {
+		rec = &stmRec{obj: obj, size: int64(len(data)), fx: fx}
+		if err == ErrTruncated {
+			// Counted with what else decoding it found, once.
+			if fx == nil {
+				fx = &Record{}
+				rec.fx = fx
+			}
+			fx.cuts.Add(boundObjStm, 1, 0)
+		}
 		c.mu.Lock()
-		if c.most == nil {
-			c.most = map[int64]int64{}
+		if c.recs == nil {
+			c.recs = map[int64]*stmRec{}
 		}
-		_, again = c.most[key]
-		c.most[key] = most
+		if have := c.recs[key]; have != nil {
+			rec = have
+		} else {
+			c.recs[key] = rec
+		}
 		c.mu.Unlock()
 	}
-	if !again {
-		f.charge(int64(len(data)), past)
-		switch {
-		case err != ErrTruncated:
-		case most < f.limits.MaxStreamBytes:
-			f.charge(1, past) // cut at what was left: the limit is reached
-		default:
-			f.Cut(boundObjStm, 1, 0)
-		}
+	if !stmOK {
+		return nil, rec, err
 	}
 	if err != nil && len(data) == 0 {
-		return nil, fmt.Errorf("object stream %d: %v", stm.Obj, err)
+		return nil, rec, fmt.Errorf("object stream %d: %v", obj, err)
 	}
-	n, _ := f.resolve(stm.Get("N"), depth+1).Integer()
-	first, _ := f.resolve(stm.Get("First"), depth+1).Integer()
 	if n < 0 || first < 0 || first > int64(len(data)) || n > int64(len(data)) {
-		return nil, fmt.Errorf("object stream %d has /N %d and /First %d for %d bytes", stm.Obj, n, first, len(data))
+		return nil, rec, fmt.Errorf("object stream %d has /N %d and /First %d for %d bytes", obj, n, first, len(data))
 	}
 	// The header is N pairs of object number and offset, each of four
 	// bytes at least, before First: no more are made room for than it
 	// can hold, whatever N says.
 	room := min(n, first/4+1)
-	s := &objStm{data: data, first: int(first), nums: make([]int64, 0, room), offs: make([]int32, 0, room)}
+	s = &objStm{data: data, first: int(first), nums: make([]int64, 0, room), offs: make([]int32, 0, room)}
 	pos := 0
 	for i := int64(0); i < n; i++ {
 		// Each number has a digit at least: ParseNumber reads none as 0,
@@ -473,7 +525,7 @@ func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objSt
 		c.stms = map[int64]*objStm{}
 	}
 	if existing := c.stms[key]; existing != nil {
-		return existing, nil
+		return existing, rec, nil
 	}
 	c.stms[key] = s
 	c.order = append(c.order, key)
@@ -484,7 +536,7 @@ func (f *File) loadObjStm(key int64, depth int, get func() syntax.Value) (*objSt
 		c.bytes -= c.stms[oldest].size()
 		delete(c.stms, oldest)
 	}
-	return s, nil
+	return s, rec, nil
 }
 
 // errObjStmSpent is the error of an object stream that is not decoded
@@ -498,17 +550,21 @@ var boundObjStm = &Bound{Key: "objstm", Message: func(n, _ int64) string {
 }}
 
 // fromObjStm reads object num, expected at index idx of object stream
-// stmNum.
-func (f *File) fromObjStm(stmNum, num int64, idx, depth int) (syntax.Value, error) {
-	s, err := f.loadObjStm(stmNum, depth, func() syntax.Value { return f.object(stmNum, depth+1) })
+// stmNum. cut is set when the object has more elements than maxElems.
+func (f *File) fromObjStm(stmNum, num int64, idx, depth int) (v syntax.Value, cut bool, err error) {
+	s, _, err := f.objStm(stmNum, depth, func(v *File) syntax.Value { return v.object(stmNum, depth+1) })
+	if errors.Is(err, errObjStmSpent) {
+		return syntax.Value{}, false, fmt.Errorf("object stream %d: %w", stmNum, err)
+	}
 	if err != nil {
-		return syntax.Value{}, err
+		return syntax.Value{}, false, err
 	}
 	return s.object(f, num, idx)
 }
 
-// object reads object num from the stream, expected at index idx.
-func (s *objStm) object(f *File, num int64, idx int) (syntax.Value, error) {
+// object reads object num from the stream, expected at index idx. cut
+// is set when it has more elements than maxElems, and was cut there.
+func (s *objStm) object(f *File, num int64, idx int) (_ syntax.Value, cut bool, _ error) {
 	if idx < 0 || idx >= len(s.nums) || s.nums[idx] != num {
 		// The index is wrong; the header still says where the object is.
 		idx = -1
@@ -519,19 +575,18 @@ func (s *objStm) object(f *File, num int64, idx int) (syntax.Value, error) {
 			}
 		}
 		if idx < 0 {
-			return syntax.Value{}, fmt.Errorf("the object stream does not hold object %d", num)
+			return syntax.Value{}, false, fmt.Errorf("the object stream does not hold object %d", num)
 		}
 	}
 	pos := s.first + int(s.offs[idx])
 	if pos > len(s.data) {
-		return syntax.Value{}, fmt.Errorf("object %d lies outside its object stream", num)
+		return syntax.Value{}, false, fmt.Errorf("object %d lies outside its object stream", num)
 	}
 	p := syntax.NewParser(s.data, pos, f.limits.MaxNesting)
 	p.Limit(f.maxElems())
 	v, err := p.Object()
-	f.elemsCut(&p, num)
 	if err == io.EOF || errors.Is(err, syntax.ErrSyntax) {
-		return syntax.Value{}, nil
+		return syntax.Value{}, p.Cut, nil
 	}
-	return v, err
+	return v, p.Cut, err
 }

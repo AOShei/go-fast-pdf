@@ -3,6 +3,7 @@ package file
 import (
 	"bytes"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -222,7 +223,7 @@ func (f *File) locate(objects []found, depth int) map[int64]located {
 		if !f.mentions(o.off, "/ObjStm") {
 			continue
 		}
-		s, err := f.objStmAt(o, depth)
+		s, _, err := f.objStmAt(o, depth)
 		if err != nil {
 			continue
 		}
@@ -241,14 +242,19 @@ func (f *File) locate(objects []found, depth int) map[int64]located {
 
 // objStmAt loads the object stream whose header the scan found. It is
 // cached under a key that cannot collide with an object number.
-func (f *File) objStmAt(o found, depth int) (*objStm, error) {
-	return f.loadObjStm(-o.off-1, depth, func() syntax.Value {
-		v, err := f.parseAt(o.off, o.num)
-		if err != nil || !v.Get("Type").IsName("ObjStm") {
+func (f *File) objStmAt(o found, depth int) (*objStm, *stmRec, error) {
+	return f.objStm(-o.off-1, depth, objStmGet(o))
+}
+
+// objStmGet reads the object stream whose header the scan found.
+func objStmGet(o found) func(*File) syntax.Value {
+	return func(v *File) syntax.Value {
+		val, err := v.parseAt(o.off, o.num)
+		if err != nil || !val.Get("Type").IsName("ObjStm") {
 			return syntax.Value{}
 		}
-		return f.decryptObject(v, int64(v.Obj), v.Gen)
-	})
+		return v.decryptObject(val, int64(val.Obj), val.Gen)
+	}
 }
 
 // noResolve is a depth at which no indirect reference is followed.
@@ -274,7 +280,7 @@ func (f *File) rebuild() error {
 		f.putEntry(o.num, entry{kind: entryOffset, off: o.off, gen: o.gen})
 	}
 	f.settle()
-	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
+	f.objs = make([]atomic.Pointer[objSlot], len(f.xref))
 	f.resetFilled()
 	f.trailer = f.recoverTrailer(objects)
 	// Nothing else may trigger a second scan: the table now is the scan.
@@ -291,7 +297,7 @@ func (f *File) rebuild() error {
 		f.putEntry(num, loc.e)
 	}
 	f.settle()
-	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
+	f.objs = make([]atomic.Pointer[objSlot], len(f.xref))
 	f.resetFilled()
 	if f.Resolve(f.trailer.Get("Root")).IsDict() {
 		return nil
@@ -346,43 +352,63 @@ type recovery struct {
 	lostTrailer bool
 	once        sync.Once
 	index       map[int64]located
-	objs        sync.Map // object number -> *syntax.Value
+	// scan is what building index used and found, through a view of its
+	// own: every object stream of the file, as far as the limit goes.
+	scan *Record
+	objs sync.Map // object number -> *objSlot
 }
 
 // recovered returns object num as the scan finds it, for an object the
-// cross-reference data gets wrong or does not mention. ok is false if
-// the file does not contain the object.
-func (f *File) recovered(num int64, depth int) (syntax.Value, bool) {
+// cross-reference data gets wrong or does not mention, as parseObject
+// does: its note says it was found by scanning, and holds what the scan
+// used. ok is false if the file does not contain the object.
+func (f *File) recovered(num int64, depth int) (*objSlot, bool) {
 	f.rec.once.Do(func() {
-		f.rec.index = f.locate(scanObjects(f.data, f.limits.MaxObjects), noResolve)
+		f.rec.scan = f.Record(func(v *File) {
+			f.rec.index = v.locate(scanObjects(f.data, f.limits.MaxObjects), noResolve)
+		})
 	})
 	loc, ok := f.rec.index[num]
 	if !ok {
-		return syntax.Value{}, false
+		return nil, false
 	}
 	if cached, ok := f.rec.objs.Load(num); ok {
-		return *cached.(*syntax.Value), true
+		return cached.(*objSlot), true
 	}
-	var v syntax.Value
+	s := &objSlot{}
 	var err error
+	var cut, bad bool
 	switch loc.e.kind {
 	case entryOffset:
-		if v, err = f.parseAt(loc.e.off, num); err == nil {
-			v = f.decryptObject(v, num, loc.e.gen)
+		if s.v, _, cut, err = f.parseAtCut(loc.e.off, num); err == nil {
+			s.v, bad = f.decrypt(s.v, num, loc.e.gen)
 		}
 	case entryCompressed:
-		var s *objStm
+		var o *objStm
 		// The stream's own number is not needed again: it is identified
 		// by where it is.
-		if s, err = f.objStmAt(found{num: -1, off: loc.e.off}, depth); err == nil {
-			v, err = s.object(f, num, int(loc.e.idx))
+		// The stream is used when the object is read (read), whose
+		// reader may not use it: what is kept is the same for any.
+		key := -loc.e.off - 1
+		if o, _, err = f.loadObjStm(key, depth, objStmGet(found{num: -1, off: loc.e.off})); err == nil {
+			s.v, cut, err = o.object(f, num, int(loc.e.idx))
+			s.stm = key
 		}
 	}
 	if err != nil {
-		return syntax.Value{}, false
+		return nil, false
 	}
-	f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
-		"the cross-reference data is wrong about some objects; they were found by scanning the file")
-	actual, _ := f.rec.objs.LoadOrStore(num, &v)
-	return *actual.(*syntax.Value), true
+	s.note = &Record{warns: []gofastcore.Warning{{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityInfo,
+		Message: "the cross-reference data is wrong about some objects; they were found by scanning the file"}}}
+	if bad {
+		s.note.warns = append(s.note.warns, undecryptable)
+	}
+	if cut {
+		s.note.cuts.AddOnce(boundObjElems, strconv.FormatInt(num, 10), 1, 0)
+	}
+	if f.rec.scan != nil {
+		s.note.recs = []*Record{f.rec.scan}
+	}
+	actual, _ := f.rec.objs.LoadOrStore(num, s)
+	return actual.(*objSlot), true
 }

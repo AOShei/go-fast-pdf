@@ -62,20 +62,27 @@ type tableGrid struct {
 	header []bool
 }
 
+// gridMemo is the grid of a table, read once, and what reading it read.
+type gridMemo struct {
+	grid *tableGrid
+	rec  *file.Record
+}
+
 // grid returns the grid of the table with object number n, read once;
 // nil when it has no rows or cells, or too many.
 func (s *structure) grid(n int64) *tableGrid {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if g, ok := s.grids[n]; ok {
-		return g
+	m, ok := s.grids[n]
+	if !ok {
+		m.rec = s.f.Record(func(f *file.File) { m.grid = s.on(f).readGrid(n) })
+		if s.grids == nil {
+			s.grids = map[int64]gridMemo{}
+		}
+		s.grids[n] = m
 	}
-	g := s.readGrid(n)
-	if s.grids == nil {
-		s.grids = map[int64]*tableGrid{}
-	}
-	s.grids[n] = g
-	return g
+	s.f.Use(m.rec)
+	return m.grid
 }
 
 // readGrid reads the grid of a table from the structure tree.

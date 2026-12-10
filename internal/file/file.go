@@ -114,8 +114,17 @@ type entry struct {
 	kind uint8
 }
 
-// File is an opened PDF file.
+// File is an opened PDF file, or a view of one (View): what is shared by
+// the file and its views is in core, and a view has a log of its own.
 type File struct {
+	*core
+	log *Log
+}
+
+// core is the file, which its views share.
+type core struct {
+	// root is the File with no log: the file itself.
+	root   *File
 	data   []byte
 	base   int64 // where data begins in the input (the %PDF- header, or 0)
 	limits Limits
@@ -128,7 +137,7 @@ type File struct {
 	far     map[int64]entry
 	set     int
 	trailer syntax.Value
-	objs    []atomic.Pointer[syntax.Value]
+	objs    []atomic.Pointer[objSlot]
 	// kept is the estimated size of what objs holds, and letGo is set
 	// while it is being emptied. filled are the numbers of the objects
 	// held, so that emptying it clears those and not every slot of a
@@ -146,9 +155,12 @@ type File struct {
 	decrypted string
 	encObj    int64 // object number of the encryption dictionary, -1 if none
 	stms      objStmCache
-	// left is what is left of Limits.MaxDecodedBytes (charge).
-	left  atomic.Int64
-	pages []Page
+	// left is what is left of Limits.MaxDecodedBytes (charge). chargeMu
+	// is held while the file is charged for object streams and while
+	// what views read is done to it (Apply).
+	left     atomic.Int64
+	chargeMu sync.Mutex
+	pages    []Page
 	// pagesCut is set when Limits.MaxDecodedBytes ended the page tree
 	// before its last page (PagesCut).
 	pagesCut bool
@@ -242,7 +254,14 @@ func OpenKeys(data []byte, limits Limits, password string, keys []crypto.Decrypt
 }
 
 func newFile(data []byte, base int64, limits Limits, password string, keys []crypto.Decrypter) *File {
-	f := &File{data: data, base: base, limits: limits, encObj: -1, password: password, keys: keys}
+	// One allocation for both.
+	both := &struct {
+		f File
+		c core
+	}{c: core{data: data, base: base, limits: limits, encObj: -1, password: password, keys: keys}}
+	f := &both.f
+	f.core = &both.c
+	f.root = f
 	f.left.Store(math.MaxInt64)
 	if limits.MaxDecodedBytes > 0 {
 		f.left.Store(limits.MaxDecodedBytes)
@@ -278,13 +297,6 @@ func (f *File) maxElems() int {
 // minElems is the least that maxElems is: 4 MiB of values.
 const minElems = 1 << 16
 
-// elemsCut counts object num when the parser p cut it at maxElems.
-func (f *File) elemsCut(p *syntax.Parser, num int64) {
-	if p.Cut {
-		f.CutOnce(boundObjElems, strconv.FormatInt(num, 10), 1, 0)
-	}
-}
-
 // boundObjElems is the bound of maxElems.
 var boundObjElems = &Bound{Key: "objelems", Message: func(n, _ int64) string {
 	return gofastcore.DecodeLimitMessage(fmt.Sprintf("objects with more elements than it holds were cut there (%d objects)", n))
@@ -306,7 +318,7 @@ func (f *File) load() error {
 		return err
 	}
 	f.settle()
-	f.objs = make([]atomic.Pointer[syntax.Value], len(f.xref))
+	f.objs = make([]atomic.Pointer[objSlot], len(f.xref))
 	f.filled = make([]int64, 0, min(len(f.xref), 256))
 	if err := f.setupEncryption(); err != nil {
 		return err
@@ -347,7 +359,13 @@ type codeWarnings struct {
 // objects in no fixed order. So that the result does not depend on that
 // order, the problems kept of a code are not the first ones found but
 // the first ones in the order of their messages.
+//
+// A view notes the problem in its log (Apply).
 func (f *File) Warn(severity gofastcore.Severity, code, message string) {
+	if f.log != nil {
+		f.log.warn(gofastcore.Warning{Code: code, Severity: severity, Message: message})
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.warnings == nil {
@@ -786,38 +804,49 @@ func (f *File) readXRefStream(offset int64) (syntax.Value, error) {
 // parseAt reads the indirect object at a byte offset. want is the object
 // number expected there, or -1 for any.
 func (f *File) parseAt(offset int64, want int64) (syntax.Value, error) {
+	v, num, cut, err := f.parseAtCut(offset, want)
+	if cut {
+		f.CutOnce(boundObjElems, strconv.FormatInt(num, 10), 1, 0)
+	}
+	return v, err
+}
+
+// parseAtCut is parseAt, and says whether the object, numbered num, had
+// more elements than maxElems, and was cut there, rather than counting
+// it.
+func (f *File) parseAtCut(offset int64, want int64) (_ syntax.Value, num int64, cut bool, _ error) {
 	if offset < 0 || offset >= int64(len(f.data)) {
-		return syntax.Value{}, fmt.Errorf("offset %d is outside the file", offset)
+		return syntax.Value{}, 0, false, fmt.Errorf("offset %d is outside the file", offset)
 	}
 	p := syntax.NewParser(f.data, int(offset), f.limits.MaxNesting)
-	num, err1 := p.Object()
+	n, err1 := p.Object()
 	gen, err2 := p.Object()
 	kw, err3 := p.Object()
-	if err1 != nil || err2 != nil || err3 != nil || num.Kind != syntax.Int || gen.Kind != syntax.Int ||
+	if err1 != nil || err2 != nil || err3 != nil || n.Kind != syntax.Int || gen.Kind != syntax.Int ||
 		kw.Kind != syntax.Keyword || !kw.Equal("obj") {
-		return syntax.Value{}, fmt.Errorf("no object at offset %d", offset)
+		return syntax.Value{}, 0, false, fmt.Errorf("no object at offset %d", offset)
 	}
-	if want >= 0 && num.N != want {
-		return syntax.Value{}, fmt.Errorf("offset %d holds object %d, not %d", offset, num.N, want)
+	if want >= 0 && n.N != want {
+		return syntax.Value{}, 0, false, fmt.Errorf("offset %d holds object %d, not %d", offset, n.N, want)
 	}
 	p.Limit(f.maxElems())
 	v, err := p.Object()
-	f.elemsCut(&p, num.N)
+	num, cut = n.N, p.Cut
 	if err == io.EOF || errors.Is(err, syntax.ErrSyntax) {
-		return syntax.Value{}, nil // "N G obj endobj" and the like: null
+		return syntax.Value{}, num, cut, nil // "N G obj endobj" and the like: null
 	}
 	if err != nil {
-		return syntax.Value{}, err
+		return syntax.Value{}, num, cut, err
 	}
 	if v.Kind == syntax.Keyword {
-		return syntax.Value{}, nil // endobj directly: null
+		return syntax.Value{}, num, cut, nil // endobj directly: null
 	}
 	if v.Kind == syntax.Dict {
 		if start, ok := syntax.StreamData(f.data, p.Pos()); ok {
-			v = syntax.Value{Kind: syntax.Stream, List: v.List, N: int64(start), Obj: uint32(num.N), Gen: uint16(gen.N)}
+			v = syntax.Value{Kind: syntax.Stream, List: v.List, N: int64(start), Obj: uint32(n.N), Gen: uint16(gen.N)}
 		}
 	}
-	return v, nil
+	return v, num, cut, nil
 }
 
 // Object returns object number num. A free or missing object is null, as
@@ -825,52 +854,43 @@ func (f *File) parseAt(offset int64, want int64) (syntax.Value, error) {
 // the reason is recorded as a warning.
 func (f *File) Object(num int64) syntax.Value { return f.object(num, 0) }
 
+// objSlot is an object as it was read, with what reading it takes: the
+// object stream it is in, by its key (0 for none), and note, what was
+// found wrong with it, which each view that reads it notes again (nil
+// for nothing).
+type objSlot struct {
+	v    syntax.Value
+	stm  int64
+	note *Record
+}
+
 func (f *File) object(num int64, depth int) syntax.Value {
 	if num <= 0 || depth > 8 {
 		return syntax.Value{}
 	}
-	var slot *atomic.Pointer[syntax.Value]
+	var slot *atomic.Pointer[objSlot]
 	if num < int64(len(f.xref)) {
 		slot = &f.objs[num]
 	} else if _, ok := f.far[num]; !ok {
 		// Beyond what the cross-reference data covers.
-		v, _ := f.recovered(num, depth)
-		return v
+		s, _ := f.recovered(num, depth)
+		return f.read(num, s)
 	}
 	if slot != nil {
 		if cached := slot.Load(); cached != nil {
-			return *cached
+			return f.read(num, cached)
 		}
 	}
-	var v syntax.Value
-	var err error
-	found := true
-	e, _ := f.entryOf(num)
-	switch e.kind {
-	case entryOffset:
-		v, err = f.parseAt(e.off, num)
-		if err == nil {
-			v = f.decryptObject(v, num, e.gen)
-		}
-	case entryCompressed:
-		v, err = f.fromObjStm(e.off, num, int(e.idx), depth)
-	case entryMissing:
-		found = false
-	}
-	if err != nil || !found {
-		// The table is wrong about this object, or silent. The object
-		// may still be in the file.
-		if rv, ok := f.recovered(num, depth); ok {
-			v, err = rv, nil
-		}
-	}
+	s, err := f.parseObject(num, depth)
 	if err != nil {
+		// The object stream it is in is not used: nothing is kept, for
+		// another reader may use it.
 		f.Warn(gofastcore.SeverityWarning, "pdf.object_unreadable", fmt.Sprintf("object %d: %v", num, err))
-		v = syntax.Value{}
+		return syntax.Value{}
 	}
 	// Two goroutines may parse the same object; both get the same result
 	// and one of the copies is dropped.
-	if slot != nil && slot.CompareAndSwap(nil, &v) {
+	if slot != nil && slot.CompareAndSwap(nil, s) {
 		f.filledMu.Lock()
 		f.filled = append(f.filled, num)
 		f.filledMu.Unlock()
@@ -878,7 +898,7 @@ func (f *File) object(num int64, depth int) syntax.Value {
 		// several for each, and they are not needed once the page is read.
 		// When the budget is used up everything is let go; what is still
 		// wanted is parsed again.
-		if f.kept.Add(weigh(&v, 0)) > f.limits.ObjCacheBytes && f.letGo.CompareAndSwap(false, true) {
+		if f.kept.Add(weigh(&s.v, 0)) > f.limits.ObjCacheBytes && f.letGo.CompareAndSwap(false, true) {
 			f.filledMu.Lock()
 			nums := f.filled
 			f.filled = make([]int64, 0, len(nums))
@@ -890,7 +910,102 @@ func (f *File) object(num int64, depth int) syntax.Value {
 			f.letGo.Store(false)
 		}
 	}
-	return v
+	return f.read(num, s)
+}
+
+// parseObject reads object num as the cross-reference data, or else the
+// scan, finds it. The result is the same whoever reads it, and is kept:
+// what was found wrong is in its note, which f does not note yet (read).
+// The error is that of an object stream that f may not use
+// (errObjStmSpent), and then nothing is read.
+func (f *File) parseObject(num int64, depth int) (*objSlot, error) {
+	s := &objSlot{}
+	var err error
+	var cut bool
+	var warns []gofastcore.Warning
+	found := true
+	e, _ := f.entryOf(num)
+	switch e.kind {
+	case entryOffset:
+		s.v, _, cut, err = f.parseAtCut(e.off, num)
+		if err == nil {
+			var bad bool
+			if s.v, bad = f.decrypt(s.v, num, e.gen); bad {
+				warns = append(warns, undecryptable)
+			}
+		}
+	case entryCompressed:
+		s.v, cut, err = f.fromObjStm(e.off, num, int(e.idx), depth)
+		if errors.Is(err, errObjStmSpent) {
+			return nil, err
+		}
+		s.stm = e.off
+	case entryMissing:
+		found = false
+	}
+	if err != nil || !found {
+		// The table is wrong about this object, or silent. The object
+		// may still be in the file.
+		if rs, ok := f.recovered(num, depth); ok {
+			n := &Record{recs: []*Record{rs.note}}
+			if s.stm != 0 {
+				// The object stream the table names was read for it.
+				n.stms = []int64{s.stm}
+			}
+			return &objSlot{v: rs.v, stm: rs.stm, note: n}, nil
+		}
+	}
+	if err != nil {
+		warns = append(warns, gofastcore.Warning{Code: "pdf.object_unreadable", Severity: gofastcore.SeverityWarning,
+			Message: fmt.Sprintf("object %d: %v", num, err)})
+		s.v = syntax.Value{}
+	}
+	if len(warns) > 0 || cut {
+		s.note = &Record{warns: warns}
+		if cut {
+			s.note.cuts.AddOnce(boundObjElems, strconv.FormatInt(num, 10), 1, 0)
+		}
+	}
+	return s, nil
+}
+
+// read returns the object of slot s, read through f, and notes in f what
+// reading it takes: the object stream it is in, unless f may not use it,
+// and then the object is null, and its note.
+func (f *File) read(num int64, s *objSlot) syntax.Value {
+	if s == nil {
+		return syntax.Value{}
+	}
+	if s.stm != 0 && !f.usesStm(s.stm) {
+		f.Warn(gofastcore.SeverityWarning, "pdf.object_unreadable", fmt.Sprintf("object %d: object stream %d: %v", num, f.stmObj(s.stm), errObjStmSpent))
+		return syntax.Value{}
+	}
+	if s.note != nil {
+		f.Use(s.note)
+	}
+	return s.v
+}
+
+// usesStm is useStm for an object stream decoded before.
+func (f *File) usesStm(key int64) bool {
+	if l := f.log; l != nil && (key == l.last || l.stms.has(key)) {
+		l.last = key
+		return true
+	}
+	rec := f.stms.rec(key)
+	if rec == nil {
+		return true
+	}
+	return f.useStm(key, rec)
+}
+
+// stmObj returns the object number of the object stream with the given
+// key.
+func (f *File) stmObj(key int64) int64 {
+	if rec := f.stms.rec(key); rec != nil && rec.obj != 0 {
+		return rec.obj
+	}
+	return key
 }
 
 // resetFilled forgets the objects held, for slots made afresh.
@@ -923,16 +1038,26 @@ func values(v *syntax.Value, depth int) int64 {
 // decryptObject decrypts the strings of an object read from the file
 // itself. Objects from object streams are not encrypted individually.
 func (f *File) decryptObject(v syntax.Value, num int64, gen uint16) syntax.Value {
-	if f.enc == nil || num == f.encObj || v.Get("Type").IsName("XRef") {
-		return v
-	}
-	v, bad := f.enc.decryptStrings(v, uint32(num), gen)
-	if bad > 0 {
-		f.Warn(gofastcore.SeverityWarning, "pdf.string_undecryptable",
-			"some encrypted strings are damaged and could not be decrypted; they are left empty")
+	v, bad := f.decrypt(v, num, gen)
+	if bad {
+		f.Warn(undecryptable.Severity, undecryptable.Code, undecryptable.Message)
 	}
 	return v
 }
+
+// decrypt is decryptObject, and reports damaged strings rather than
+// warning of them.
+func (f *File) decrypt(v syntax.Value, num int64, gen uint16) (_ syntax.Value, bad bool) {
+	if f.enc == nil || num == f.encObj || v.Get("Type").IsName("XRef") {
+		return v, false
+	}
+	v, n := f.enc.decryptStrings(v, uint32(num), gen)
+	return v, n > 0
+}
+
+// undecryptable is the warning of strings that could not be decrypted.
+var undecryptable = gofastcore.Warning{Code: "pdf.string_undecryptable", Severity: gofastcore.SeverityWarning,
+	Message: "some encrypted strings are damaged and could not be decrypted; they are left empty"}
 
 // Resolve follows indirect references until it reaches a value that is
 // not one. A chain that does not end resolves to null.

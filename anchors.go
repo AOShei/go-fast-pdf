@@ -1,6 +1,7 @@
 package gofastpdf
 
 import (
+	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
@@ -67,7 +68,10 @@ func (d *destinations) named(part int) []named {
 	if d == nil {
 		return nil
 	}
-	d.namedOnce.Do(d.readNamed)
+	d.namedOnce.Do(func() {
+		d.namedRec = d.f.Record(func(f *file.File) { d.on(f).readNamed() })
+	})
+	d.f.Use(d.namedRec)
 	return d.byPart[part]
 }
 

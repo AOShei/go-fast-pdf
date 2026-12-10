@@ -46,6 +46,16 @@ type Page struct {
 // and must not be modified.
 func (f *File) Pages() []Page { return f.pages }
 
+// On returns the page as read through f, a view of its file (View): its
+// dictionary and its resources are read through f.
+func (p *Page) On(f *File) *Page {
+	c := *p
+	if c.f != nil {
+		c.f = f
+	}
+	return &c
+}
+
 // Dict returns the page dictionary, or null for an entry of the page
 // tree that is not a page.
 func (p *Page) Dict() syntax.Value {

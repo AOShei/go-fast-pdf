@@ -233,6 +233,10 @@ type pageOut struct {
 	// items is what the structure tree says of the list items the
 	// blocks are in, nil for none.
 	items map[int64]treeItem
+	// view is the view of the file that a page of a PDF was read
+	// through: what reading it did to the file is done to the file when
+	// the page is kept (state.admit), and only then.
+	view *file.File
 }
 
 type imageRef struct {
@@ -274,6 +278,10 @@ type want struct {
 	// what else it finds on the page would then depend on when the page
 	// was read.
 	textEnd *atomic.Int64
+	// within is set for a page of a PDF read as far as what the file has
+	// left of the limit on decoded bytes goes, for the object streams
+	// it uses (file.File.Within).
+	within bool
 	// answers, for a page of an XPS document, are the fonts it is read
 	// with, as the order of the pages gives them (xps.Document.Settle);
 	// nil for those the document has read so far.
@@ -290,11 +298,35 @@ type workState struct {
 	ex  extract.Worker
 	lay layout.Worker
 	xps xps.Worker
+	// The structure tree and the destinations as the page being read
+	// reads them (on).
+	structure structure
+	dests     destinations
+}
+
+// on returns s and d as read through f, the view of the page being read
+// (structure.on, destinations.on), held in ws when there is one.
+func (ws *workState) on(f *file.File, s *structure, d *destinations) (*structure, *destinations) {
+	if ws == nil {
+		return s.on(f), d.on(f)
+	}
+	if s != nil {
+		ws.structure = *s
+		ws.structure.f = f
+		s = &ws.structure
+	}
+	if d != nil {
+		ws.dests = *d
+		ws.dests.f = f
+		d = &ws.dests
+	}
+	return s, d
 }
 
 func (ws *workState) release() {
 	ws.ex.Release()
 	ws.lay.Release()
+	ws.structure, ws.dests = structure{}, destinations{}
 }
 
 // page reads page p. ws, if not nil, keeps what the next page of the same
@@ -322,6 +354,9 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	}
 	m, width, height := p.Display()
 	part.Width, part.Height = width, height
+	// What the structure tree and the destinations read for the page is
+	// read through f, the page's view of the file.
+	w.structure, w.dests = ws.on(f, w.structure, w.dests)
 	if panicHook != nil {
 		panicHook("page")
 	}

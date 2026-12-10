@@ -438,7 +438,7 @@ func TestXRefGrowthIsLinear(t *testing.T) {
 		"scattered":  func(i int) int64 { return int64(i*7919%100000 + 1) },
 	} {
 		for _, put := range []bool{false, true} {
-			f := &File{limits: DefaultLimits()}
+			f := &File{core: &core{limits: DefaultLimits()}}
 			n := pdftest.AllocBytes(func() {
 				for i := range 100000 {
 					if put {

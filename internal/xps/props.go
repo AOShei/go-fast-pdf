@@ -17,7 +17,7 @@ var propSpaces = map[string]xmlscan.Space{
 	"http://purl.org/dc/terms/":                                               spDCTerms,
 }
 
-var propOptions = xmlscan.Options{Spaces: propSpaces}
+var propOptions = xmlscan.Options{Spaces: propSpaces, Markup: true}
 
 // maxPropertyBytes bounds the value of one core property.
 const maxPropertyBytes = 64 << 10
@@ -46,7 +46,7 @@ func (d *Document) Properties() (p Properties, ok bool) {
 	defer closer.Close()
 	defer d.noteRefs(&s)
 	var buf []byte
-	for s.Next() != xmlscan.EOF {
+	for d.next(&s, d.Core) != xmlscan.EOF {
 		if s.Kind() != xmlscan.Start || s.Depth() != 2 {
 			continue
 		}
@@ -78,11 +78,11 @@ func (d *Document) Properties() (p Properties, ok bool) {
 		case space == spCore && local == "contentStatus":
 			dst = &p.ContentStatus
 		default:
-			s.Skip()
+			skip(&s)
 			continue
 		}
 		// The text of the element, whatever is nested in it.
-		buf, cut := s.AppendText(buf[:0]), false
+		buf, cut := d.appendText(&s, buf[:0], d.Core), false
 		if len(buf) > maxPropertyBytes {
 			// Not inside a character.
 			buf, cut = charset.CutUTF8(buf, maxPropertyBytes), true

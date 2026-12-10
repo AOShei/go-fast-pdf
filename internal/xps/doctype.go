@@ -1,0 +1,168 @@
+package xps
+
+import "github.com/go-fast-docs/go-fast-core/xmlscan"
+
+// Document type declarations.
+//
+// The parts of a document are read with Markup (scanOptions and the
+// options of the other parts): the scanner hands comments, processing
+// instructions and document type declarations over as tokens, which
+// next passes over. Without Markup the scanner passed over the first two
+// itself, and what it reads of a part with no document type declaration
+// is the same either way: the same tokens, offsets and counts
+// (TestMarkupSame). But it stopped at a declaration with an internal
+// subset, one inside the root element or a second one (xmlscan.ErrDTD),
+// and what followed was not read: the rest of a page, with
+// input.stream_damaged, and the whole document where the part was one it
+// is not read without.
+//
+// Passed over as a token, a declaration is not acted on: the scanner
+// declares nothing by it, expands no entity but the five of XML (Resolve
+// is nil) and fetches nothing. A reference to an entity it declares is
+// kept as written and counted as one to an entity not declared
+// (xmlscan.RuleEntity), and one out of place is counted as such
+// (xmlscan.RuleDoctype), in what the scanner read past that breaks a
+// rule of XML. One with an internal subset is noted by its place
+// (PageInfo.Doctypes, Document.Doctypes), so that the document can say
+// that what it declares was not read. Inside an element that the reader
+// passes over unread (skip), it is passed over with the rest of the
+// element, as everything in it is, and not counted.
+
+// next returns the next token of s that is not a comment, a processing
+// instruction or a document type declaration: it passes over those, as
+// the scanner does without Markup. A document type declaration with an
+// internal subset is added to *seen, by its place in part.
+//
+// The scanner reads the text of such a token, and the target of a
+// processing instruction, only to make the token: it counts their bytes
+// that are part of no character, read as U+FFFD (Stats.InvalidUTF8),
+// which it does not count without Markup, where it passes over them.
+// Nothing of them is read here, and those bytes are not counted: the
+// count is what it was before the token.
+func next(s *xmlscan.Scanner, part string, seen *[]Place) xmlscan.Kind {
+	for {
+		invalid := s.Stats.InvalidUTF8
+		switch k := s.Next(); k {
+		case xmlscan.Comment, xmlscan.PI:
+			s.Stats.InvalidUTF8 = invalid
+		case xmlscan.Doctype:
+			s.Stats.InvalidUTF8 = invalid
+			if InternalSubset(s.Text()) {
+				at, _ := s.Span()
+				*seen = append(*seen, Place{Part: part, Offset: at})
+			}
+		default:
+			return k
+		}
+	}
+}
+
+// appendText reads to the end of the element whose start tag is current
+// and appends the text in it, at any depth, to dst, as
+// Scanner.AppendText does, but by next: what it passes over is noted as
+// next notes it.
+func appendText(s *xmlscan.Scanner, dst []byte, part string, seen *[]Place) []byte {
+	for depth := s.Depth(); s.Depth() >= depth; {
+		switch next(s, part, seen) {
+		case xmlscan.Text:
+			dst = append(dst, s.Text()...)
+		case xmlscan.EOF:
+			return dst
+		}
+	}
+	return dst
+}
+
+// skip passes over the element whose start tag is current, to its end
+// (Scanner.Skip): nothing in it is read, and nothing in it is counted.
+// The scanner keeps from counting what breaks a rule of XML there, and
+// does not decode its text and attribute values; here the bytes it reads
+// as U+FFFD in it are not counted either (Stats.InvalidUTF8): those of
+// the names of the elements in it, and, with Markup, those of the text
+// of its comments and processing instructions, which it makes tokens of.
+func skip(s *xmlscan.Scanner) bool {
+	invalid := s.Stats.InvalidUTF8
+	ok := s.Skip()
+	s.Stats.InvalidUTF8 = invalid
+	return ok
+}
+
+// InternalSubset reports whether d, what a document type declaration
+// holds between "<!DOCTYPE" and its final ">" (xmlscan.Scanner.Text of a
+// Doctype token), has an internal subset: a "[" outside the quotes of its
+// external identifier, as the scanner tells one without Markup
+// (xmlscan.ErrDTD).
+func InternalSubset(d []byte) bool {
+	var quote byte
+	for _, c := range d {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[':
+			return true
+		}
+	}
+	return false
+}
+
+// next is next for a part that belongs to no page: what it passes over
+// is noted on the document.
+func (d *Document) next(s *xmlscan.Scanner, part string) xmlscan.Kind {
+	var seen []Place
+	k := next(s, part, &seen)
+	d.noteDoctypes(seen)
+	return k
+}
+
+// noteDoctypes notes the document type declarations passed over in a
+// part that belongs to no page.
+func (d *Document) noteDoctypes(seen []Place) {
+	if len(seen) == 0 {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.doctypes == nil {
+		d.doctypes = map[Place]bool{}
+	}
+	for _, p := range seen {
+		d.doctypes[p] = true
+	}
+}
+
+// appendText is appendText for a part that belongs to no page.
+func (d *Document) appendText(s *xmlscan.Scanner, dst []byte, part string) []byte {
+	var seen []Place
+	dst = appendText(s, dst, part, &seen)
+	d.noteDoctypes(seen)
+	return dst
+}
+
+// Doctypes returns the document type declarations with an internal
+// subset passed over in the parts that belong to no page and have been
+// read so far, each once, by part and offset, in no order.
+func (d *Document) Doctypes() []Place {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]Place, 0, len(d.doctypes))
+	for p := range d.doctypes {
+		out = append(out, p)
+	}
+	return out
+}
+
+// next is next for the part the reader is reading: what it passes over
+// is noted on the page (PageInfo.Doctypes).
+func (r *reader) next() xmlscan.Kind {
+	return next(r.s, r.name, &r.info.Doctypes)
+}
+
+// next is next for the story fragments being read: what it passes over
+// is noted on the page.
+func (f *fragments) next() xmlscan.Kind {
+	return next(f.s, f.part, f.doctypes)
+}

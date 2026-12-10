@@ -79,10 +79,16 @@
 //
 // A page whose markup is damaged yields what stands before the damage,
 // with input.stream_damaged; the parts of the package itself (its
-// relationships, the list of its pages) must be sound. Text in a font
-// that the package lacks is read all the same, with WarnFontUnreadable.
-// The envelope of an encrypted package, which a document under rights
-// management is in, is refused with ErrUnsupported and what it is.
+// relationships, the list of its pages) must be sound. A document type
+// declaration in a part is passed over and the part read on: nothing it
+// declares is read or acted on, and input.repaired says so (go-fast-core
+// reads the table of content types and the relationships itself, and
+// stops at one that declares anything). A tag longer than go-fast-core's
+// limit on one token (16 MiB) is cut there and read past, with
+// limit.exceeded. Text in a font that the package lacks is read all the
+// same, with WarnFontUnreadable. The envelope of an encrypted package,
+// which a document under rights management is in, is refused with
+// ErrUnsupported and what it is.
 //
 // The paths of a page are followed as those of a PDF page are: the thin
 // boxes and lines that run along its axes are the rules of tables, and
@@ -756,7 +762,8 @@
 //	                          (XMP) and the packets of an XFA form break
 //	                          of the rules of XML, and the document type
 //	                          declarations with an internal subset passed
-//	                          over in them, nothing they declare read
+//	                          over in them, nothing they declare read; of
+//	                          an XPS document, the same of its parts
 //	input.stream_damaged      the stream of the metadata packet (XMP) or
 //	                          of a packet of an XFA form could not be
 //	                          decoded to its end, or its XML could not

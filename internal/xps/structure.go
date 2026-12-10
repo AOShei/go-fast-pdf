@@ -19,7 +19,7 @@ const (
 var structureOptions = xmlscan.Options{Spaces: map[string]xmlscan.Space{
 	nsXPS + "/documentstructure":     spStructure,
 	nsOpenXPS + "/documentstructure": spStructure,
-}}
+}, Markup: true}
 
 // MaxOutline is the number of entries of the outline that are read.
 const MaxOutline = maxOutline
@@ -60,7 +60,7 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 			continue
 		}
 		for !cut && !many {
-			k := s.Next()
+			k := d.next(&s, name)
 			if k == xmlscan.EOF {
 				break
 			}
@@ -163,7 +163,7 @@ const (
 var signatureOptions = xmlscan.Options{Spaces: map[string]xmlscan.Space{
 	nsXPS + "/signature-definitions":     spSignature,
 	nsOpenXPS + "/signature-definitions": spSignature,
-}}
+}, Markup: true}
 
 const (
 	// maxIntents bounds the signature definitions that are read, and
@@ -209,7 +209,7 @@ func (d *Document) readIntents() {
 		page := first
 		var buf []byte
 		for {
-			k := s.Next()
+			k := d.next(&s, name)
 			if k == xmlscan.EOF {
 				break
 			}
@@ -230,7 +230,7 @@ func (d *Document) readIntents() {
 					}
 				}
 			case "Intent":
-				buf = s.AppendText(buf[:0])
+				buf = d.appendText(&s, buf[:0], name)
 				text := strings.TrimSpace(string(buf))
 				if text == "" {
 					continue

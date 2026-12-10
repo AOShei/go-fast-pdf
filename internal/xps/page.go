@@ -77,6 +77,10 @@ type PageInfo struct {
 	// outside the package, a resource dictionary or an image, each once.
 	// Nothing is fetched.
 	External []Place
+	// Doctypes are the document type declarations with an internal
+	// subset passed over in the parts read for the page (doctype.go), by
+	// their places.
+	Doctypes []Place
 	// Links are the links of the page and Anchors the places on it that
 	// the document lists as addressable, when they are asked for.
 	Links   []Link
@@ -294,7 +298,7 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 	w.res.reset()
 	// The root says how large the page is.
 	for {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF {
 			break
 		}
@@ -356,7 +360,7 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 func (r *reader) content() {
 	s := r.s
 	for !r.fx.Full() {
-		switch s.Next() {
+		switch r.next() {
 		case xmlscan.EOF, xmlscan.End:
 			return
 		case xmlscan.Start:
@@ -371,12 +375,12 @@ func (r *reader) content() {
 			case "AlternateContent":
 				r.alternate()
 			default:
-				s.Skip()
+				skip(s)
 			}
 			continue
 		}
 		if s.Space() != spFixed {
-			s.Skip()
+			skip(s)
 			continue
 		}
 		switch string(s.Local()) {
@@ -397,12 +401,12 @@ func (r *reader) content() {
 			r.resources()
 		default:
 			// What else an element holds: its clip, its opacity mask.
-			s.Skip()
+			skip(s)
 		}
 	}
 	// The page takes no more: what is left of the element is passed over.
 	for d := s.Depth(); s.Depth() >= d; {
-		if s.Next() == xmlscan.EOF {
+		if r.next() == xmlscan.EOF {
 			return
 		}
 	}
@@ -415,7 +419,7 @@ func (r *reader) content() {
 func (r *reader) alternate() {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -425,7 +429,7 @@ func (r *reader) alternate() {
 		if s.Is(spCompat, "Fallback") {
 			r.content()
 		} else {
-			s.Skip()
+			skip(s)
 		}
 	}
 }
@@ -435,7 +439,7 @@ func (r *reader) canvas() {
 	s, w := r.s, r.w
 	if len(w.stack) >= maxCanvasDepth {
 		r.tooDeep = true
-		s.Skip()
+		skip(s)
 		return
 	}
 	top := w.stack[len(w.stack)-1]
@@ -479,7 +483,7 @@ func (r *reader) canvas() {
 func (r *reader) transform() (m matrix, ok bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return m, ok
 		}
@@ -521,7 +525,7 @@ func (r *reader) glyphs() {
 		}
 	}
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -540,7 +544,7 @@ func (r *reader) glyphs() {
 				g.fill, g.clear = true, b.clear()
 			}
 		default:
-			s.Skip()
+			skip(s)
 		}
 	}
 	if !r.show() {

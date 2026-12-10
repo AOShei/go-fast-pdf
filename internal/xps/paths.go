@@ -185,7 +185,7 @@ func (r *reader) brushValue(v []byte) brush {
 func (r *reader) brushIn(p *pathState) (b brush, ok bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return b, ok
 		}
@@ -193,7 +193,7 @@ func (r *reader) brushIn(p *pathState) (b brush, ok bool) {
 			continue
 		}
 		if s.Space() != spFixed || ok {
-			s.Skip()
+			skip(s)
 			continue
 		}
 		var base matrix
@@ -221,11 +221,11 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 		b.kind = brushSolid
 		v, _ := s.Attr(xmlscan.NoSpace, "Color")
 		b.transparent = transparent(v)
-		s.Skip()
+		skip(s)
 		return b, true
 	case "LinearGradientBrush", "RadialGradientBrush":
 		b.kind = brushOther
-		s.Skip()
+		skip(s)
 		return b, true
 	case "ImageBrush":
 		b.kind = brushImage
@@ -235,7 +235,7 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 	case "VisualBrush":
 		b.kind = brushVisual
 	default:
-		s.Skip()
+		skip(s)
 		return b, false
 	}
 	if v, has := s.Attr(xmlscan.NoSpace, "Transform"); has {
@@ -249,7 +249,7 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 		b.viewbox, b.viewport, b.boxed = box, port, true
 	}
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return b, true
 		}
@@ -264,7 +264,7 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 		case s.Is(spFixed, "VisualBrush.Visual") && visual && b.kind == brushVisual:
 			r.visual(&b, base)
 		default:
-			s.Skip()
+			skip(s)
 		}
 	}
 }
@@ -277,7 +277,7 @@ func (r *reader) visual(b *brush, base matrix) {
 	s, w := r.s, r.w
 	if len(w.stack) == 0 || len(w.stack) >= maxCanvasDepth {
 		r.tooDeep = true
-		s.Skip()
+		skip(s)
 		return
 	}
 	top := w.stack[len(w.stack)-1]
@@ -292,7 +292,7 @@ func (r *reader) visual(b *brush, base matrix) {
 	}
 	for _, v := range m {
 		if v != v || v > maxCoord || v < -maxCoord {
-			s.Skip()
+			skip(s)
 			return
 		}
 	}
@@ -660,7 +660,7 @@ type pathState struct {
 func (r *reader) path() {
 	s, w := r.s, r.w
 	if len(w.stack) == 0 {
-		s.Skip()
+		skip(s)
 		return
 	}
 	level := r.pathLevel
@@ -723,7 +723,7 @@ func (r *reader) path() {
 	}
 	r.pathLevel++
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -746,7 +746,7 @@ func (r *reader) path() {
 		case s.Is(spFixed, "Path.Data"):
 			r.geometryIn(&p.geom, follow)
 		default:
-			s.Skip()
+			skip(s)
 		}
 	}
 	r.pathLevel--
@@ -794,7 +794,7 @@ func (r *reader) path() {
 func (r *reader) geometryIn(g *geometry, follow bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -804,7 +804,7 @@ func (r *reader) geometryIn(g *geometry, follow bool) {
 		if s.Is(spFixed, "PathGeometry") {
 			r.geometry(g, follow)
 		} else {
-			s.Skip()
+			skip(s)
 		}
 	}
 }
@@ -825,7 +825,7 @@ func (r *reader) geometry(g *geometry, follow bool) {
 		abbreviated = append(abbreviated, v...)
 	}
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -840,7 +840,7 @@ func (r *reader) geometry(g *geometry, follow bool) {
 		case s.Is(spFixed, "PathFigure"):
 			r.figure(&f)
 		default:
-			s.Skip()
+			skip(s)
 		}
 	}
 	if len(abbreviated) > 0 {
@@ -862,7 +862,7 @@ func (r *reader) figure(f *figures) {
 	}
 	var pts []float64
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -897,7 +897,7 @@ func (r *reader) figure(f *figures) {
 				f.curveTo(pts[0], pts[1])
 			}
 		}
-		s.Skip()
+		skip(s)
 	}
 	if closed {
 		f.close()
@@ -938,7 +938,7 @@ func parsePoints(v []byte, dst []float64) ([]float64, bool) {
 func (r *reader) resources() {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -948,7 +948,7 @@ func (r *reader) resources() {
 		if s.Is(spFixed, "ResourceDictionary") {
 			r.dictionary()
 		} else {
-			s.Skip()
+			skip(s)
 		}
 	}
 }
@@ -961,13 +961,13 @@ func (r *reader) dictionary() {
 	if src, ok := s.Attr(xmlscan.NoSpace, "Source"); ok && len(bytes.TrimSpace(src)) > 0 {
 		target := strings.TrimSpace(string(src))
 		at, _ := s.Span()
-		s.Skip()
+		skip(s)
 		r.remoteDictionary(target, at)
 		return
 	}
 	var key []byte
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := r.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -976,7 +976,7 @@ func (r *reader) dictionary() {
 		}
 		v, named := s.AttrAny("Key")
 		if s.Space() != spFixed || !named || len(v) == 0 || len(v) > maxKey {
-			s.Skip()
+			skip(s)
 			continue
 		}
 		key = append(key[:0], v...)
@@ -985,7 +985,7 @@ func (r *reader) dictionary() {
 		case "MatrixTransform":
 			mv, _ := s.Attr(xmlscan.NoSpace, "Matrix")
 			m, ok := parseMatrix(mv)
-			s.Skip()
+			skip(s)
 			if !ok {
 				continue
 			}
@@ -1046,7 +1046,7 @@ func (r *reader) remoteDictionary(target string, at int64) {
 	r.s, r.name = sc, part
 	r.open++
 	for {
-		k := sc.Next()
+		k := r.next()
 		if k == xmlscan.EOF {
 			break
 		}

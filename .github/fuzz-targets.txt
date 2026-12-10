@@ -37,3 +37,4 @@
 ./internal/xps FuzzPathData
 . FuzzXPSStructure
 . FuzzXMLScanMarkup
+./internal/xps FuzzMarkup

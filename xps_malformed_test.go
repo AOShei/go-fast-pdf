@@ -3,6 +3,7 @@ package gofastpdf_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
@@ -52,4 +53,44 @@ func TestXPSMalformedXML(t *testing.T) {
 		t.Errorf("relationships: %+v, want %q", rels.Warnings, want)
 	}
 	wantBlocks(t, &rels.Parts[0], "paragraph: The text of the page.")
+}
+
+// TestXPSLongTag: a tag longer than go-fast-core's token limit (16 MiB),
+// here for an attribute of 20 MiB, is cut and read past (go-fast-core
+// v0.6.3): the text after it is read, and limit.exceeded on the page
+// says what the bound cut. The page stopped there before, and
+// input.stream_damaged said that what follows was not read.
+func TestXPSLongTag(t *testing.T) {
+	long := strings.Repeat("x", 20<<20)
+	body := xpstest.Glyphs(96, 120, 16, "The text before it.", "") +
+		`<Canvas Tag="` + long + `">` + xpstest.Glyphs(96, 400, 16, "The text after it.", "") + `</Canvas>`
+	doc := xpsDoc(t, nil, body)
+	p := &doc.Parts[0]
+	wantBlocks(t, p, "paragraph: The text before it.", "paragraph: The text after it.")
+	w, ok := warning(p.Warnings, gofastcore.WarnLimitExceeded)
+	if want := "bounds of the XML scanner reached: 1 tag longer than the token limit cut"; !ok || w.Message != want || w.Severity != gofastcore.SeverityError {
+		t.Errorf("page: %+v, want %q", p.Warnings, want)
+	}
+	if xpsWarned(p.Warnings, gofastcore.WarnInputStreamDamaged) || xpsWarned(doc.Warnings, gofastcore.WarnInputStreamDamaged) {
+		t.Errorf("damaged: %+v %+v", p.Warnings, doc.Warnings)
+	}
+}
+
+// TestXPSSkippedNotCounted: of an element the reader passes over unread
+// (one of another namespace), nothing is counted, a byte that is not
+// UTF-8 in the name of an element in it no more than in its text: the
+// page said "1 byte sequence is not valid UTF-8 and is read as U+FFFD"
+// of a name it did not read. One in what is read is counted.
+func TestXPSSkippedNotCounted(t *testing.T) {
+	text := xpstest.Glyphs(96, 120, 16, "The text of the page.", "")
+	skipped := `<Other xmlns="urn:other"><n` + "\xff" + `a/><!-- ` + "\xff" + ` --><?p ` + "\xff" + `?>t` + "\xff" + `</Other>`
+	doc := xpsDoc(t, nil, skipped+text)
+	wantBlocks(t, &doc.Parts[0], "paragraph: The text of the page.")
+	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnTextUnmappedGlyphs); ok {
+		t.Errorf("skipped: %+v", w)
+	}
+	doc = xpsDoc(t, nil, skipped+xpstest.Glyphs(96, 120, 16, "The text of the page.", `Name="n`+"\xff"+`"`))
+	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnTextUnmappedGlyphs); !ok || w.Message != "1 byte sequence is not valid UTF-8 and is read as U+FFFD" {
+		t.Errorf("read: %+v", doc.Parts[0].Warnings)
+	}
 }

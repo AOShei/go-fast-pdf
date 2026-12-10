@@ -40,7 +40,7 @@ const (
 
 var relsOptions = xmlscan.Options{Spaces: map[string]xmlscan.Space{
 	"http://schemas.openxmlformats.org/package/2006/relationships": spRels,
-}}
+}, Markup: true}
 
 // Marks is what the fragments of a page say of its named elements.
 type Marks struct {
@@ -96,7 +96,7 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 			return nil, false
 		}
 		for part == "" {
-			k := s.Next()
+			k := next(s, rels, &info.Doctypes)
 			if k == xmlscan.EOF {
 				break
 			}
@@ -126,9 +126,9 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 		return nil, true
 	}
 	defer closer.Close()
-	f := fragments{s: s, m: &Marks{Names: map[string]int32{}}}
+	f := fragments{s: s, part: part, doctypes: &info.Doctypes, m: &Marks{Names: map[string]int32{}}}
 	for {
-		k := s.Next()
+		k := f.next()
 		if k == xmlscan.EOF {
 			break
 		}
@@ -158,9 +158,13 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 
 // fragments reads a StoryFragments part.
 type fragments struct {
-	s    *xmlscan.Scanner
-	m    *Marks
-	kind uint8
+	s *xmlscan.Scanner
+	// part is the name of the part, and doctypes where the document type
+	// declarations passed over in it are noted (next).
+	part     string
+	doctypes *[]Place
+	m        *Marks
+	kind     uint8
 	// What has been numbered so far.
 	paras  int32
 	items  int64
@@ -192,7 +196,7 @@ func (f *fragments) children(in scope, depth int) {
 	s := f.s
 	rows := int32(-1) // the rows of the table read so far, for a table
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := f.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -200,14 +204,14 @@ func (f *fragments) children(in scope, depth int) {
 			continue
 		}
 		if s.Space() != spStructure || depth >= maxFragDepth {
-			s.Skip()
+			skip(s)
 			continue
 		}
 		sc := in
 		switch string(s.Local()) {
 		case "NamedElement":
 			v, ok := s.Attr(xmlscan.NoSpace, "NameReference")
-			s.Skip()
+			skip(s)
 			if !ok || len(v) == 0 {
 				continue
 			}
@@ -302,7 +306,7 @@ func (f *fragments) cut(name []byte) {
 func (f *fragments) rowGroup(in scope, depth int, rows *int32) {
 	s := f.s
 	for d := s.Depth(); ; {
-		k := s.Next()
+		k := f.next()
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -310,7 +314,7 @@ func (f *fragments) rowGroup(in scope, depth int, rows *int32) {
 			continue
 		}
 		if !s.Is(spStructure, "TableRowStructure") || depth >= maxFragDepth {
-			s.Skip()
+			skip(s)
 			continue
 		}
 		*rows++

@@ -13,6 +13,7 @@ import (
 	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
+	"github.com/go-fast-docs/go-fast-pdf/internal/xps"
 )
 
 // What a file holds and shows nowhere.
@@ -1236,34 +1237,13 @@ func (x *xmlScan) read() xmlscan.Kind {
 		switch k := x.sc.Next(); k {
 		case xmlscan.Comment, xmlscan.PI:
 		case xmlscan.Doctype:
-			if internalSubset(x.sc.Text()) {
+			if xps.InternalSubset(x.sc.Text()) {
 				x.doctypes++
 			}
 		default:
 			return k
 		}
 	}
-}
-
-// internalSubset reports whether d, what a document type declaration
-// holds between "<!DOCTYPE" and its final ">", has an internal subset:
-// a "[" outside the quotes of its external identifier, as the scanner
-// tells one without Markup (xmlscan.ErrDTD).
-func internalSubset(d []byte) bool {
-	var quote byte
-	for _, c := range d {
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '[':
-			return true
-		}
-	}
-	return false
 }
 
 // The labels of the XML packets read, as the document's input.repaired
@@ -1291,14 +1271,9 @@ func (x *xmlScan) close() {
 	if x.sc != nil {
 		// What the scanner's other bounds cut, worded by it: the
 		// attributes past the bound are counted as they are met.
-		st := x.sc.Stats
-		for _, c := range []struct {
-			b *file.Bound
-			n int
-		}{{boundXMLValues, st.ValuesCut}, {boundXMLNames, st.NamesCut}, {boundXMLBindings, st.BindingsCut},
-			{boundXMLEntities, st.EntitiesCut}, {boundXMLDepth, st.Flattened}} {
-			if c.n > 0 {
-				x.cut(c.b, "", int64(c.n), 0)
+		for _, c := range xmlScanCuts {
+			if n := c.n(&x.sc.Stats); n > 0 {
+				x.cut(c.b, "", int64(n), 0)
 			}
 		}
 		if x.note.f != nil {
@@ -1309,7 +1284,7 @@ func (x *xmlScan) close() {
 			if err := x.sc.Err(); err != nil {
 				x.note.f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
 					fmt.Sprintf("%s could not be read to its end: at byte %d of its decoded text, %s; what was read before it is used",
-						x.note.label, x.sc.Offset(), scanStopped(err, x.options())))
+						x.note.label, x.sc.Offset(), scanStopped(err)))
 			}
 		}
 		x.sc.Release()
@@ -1320,18 +1295,12 @@ func (x *xmlScan) close() {
 
 // scanStopped says why the scanner stopped, with err, before the end of
 // a packet. The packets are read with Recover, through markup that is
-// not well formed, and with Markup, past any document type declaration:
-// what stops it is what it does not read. opts are the options it read
-// with.
-func scanStopped(err error, opts *xmlscan.Options) string {
-	switch {
-	case errors.Is(err, xmlscan.ErrTokenTooLarge):
-		most := opts.MaxTokenBytes
-		if most == 0 {
-			most = xmlscan.DefaultMaxTokenBytes
-		}
-		return fmt.Sprintf("a piece of markup is larger than the %d bytes of one token", most)
-	case errors.Is(err, xmlscan.ErrDepth):
+// not well formed, and with Markup, past any document type declaration;
+// a construct longer than the token limit is cut there, counted in the
+// scanner's Stats (xmlScanCuts), and read past. What stops it is what it
+// does not read.
+func scanStopped(err error) string {
+	if errors.Is(err, xmlscan.ErrDepth) {
 		return "elements are nested too deeply"
 	}
 	return "the markup is damaged"

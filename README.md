@@ -338,8 +338,10 @@ command take one as they take a PDF file. What a file is, is told by its content
 - **Text after the end of the archive** - kept in the stored part (`after_end`), with
   `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
-  keeps what stands before the break; text in a font the package lacks is still read
-  (`xps.font_unreadable`); an encrypted package (rights management) is refused with what it is
+  keeps what stands before the break; a document type declaration in a page or another part the
+  library reads is passed over, nothing it declares read (`input.repaired` says so); text in a font
+  the package lacks is still read (`xps.font_unreadable`); an encrypted package (rights management)
+  is refused with what it is
 - **Not read** - print tickets and thumbnails (printer settings, and a picture of a page); the signer,
   date and place of a signature definition; digital signatures; `.dwfx` and OpenXPS 3D. Neither XPS nor
   OpenXPS has audio, video or a model of its own, so an XPS document raises no `input.unread_content`

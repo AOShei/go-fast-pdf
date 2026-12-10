@@ -56,6 +56,10 @@ var (
 	boundXMLBindings = &file.Bound{Key: "xml namespaces", Message: func(n, _ int64) string { return (&xmlscan.Stats{BindingsCut: int(n)}).CutMessage() }}
 	boundXMLEntities = &file.Bound{Key: "xml entities", Message: func(n, _ int64) string { return (&xmlscan.Stats{EntitiesCut: int(n)}).CutMessage() }}
 	boundXMLDepth    = &file.Bound{Key: "xml depth", Message: func(n, _ int64) string { return (&xmlscan.Stats{Flattened: int(n)}).CutMessage() }}
+	boundXMLDoctypes = &file.Bound{Key: "xml doctypes", Message: func(n, _ int64) string { return (&xmlscan.Stats{DoctypesCut: int(n)}).CutMessage() }}
+	boundXMLTags     = &file.Bound{Key: "xml tags", Message: func(n, _ int64) string { return (&xmlscan.Stats{TagsCut: int(n)}).CutMessage() }}
+	boundXMLPIs      = &file.Bound{Key: "xml processing instructions", Message: func(n, _ int64) string { return (&xmlscan.Stats{PIsCut: int(n)}).CutMessage() }}
+	boundXMLRefs     = &file.Bound{Key: "xml references", Message: func(n, _ int64) string { return (&xmlscan.Stats{RefsCut: int(n)}).CutMessage() }}
 	boundXFAPieces   = &file.Bound{Key: "xfa pieces", Message: file.PastMessage("pieces of text of one field of the XFA form's data", "pieces", maxXFAPieces)}
 	boundXFADepth    = &file.Bound{Key: "xfa levels", Message: file.MoreMessage("the XFA form's data", "levels", maxXFADepth)}
 
@@ -107,6 +111,26 @@ func cutOnce(f *file.File, b *file.Bound, id string, n, bytes int64) {
 	if f != nil && n > 0 {
 		f.CutOnce(b, id, n, bytes)
 	}
+}
+
+// xmlScanCuts are the bounds of the XML scanner that the reading of a
+// packet counts when it ends (xmlScan.close), each with its count in the
+// scanner's Stats: every count that xmlscan.Stats.Cuts adds up but
+// AttrsCut, which is counted as the attributes are met (boundXMLAttrs).
+// TestXMLScanCutsAll holds that none is left out.
+var xmlScanCuts = []struct {
+	b *file.Bound
+	n func(*xmlscan.Stats) int
+}{
+	{boundXMLValues, func(st *xmlscan.Stats) int { return st.ValuesCut }},
+	{boundXMLNames, func(st *xmlscan.Stats) int { return st.NamesCut }},
+	{boundXMLBindings, func(st *xmlscan.Stats) int { return st.BindingsCut }},
+	{boundXMLEntities, func(st *xmlscan.Stats) int { return st.EntitiesCut }},
+	{boundXMLDepth, func(st *xmlscan.Stats) int { return st.Flattened }},
+	{boundXMLDoctypes, func(st *xmlscan.Stats) int { return st.DoctypesCut }},
+	{boundXMLTags, func(st *xmlscan.Stats) int { return st.TagsCut }},
+	{boundXMLPIs, func(st *xmlscan.Stats) int { return st.PIsCut }},
+	{boundXMLRefs, func(st *xmlscan.Stats) int { return st.RefsCut }},
 }
 
 // cutFunc counts what a bound left out; id, when it is not "", names

@@ -79,7 +79,10 @@ type File struct {
 	active     actives
 	external   places
 	unread     unreads
-	closed     atomic.Bool
+	// doctypes: of an XPS document, the document type declarations with
+	// an internal subset passed over in the parts read for its pages.
+	doctypes doctypePlaces
+	closed   atomic.Bool
 }
 
 // ErrClosed is returned by the methods of a File that has been closed.
@@ -275,9 +278,9 @@ func (f *File) Outline() []gofastcore.OutlineItem {
 func (f *File) Warnings() []gofastcore.Warning {
 	d := f.describe()
 	f.externalMu.Lock()
-	active, external, unread := maps.Clone(f.active), maps.Clone(f.external), maps.Clone(f.unread)
+	active, external, unread, doctypes := maps.Clone(f.active), maps.Clone(f.external), maps.Clone(f.unread), maps.Clone(f.doctypes)
 	f.externalMu.Unlock()
-	ws := f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread})
+	ws := f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread}, doctypes)
 	if d.outlineCut {
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
 			Message: gofastcore.TextLimitMessage(fmt.Sprintf("the outline ends after %d entries", len(d.outline)))})
@@ -290,10 +293,11 @@ func (f *File) Warnings() []gofastcore.Warning {
 //
 // external are the places that point outside the file, and unread those
 // that hold content of a kind that is not read, in sets that may share
-// some: each counts once.
-func (f *File) warnings(active []actives, external []places, unread []unreads) []gofastcore.Warning {
+// some: each counts once. doctypes are, of an XPS document, the document
+// type declarations passed over in the parts read for its pages.
+func (f *File) warnings(active []actives, external []places, unread []unreads, doctypes doctypePlaces) []gofastcore.Warning {
 	if f.x != nil {
-		return f.fixedWarnings(external...)
+		return f.fixedWarnings(external, doctypes)
 	}
 	ws := f.f.Warnings()
 	for i := range ws {
@@ -607,11 +611,12 @@ func (st *state) finish(out *pageOut) {
 
 // note keeps what a page that was read says about the file.
 func (f *File) note(out *pageOut) {
-	if len(out.active) > 0 || len(out.external) > 0 || len(out.unread) > 0 {
+	if len(out.active) > 0 || len(out.external) > 0 || len(out.unread) > 0 || len(out.doctypes) > 0 {
 		f.externalMu.Lock()
 		f.active.addAll(out.active)
 		f.external.addAll(out.external)
 		f.unread.addAll(out.unread)
+		f.doctypes.addAll(out.doctypes)
 		f.externalMu.Unlock()
 	}
 }
@@ -989,6 +994,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	var active actives
 	var external places
 	var unread unreads
+	var doctypes doctypePlaces
 	last, cut := 0, 0
 	// Each page is compared with the pages around it before it is put
 	// in the document (furniture.go).
@@ -1015,6 +1021,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		active.addAll(out.active)
 		external.addAll(out.external)
 		unread.addAll(out.unread)
+		doctypes.addAll(out.doctypes)
 		attachments = append(attachments, out.attachments...)
 		return win.push(out, emit) && !cut
 	})
@@ -1038,7 +1045,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 		return nil, err
 	}
 
-	doc.Warnings = append(f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread}), doc.Warnings...)
+	doc.Warnings = append(f.warnings([]actives{d.active, active}, []places{d.external, external}, []unreads{d.unread, unread}, doctypes), doc.Warnings...)
 	if f.tooMany {
 		doc.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("%d pages were asked for and the limit is %d; the pages after it are not read", f.asked, f.hi-f.lo))
@@ -1079,6 +1086,20 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	return doc, nil
 }
 
+// doctypesMessage says that n document type declarations with an
+// internal subset were passed over, in the words of the document's
+// input.repaired (the XML packets of a PDF, the parts of an XPS
+// document); "" for none.
+func doctypesMessage(n int) string {
+	switch {
+	case n == 1:
+		return "1 document type declaration with an internal subset passed over: nothing it declares is read, so a reference to an entity it declares is kept as written and counted as one to an entity not declared"
+	case n > 1:
+		return fmt.Sprintf("%d document type declarations with an internal subset passed over: nothing they declare is read, so a reference to an entity they declare is kept as written and counted as one to an entity not declared", n)
+	}
+	return ""
+}
+
 // xmlNotesMessage words what the XML packets read break of the rules of
 // XML, each kind named by what it is: "the XMP metadata: 1 place breaks
 // the rules of XML, read as written: 1 attribute given twice in one tag".
@@ -1088,10 +1109,8 @@ func xmlNotesMessage(notes []file.XMLNotes) string {
 	var all []string
 	for _, n := range notes {
 		var said []string
-		if n.Doctypes == 1 {
-			said = append(said, "1 document type declaration with an internal subset passed over: nothing it declares is read, so a reference to an entity it declares is kept as written and counted as one to an entity not declared")
-		} else if n.Doctypes > 1 {
-			said = append(said, fmt.Sprintf("%d document type declarations with an internal subset passed over: nothing they declare is read, so a reference to an entity they declare is kept as written and counted as one to an entity not declared", n.Doctypes))
+		if msg := doctypesMessage(n.Doctypes); msg != "" {
+			said = append(said, msg)
 		}
 		if n.Lenient == 1 {
 			said = append(said, "1 place where the markup is not well formed read leniently (for example, an end tag that does not match the element open)")

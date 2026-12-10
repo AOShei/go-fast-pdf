@@ -31,9 +31,14 @@ import (
 // thousand PDFs from public test suites and collections, downloaded by
 // testdata/fetch.sh into a cache outside the repository.
 //
-//   - testdata/corpus-public.json lists every file with its hash, its
-//     labels and the set it belongs to (tune or held).
-//   - testdata/baseline-public.json holds, per file, how the library did.
+//   - testdata/corpus-public-tune.json and corpus-public-held.json list
+//     every file with its hash, its labels and the set it belongs to
+//     (tune or held), one file per set.
+//   - testdata/baseline-public-tune.json and baseline-public-held.json
+//     hold, per file, how the library did, one file per set.
+//
+// Each is one file per set so that reading the tuning set's entries
+// never shows a held-out file's name.
 //
 // Each file is read in a child process, so a crash or a hang is one
 // result and not the end of the run. A file's result may improve and may
@@ -111,6 +116,37 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// publicSets are the sets of the public corpus. The manifest and the
+// baseline are each one file per set.
+var publicSets = []string{"tune", "held"}
+
+func publicManifestPath(set string) string { return "testdata/corpus-public-" + set + ".json" }
+func publicBaselinePath(set string) string { return "testdata/baseline-public-" + set + ".json" }
+
+// readPublicManifest reads the manifest of every set, in the order of
+// the names.
+func readPublicManifest(t *testing.T) []publicFile {
+	t.Helper()
+	var all []publicFile
+	for _, set := range publicSets {
+		var part []publicFile
+		readJSON(t, publicManifestPath(set), &part)
+		all = append(all, part...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+	return all
+}
+
+// readPublicBaseline reads the baseline of every set into one map.
+func readPublicBaseline(t *testing.T) map[string]publicResult {
+	t.Helper()
+	all := map[string]publicResult{}
+	for _, set := range publicSets {
+		readJSON(t, publicBaselinePath(set), &all) // adds to the map
+	}
+	return all
+}
+
 func TestPublicCorpus(t *testing.T) {
 	cache := corpusCache()
 
@@ -138,14 +174,23 @@ func TestPublicCorpus(t *testing.T) {
 	var manifest []publicFile
 	if update {
 		manifest = buildPublicManifest(t, cache)
-		writeJSONLines(t, "testdata/corpus-public.json", manifest, func(f publicFile) string { return f.Name })
+		sort.Slice(manifest, func(i, j int) bool { return manifest[i].Name < manifest[j].Name })
+		for _, set := range publicSets {
+			var part []publicFile
+			for _, f := range manifest {
+				if f.Set == set {
+					part = append(part, f)
+				}
+			}
+			writeJSONLines(t, publicManifestPath(set), part, func(f publicFile) string { return f.Name })
+		}
 	} else {
-		readJSON(t, "testdata/corpus-public.json", &manifest)
+		manifest = readPublicManifest(t)
 	}
 	baseline := map[string]publicResult{}
 	const tolerance = 5e-4
 	if !update {
-		readJSON(t, "testdata/baseline-public.json", &baseline)
+		baseline = readPublicBaseline(t)
 		recorded, _ := os.ReadFile("testdata/baseline-public.ref")
 		if got, want := referenceVersion(), strings.TrimSpace(string(recorded)); got != want {
 			t.Logf("the baseline was scored against %q and this machine has %q: a file that the two read differently is not compared", want, got)
@@ -217,24 +262,32 @@ func TestPublicCorpus(t *testing.T) {
 			Name string `json:"name"`
 			publicResult
 		}
-		rows := make([]row, len(names))
-		for i, name := range names {
-			rows[i] = row{name, now[name]}
+		setOf := map[string]string{}
+		for _, f := range manifest {
+			setOf[f.Name] = f.Set
 		}
-		// Stored as a map for lookup, written one file per line for diffs.
-		var sb strings.Builder
-		sb.WriteString("{\n")
-		for i, r := range rows {
-			line, _ := json.Marshal(r.publicResult)
-			fmt.Fprintf(&sb, "  %q: %s", r.Name, line)
-			if i < len(rows)-1 {
-				sb.WriteByte(',')
+		for _, set := range publicSets {
+			var rows []row
+			for _, name := range names {
+				if setOf[name] == set {
+					rows = append(rows, row{name, now[name]})
+				}
 			}
-			sb.WriteByte('\n')
-		}
-		sb.WriteString("}\n")
-		if err := os.WriteFile("testdata/baseline-public.json", []byte(sb.String()), 0o644); err != nil {
-			t.Fatal(err)
+			// Stored as a map for lookup, written one file per line for diffs.
+			var sb strings.Builder
+			sb.WriteString("{\n")
+			for i, r := range rows {
+				line, _ := json.Marshal(r.publicResult)
+				fmt.Fprintf(&sb, "  %q: %s", r.Name, line)
+				if i < len(rows)-1 {
+					sb.WriteByte(',')
+				}
+				sb.WriteByte('\n')
+			}
+			sb.WriteString("}\n")
+			if err := os.WriteFile(publicBaselinePath(set), []byte(sb.String()), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := os.WriteFile("testdata/baseline-public.txt", []byte(summary), 0o644); err != nil {
 			t.Fatal(err)

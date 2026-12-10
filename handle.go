@@ -645,12 +645,19 @@ func (st *state) charge(part *gofastcore.Part, textCut bool) bool {
 }
 
 // finish completes the part of one page: the name its label gives it,
-// and the IDs and data of its images.
+// the label its blocks are given (labelPlaces), and the IDs and data of
+// its images.
 func (st *state) finish(out *pageOut) {
 	part := &out.part
 	if label := st.f.describe().label; label != nil {
-		if name := label(part.Number - 1); name != "" && name != strconv.Itoa(part.Number) {
+		name := label(part.Number - 1)
+		if name != "" && name != strconv.Itoa(part.Number) {
 			part.Name = name
+		}
+		out.label = name
+		if len(name) > maxPageLabelBytes {
+			st.partCuts.Add(boundPageLabel, 1, int64(len(name)))
+			out.label = ""
 		}
 	}
 	inline := 0
@@ -669,6 +676,31 @@ func (st *state) finish(out *pageOut) {
 		clear(st.unsizedDamaged)
 	}
 	warnCuts(part, &st.partCuts)
+}
+
+// labelPlaces gives every place on the part of a page the page's label
+// (Loc.PageLabel), the label the file states for it (/PageLabels), as
+// pageLabels writes it: each block's and each row's and column's of a
+// table. It is done when the part is complete, before it is charged,
+// since the blocks are joined, split and made anew until then (lists,
+// notes, headings). A page with no label, or one longer than
+// maxPageLabelBytes, gives none.
+func labelPlaces(part *gofastcore.Part, label string) {
+	if label == "" {
+		return
+	}
+	for i := range part.Blocks {
+		b := &part.Blocks[i]
+		b.Loc.PageLabel = label
+		if t := b.Table; t != nil {
+			for j := range t.RowLocs {
+				t.RowLocs[j].PageLabel = label
+			}
+			for j := range t.ColLocs {
+				t.ColLocs[j].PageLabel = label
+			}
+		}
+	}
 }
 
 // note keeps what a page that was read says about the file.
@@ -930,6 +962,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 			// handed out, not the pages that wait to be compared.
 			out.view.Apply()
 			f.note(out)
+			labelPlaces(&out.part, out.label)
 			whole := st.charge(&out.part, out.textCut)
 			out.textTicket.Done()
 			if !yield(out.part, nil) {
@@ -1067,6 +1100,7 @@ func (p *Page) read(w want) (pageOut, error) {
 	headings(&out.part, out.styles, &s, titlesByPage(f.describe().outline)[out.part.Number])
 	nameAnchors(&out.part, f.namedDests().named(out.part.Number))
 	nameAnchors(&out.part, out.anchors)
+	labelPlaces(&out.part, out.label)
 	st.charge(&out.part, out.textCut)
 	f.note(&out)
 	return out, nil
@@ -1107,6 +1141,7 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	// put in it, past where the limit on text ends the document, adds
 	// nothing.
 	emit := func(out *pageOut) bool {
+		labelPlaces(&out.part, out.label)
 		whole := st.charge(&out.part, out.textCut)
 		out.textTicket.Done()
 		if !whole {

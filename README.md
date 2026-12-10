@@ -285,7 +285,14 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   reader says for it); the options of a list or combo box
   are a `choices` note. What a sound, movie, RichMedia or 3D annotation writes as its note (`/Contents`) is
   read like any other note
-- **Outline, page labels, document information, attached files** - the metadata packet (XMP) gives the
+- **Outline, page labels, document information, attached files** - a page's label (`/PageLabels`: `xii`,
+  `A-7`), the page a reader cites, is on every place on the page, as `Loc.PageLabel` (JSON `page_label`): each
+  block, each row of a table (`Table.RowLocs`) and a file attached to the page (its `Source.Origin`); it is
+  also the part's `Name` where it is not the page's number. It is given wherever the file states one, also
+  where it is the page's number, and never where the file states none; a label longer than 256 bytes is the
+  part's name only, and the page says so (`limit.exceeded`). XPS states no page labels (a `PageContent`
+  names its page's part and size, a page is numbered by its place in the document), so its pages have none;
+  the metadata packet (XMP) gives the
   lists of authors and keywords as the file declares them, and what the document information leaves out;
   attached files, and the files associated (`/AF`) with the document, its pages, annotations, XObjects or
   structure elements (a Factur-X invoice's XML), are handed to a child extractor that you supply, each once

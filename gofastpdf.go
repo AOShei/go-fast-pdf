@@ -193,6 +193,10 @@ type pageOut struct {
 	// takes no room: the furniture window holds ten pageOut.
 	textCut bool
 	decoded int64
+	// label is the page's label, which every place on it is given
+	// (labelPlaces): empty where the file states none, or one longer
+	// than maxPageLabelBytes.
+	label string
 	// textTicket holds the text of the page against the pool of the pages
 	// read side by side, until the page is counted (state.charge).
 	textTicket *extract.Ticket

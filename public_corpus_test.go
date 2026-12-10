@@ -221,6 +221,10 @@ func TestPublicCorpus(t *testing.T) {
 
 	ran, worse, otherWords := 0, 0, 0
 	now := map[string]publicResult{}
+	// A file of the tune set that gets worse is named with what changed.
+	// One that is held out is not named, nor what it gave: it is counted,
+	// by what got worse, and fails the test all the same.
+	heldWorse, heldBy := 0, map[string]int{}
 	for i, f := range manifest {
 		r := results[i]
 		if r == nil {
@@ -234,13 +238,35 @@ func TestPublicCorpus(t *testing.T) {
 		}
 		if statusRank[r.Status] < statusRank[old.Status] {
 			worse++
+			if f.Set != "tune" {
+				heldWorse++
+				heldBy["status "+old.Status+" to "+r.Status]++
+				continue
+			}
 			t.Errorf("%s: was %s, now %s (%s)", f.Name, old.Status, r.Status, r.Detail)
 		} else if r.Status == "ok" && old.Status == "ok" && r.Ref != old.Ref {
 			otherWords++
 		} else if r.Status == "ok" && old.Status == "ok" && (r.F1 < old.F1-tolerance || r.Order < old.Order-tolerance) {
 			worse++
+			if f.Set != "tune" {
+				heldWorse++
+				if r.F1 < old.F1-tolerance {
+					heldBy["F1"]++
+				}
+				if r.Order < old.Order-tolerance {
+					heldBy["order"]++
+				}
+				continue
+			}
 			t.Errorf("%s: F1 %.4f (was %.4f), order %.4f (was %.4f)", f.Name, r.F1, old.F1, r.Order, old.Order)
 		}
+	}
+	if heldWorse > 0 {
+		var kinds []string
+		for _, k := range sortedKeys(heldBy) {
+			kinds = append(kinds, fmt.Sprintf("%d %s", heldBy[k], k))
+		}
+		t.Errorf("%d held-out files worse than the baseline (not named): %s", heldWorse, strings.Join(kinds, ", "))
 	}
 	summary := summarizePublic(manifest, now)
 	t.Logf("%d of %d files present, %d worse than the baseline\n%s", ran, len(manifest), worse, summary)

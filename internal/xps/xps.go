@@ -47,7 +47,16 @@ const (
 var spaces = map[string]xmlscan.Space{nsXPS: spFixed, nsOpenXPS: spFixed,
 	"http://schemas.openxmlformats.org/markup-compatibility/2006": spCompat}
 
-var scanOptions = xmlscan.Options{Spaces: spaces}
+// scanOptions are the options the parts of the document are read with
+// but the core properties, the structure parts and the relationships of
+// a page (propOptions, structureOptions, signatureOptions, relsOptions),
+// which are read with Markup too: comments, processing instructions and
+// document type declarations are tokens, which next passes over
+// (doctype.go). Spans gives the offset of each start tag (Scanner.Span),
+// which an element that names a resource outside the package is known
+// by (Place): without it, Span says where the last comment or processing
+// instruction was.
+var scanOptions = xmlscan.Options{Spaces: spaces, Markup: true, Spans: true}
 
 // Bounds on what a package may hold. They are far above what a document
 // has and stand between a made-up package and the memory of the reader.
@@ -125,6 +134,9 @@ type Document struct {
 	// breaks a rule of XML (its Malformed).
 	charRefs, invalidUTF8 int
 	xmlCuts               xmlscan.Stats
+	// doctypes are the document type declarations with an internal
+	// subset passed over in those parts (Doctypes).
+	doctypes map[Place]bool
 
 	// What the signature definitions say, read once: by page.
 	intentsOnce    sync.Once
@@ -286,7 +298,7 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 	defer d.noteCuts(s)
 	var out []string
 	for {
-		k := s.Next()
+		k := d.next(s, name)
 		if k == xmlscan.EOF {
 			break
 		}
@@ -329,7 +341,7 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 	defer d.noteCuts(s)
 	page := int32(-1) // the page whose PageContent is open
 	for {
-		k := s.Next()
+		k := d.next(s, name)
 		if k == xmlscan.EOF {
 			break
 		}
@@ -621,15 +633,11 @@ func (d *Document) XMLCuts() xmlscan.Stats {
 	return st
 }
 
-// addCuts adds the cuts that src counts to dst (xmlscan.Stats.Cuts), and
-// what breaks a rule of XML (Stats.Malformed).
+// addCuts adds the cuts that src counts to dst, every count that
+// xmlscan.Stats.Cuts adds up (Stats.AddCuts), and what breaks a rule of
+// XML (Stats.Malformed).
 func addCuts(dst, src *xmlscan.Stats) {
-	dst.AttrsCut += src.AttrsCut
-	dst.ValuesCut += src.ValuesCut
-	dst.NamesCut += src.NamesCut
-	dst.BindingsCut += src.BindingsCut
-	dst.EntitiesCut += src.EntitiesCut
-	dst.Flattened += src.Flattened
+	dst.AddCuts(src)
 	dst.Malformed.Add(&src.Malformed)
 }
 

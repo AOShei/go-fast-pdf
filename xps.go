@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 	"time"
@@ -196,7 +197,9 @@ func packageTime(s string) time.Time {
 }
 
 // fixedWarnings returns the warnings of an XPS document as a whole.
-func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
+// doctypes are the document type declarations passed over in the parts
+// read for its pages.
+func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofastcore.Warning {
 	var ws []gofastcore.Warning
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: cleanString(message)})
@@ -249,9 +252,18 @@ func (f *File) fixedWarnings(external ...places) []gofastcore.Warning {
 	if cuts.Cuts() > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, cuts.CutMessage())
 	}
-	// What the XML scanner read past that breaks a rule of XML, in the
-	// parts that belong to no page, in the document's one input.repaired
-	// warning (core's rule: a shared code once per document).
+	// The document type declarations with an internal subset passed over
+	// in the parts read, those of the pages too, each once, and what the
+	// XML scanner read past that breaks a rule of XML in the parts that
+	// belong to no page, in the document's one input.repaired warning
+	// (core's rule: a shared code once per document).
+	all := maps.Clone(doctypes)
+	for _, p := range f.x.Doctypes() {
+		all.add(place{part: p.Part, obj: p.Offset}, struct{}{})
+	}
+	if msg := doctypesMessage(len(all)); msg != "" {
+		ws = repaired(ws, msg)
+	}
 	if msg := cuts.Malformed.Message(); msg != "" {
 		ws = repaired(ws, cleanString(msg))
 	}
@@ -404,6 +416,9 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		}}, &res, &ws.xps, &info, true)
 	for _, p := range info.External {
 		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
+	}
+	for _, p := range info.Doctypes {
+		out.doctypes.add(place{part: p.Part, obj: p.Offset}, struct{}{})
 	}
 	out.fonts = info.Fonts
 	// What the bounds on the links, the names and the structure of the

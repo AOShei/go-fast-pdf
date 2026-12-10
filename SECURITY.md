@@ -162,10 +162,14 @@ does not fit gives `ErrKeyRequired`, never text decrypted with a wrong key.
 An XPS or OpenXPS document is a zip archive of XML parts, fonts and images. What is said above of a PDF
 file holds for one, with these particulars.
 
-- **The archive and its XML** are read by go-fast-core (`opc`, `xmlscan`). No document type declaration
-  that declares anything is accepted, no entity of the file's making is expanded, and nothing a part
-  names outside the package is fetched: a resource dictionary or an image at an address outside it gets
-  `input.external_reference`.
+- **The archive and its XML** are read by go-fast-core (`opc`, `xmlscan`). A document type declaration
+  in a part is passed over: nothing it declares is read or acted on, and a reference to an entity it
+  declares is kept as written (the table of content types and the relationships parts, which `opc`
+  reads itself, are read to the first declaration that declares anything and no further). No entity of
+  the file's making is expanded, and nothing a part names outside the package is fetched: a resource
+  dictionary or an image at an address outside it gets `input.external_reference`. A tag, processing
+  instruction, document type declaration or character reference longer than 16 MiB is cut there and
+  read past, with `limit.exceeded`.
 - **The limit on decoded bytes** (`Limits.MaxDecodedBytes`) bounds what the package decompresses to. It
   is counted page by page in the order of the pages: the markup of a page, its story fragments and the
   resource dictionaries it draws on, a font with the first page that uses it, and the data of an image

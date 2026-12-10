@@ -150,22 +150,68 @@ func FuzzXMLScanMarkup(f *testing.F) {
 	})
 }
 
-// TestXMLScanStopped: where the scanner stops before the end of a packet,
-// input.stream_damaged says where and why, in the words of the options it
-// read with; what was read before it is used. With the options the
-// packets are read with, a document type declaration no longer stops it
-// (TestXMLPacketDoctype), and nothing else does in a packet small enough
-// to be read (packetMost): here, a token limit far lower than theirs.
-func TestXMLScanStopped(t *testing.T) {
+// TestXMLScanLongTag: a tag longer than the scanner's token limit no
+// longer stops it (go-fast-core v0.6.3): the tag is cut, counted as a
+// cut (limit.exceeded, boundXMLTags), and what follows it is read. It
+// stopped there before, and input.stream_damaged said so; with the
+// options the packets are read with, nothing in a packet small enough to
+// be read (packetMost) is that long: here, a token limit far lower than
+// theirs.
+func TestXMLScanLongTag(t *testing.T) {
 	opts := xmlScanOptions
 	opts.MaxTokenBytes = 64
 	src := `<a><b>before</b><c d="` + strings.Repeat("x", 100) + `">after</c></a>`
 	got := scanWith(t, src, &opts)
-	if len(got.tokens) != 4 || got.tokens[2].text != "before" {
+	var texts []string
+	for _, tk := range got.tokens {
+		if tk.kind == tokText {
+			texts = append(texts, tk.text)
+		}
+	}
+	if len(got.tokens) != 8 || strings.Join(texts, "|") != "before|after" || got.tokens[4].name != "c" {
 		t.Errorf("tokens %+v", got.tokens)
 	}
-	want := fmt.Sprintf("input.stream_damaged: the packet could not be read to its end: at byte %d of its decoded text, a piece of markup is larger than the 64 bytes of one token; what was read before it is used", strings.Index(src, "<c"))
-	if strings.Join(got.warnings, "\n") != want {
-		t.Errorf("warnings:\n%s\nwant:\n%s", strings.Join(got.warnings, "\n"), want)
+	if want := []string{fmt.Sprint(boundXMLTags.Key, "", 1, 0)}; !reflect.DeepEqual(got.cuts, want) {
+		t.Errorf("cuts %q, want %q", got.cuts, want)
+	}
+	if len(got.warnings) != 0 {
+		t.Errorf("warnings %q", got.warnings)
+	}
+}
+
+// TestXMLScanCutsAll: every count of the scanner's Stats that Cuts adds
+// up is counted when the reading of a packet ends (xmlScanCuts), worded
+// as the scanner words it, but AttrsCut, which is counted as it is met:
+// a count that a later version of go-fast-core adds fails here until it
+// is carried.
+func TestXMLScanCutsAll(t *testing.T) {
+	v := reflect.ValueOf(&xmlscan.Stats{}).Elem()
+	n := 0
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if f.Type.Kind() != reflect.Int {
+			continue
+		}
+		var st xmlscan.Stats
+		reflect.ValueOf(&st).Elem().Field(i).SetInt(1)
+		if st.Cuts() != 1 {
+			continue // not a cut
+		}
+		n++
+		if f.Name == "AttrsCut" {
+			continue
+		}
+		var carried []string
+		for _, c := range xmlScanCuts {
+			if c.n(&st) == 1 {
+				carried = append(carried, c.b.Message(1, 0))
+			}
+		}
+		if len(carried) != 1 || carried[0] != st.CutMessage() {
+			t.Errorf("%s: carried as %q, want %q", f.Name, carried, st.CutMessage())
+		}
+	}
+	if n != len(xmlScanCuts)+1 {
+		t.Errorf("%d counts are cuts, %d carried and AttrsCut", n, len(xmlScanCuts))
 	}
 }

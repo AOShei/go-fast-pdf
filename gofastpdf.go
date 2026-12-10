@@ -209,6 +209,9 @@ type pageOut struct {
 	active   actives
 	external places
 	unread   unreads
+	// doctypes are the document type declarations with an internal
+	// subset passed over in the parts read for a page of an XPS document.
+	doctypes doctypePlaces
 	// fonts are the font programs the page uses, for a page of an XPS
 	// document: each is counted against the limit on decoded bytes once,
 	// with the first page that uses it (state.newFonts).

@@ -236,16 +236,19 @@ type reader struct {
 	seen     map[Place]bool
 }
 
-// Place is an element of a part of the package: the part's name and the
-// offset of the element's start tag in it. An element read for several
-// pages, in a part they share, is one place.
+// Place is an element of a part of the package, or a document type
+// declaration in one: the part's name and an offset in it that is the
+// element's or the declaration's own, the offset just past the
+// element's start tag (Scanner.Offset at its Start token) or where the
+// declaration starts. An element read for several pages, in a part they
+// share, is one place.
 type Place struct {
 	Part   string
 	Offset int64
 }
 
-// outside notes the element whose start tag is at offset at in the part
-// being read, which names a resource outside the package.
+// outside notes the element known by offset at in the part being read
+// (Place), which names a resource outside the package.
 func (r *reader) outside(at int64) {
 	p := Place{Part: r.name, Offset: at}
 	if r.seen[p] {

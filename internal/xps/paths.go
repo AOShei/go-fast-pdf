@@ -322,7 +322,7 @@ func (r *reader) imagePart(v []byte) string {
 		return ""
 	}
 	if outside(src) {
-		at, _ := r.s.Span() // the element whose attribute this is
+		at := r.s.Offset() // just past the start tag of the element whose attribute this is
 		r.outside(at)
 		return ""
 	}
@@ -960,7 +960,7 @@ func (r *reader) dictionary() {
 	s, w := r.s, r.w
 	if src, ok := s.Attr(xmlscan.NoSpace, "Source"); ok && len(bytes.TrimSpace(src)) > 0 {
 		target := strings.TrimSpace(string(src))
-		at, _ := s.Span()
+		at := s.Offset()
 		skip(s)
 		r.remoteDictionary(target, at)
 		return

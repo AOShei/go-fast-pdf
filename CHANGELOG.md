@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Tests: the files of the public corpus are in one tree per set in the cache, `dev/<source>/` for the tune set and `heldout/<source>/` for the held-out set, in place of `<source>/`, so that listing the tune set's files never shows a held-out file's name. The manifest and the baseline are unchanged: a file's name is its path below its set's tree. `testdata/fetch.sh` puts each file in the tree of the set its hash gives (the manifest's rule), and moves a source fetched before into the two trees without fetching it again. The files of the soak test stay in `soak-*`. The tests and `bench/compare` read the files from their trees. `TestAgainstPyMuPDF` reads the cache named by `GOFASTPDF_CACHE` as the other tests do, and counts its held-out files under 95% without naming them.
+
 ## v0.13.0 (2026-12-10)
 
 - Pins go-fast-core v0.6.4 (v0.6.3, v0.6.2 and v0.6.1 before it), which the entries below use.

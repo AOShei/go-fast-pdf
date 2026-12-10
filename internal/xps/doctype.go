@@ -40,13 +40,20 @@ import "github.com/go-fast-docs/go-fast-core/xmlscan"
 // Nothing of them is read here, and those bytes are not counted: the
 // count is what it was before the token.
 func next(s *xmlscan.Scanner, part string, seen *[]Place) xmlscan.Kind {
-	for {
-		invalid := s.Stats.InvalidUTF8
-		switch k := s.Next(); k {
+	invalid := s.Stats.InvalidUTF8
+	if k := s.Next(); k <= xmlscan.Text {
+		return k
+	}
+	return nextMarkup(s, part, seen, invalid)
+}
+
+// nextMarkup is next where the current token is not a start tag, an end
+// tag or text, read with Stats.InvalidUTF8 at invalid before it.
+func nextMarkup(s *xmlscan.Scanner, part string, seen *[]Place, invalid int) xmlscan.Kind {
+	for k := s.Kind(); ; k = s.Next() {
+		switch k {
 		case xmlscan.Comment, xmlscan.PI:
-			s.Stats.InvalidUTF8 = invalid
 		case xmlscan.Doctype:
-			s.Stats.InvalidUTF8 = invalid
 			if InternalSubset(s.Text()) {
 				at, _ := s.Span()
 				*seen = append(*seen, Place{Part: part, Offset: at})
@@ -54,6 +61,7 @@ func next(s *xmlscan.Scanner, part string, seen *[]Place) xmlscan.Kind {
 		default:
 			return k
 		}
+		s.Stats.InvalidUTF8 = invalid
 	}
 }
 

@@ -61,6 +61,24 @@ type PageInfo struct {
 	// number of bytes read of it: a document counts each once, with the
 	// first of its pages that uses it.
 	Fonts []FontUse
+	// Asks are the fonts the page names, each once, in the order it
+	// first names them, with what it was given: what Document.Settle
+	// checks in the order of the pages.
+	Asks []FontAsk
+	// FontsCut is the number of fonts that the page names that the
+	// bounds on the fonts of a document left out (fonts.go), and
+	// PageFontsCut the number of its elements whose text is set in fonts
+	// past the maxPageFonts the page may name: the text set in them is
+	// placed by the advances the page states.
+	FontsCut, PageFontsCut int
+	// CmapsCut is the number of the fonts the page uses whose cmap says
+	// it has more groups of characters than one can have: those past
+	// font.MaxCmapGroups are not read (font.Face.CmapCut).
+	CmapsCut int
+	// Answers, when the caller sets them, are the fonts the page is
+	// given (Document.Settle), in place of those the document has read
+	// so far.
+	Answers *Answers
 	// CharRefs is the number of character references to no character
 	// XML allows (&#0;, a surrogate, a number past U+10FFFF) in the
 	// parts read for the page, and InvalidUTF8 the number of their bytes
@@ -204,9 +222,11 @@ type Worker struct {
 	faceSource string
 	face       *font.Face
 	faceKnown  bool
-	marks      *Marks             // what the fragments of the page say, nil for none
-	paths      []*pathState       // one for each Path that is open
-	scans      []*xmlscan.Scanner // for the resource dictionaries of other parts
+	// fonts are the fonts the page names (fonts.go).
+	fonts pageFonts
+	marks *Marks             // what the fragments of the page say, nil for none
+	paths []*pathState       // one for each Path that is open
+	scans []*xmlscan.Scanner // for the resource dictionaries of other parts
 }
 
 // reader reads one page: the part being scanned, which is the page or a
@@ -296,6 +316,7 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 	r := &reader{d: d, w: w, fx: fx, s: &w.s, name: name, info: info, page: i}
 	w.links = links
 	w.face, w.faceKnown = nil, false
+	w.fonts.reset()
 	s := r.s
 	w.stack = w.stack[:0]
 	w.res.reset()
@@ -731,7 +752,7 @@ func (w *Worker) readGlyphs(s *xmlscan.Scanner) *glyphs {
 // show hands the Glyphs element read last to the page. It reports false
 // when the font of the element could not be read.
 func (r *reader) show() bool {
-	d, fx, source, w := r.d, r.fx, r.name, r.w
+	fx, source, w := r.fx, r.name, r.w
 	g := &w.g
 	if !(g.size > 0) || len(g.uni) == 0 && len(g.indices) == 0 || len(w.stack) == 0 {
 		return true
@@ -751,19 +772,9 @@ func (r *reader) show() bool {
 	if w.faceKnown && w.faceSource == source && bytes.Equal(w.faceURI, g.fontURI) {
 		face = w.face
 	} else {
-		var part string
-		face, part = d.face(source, g.fontURI)
+		face = r.face(source, g.fontURI)
 		w.face, w.faceSource, w.faceKnown = face, source, true
 		w.faceURI = append(w.faceURI[:0], g.fontURI...)
-		// The program, counted once for the page.
-		size := d.fontBytesOf(part)
-		seen := false
-		for k := range r.info.Fonts {
-			seen = seen || r.info.Fonts[k].Part == part
-		}
-		if !seen && size > 0 && len(r.info.Fonts) < maxFonts {
-			r.info.Fonts = append(r.info.Fonts, FontUse{Part: part, Bytes: size})
-		}
 	}
 	var f *font.Font
 	space := 0.25
@@ -771,7 +782,7 @@ func (r *reader) show() bool {
 		f = face.Font(g.bold, g.italic)
 		space = f.SpaceWidth
 	} else {
-		f = d.unknownFont(string(g.fontURI))
+		f = r.unknownFont(g.fontURI)
 	}
 	// What the file declares of how the text is drawn: an element with
 	// no fill has no visible effect, and neither has one whose fill or

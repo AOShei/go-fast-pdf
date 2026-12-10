@@ -216,6 +216,11 @@ type pageOut struct {
 	// document: each is counted against the limit on decoded bytes once,
 	// with the first page that uses it (state.newFonts).
 	fonts []xps.FontUse
+	// asks are the fonts a page of an XPS document names, with what it
+	// was given, and answers what it was read with when the document gave
+	// them (want.answers): Document.Settle checks them in page order.
+	asks    []xps.FontAsk
+	answers *xps.Answers
 	// pdfFonts are the fonts a page of a PDF uses, counted the same way.
 	pdfFonts []extract.FontUse
 	// anchors are the places of the page that the document names, for a
@@ -269,6 +274,10 @@ type want struct {
 	// what else it finds on the page would then depend on when the page
 	// was read.
 	textEnd *atomic.Int64
+	// answers, for a page of an XPS document, are the fonts it is read
+	// with, as the order of the pages gives them (xps.Document.Settle);
+	// nil for those the document has read so far.
+	answers *xps.Answers
 }
 
 // page extracts one page into a part. It never fails: a page that

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
 	"sync"
 	"unicode/utf16"
+	"unsafe"
 )
 
 // A Face is a TrueType or OpenType program read by itself: the font of
@@ -26,15 +28,35 @@ type Face struct {
 	hmtx, vmtx   []byte
 	nH, nV       int
 	glyphs       int
-	height       float64 // ascender less descender, a fraction of the em
-	uni, sym     []byte  // cmap subtables: Unicode, and a symbol font's own
-	cmap         []byte
+	height       float64     // ascender less descender, a fraction of the em
+	uni, sym     []byte      // cmap subtables: Unicode, and a symbol font's own
 	latin        [256]uint16 // the glyphs of U+0000 to U+00FF
-	once         sync.Once
-	chars        []rune // by glyph
+	chars        []rune      // by glyph
 	mu           sync.Mutex
 	styled       [4]*Font
 	spaceAdvance float64
+	cmapCut      bool
+}
+
+// CmapCut reports whether a cmap subtable of the face says it has more
+// groups than one can have (format 12, past one for each character):
+// those past them are not read.
+func (f *Face) CmapCut() bool { return f.cmapCut }
+
+// MaxCmapGroups is the most groups of a cmap subtable of format 12 that
+// a face reads.
+const MaxCmapGroups = maxGroups
+
+// faceOverhead is what a Face holds besides the tables it keeps and its
+// name: itself, and the four fonts of its styles (Font).
+const faceOverhead = int64(unsafe.Sizeof(Face{})) + 4*int64(unsafe.Sizeof(Font{}))
+
+// Bytes is the memory the face holds, by the lengths of what it holds:
+// the parts of the program's tables that it keeps, the character of each
+// glyph, its name, and itself with the fonts of its four styles, which it
+// makes as they are asked for.
+func (f *Face) Bytes() int64 {
+	return int64(len(f.hmtx)+len(f.vmtx)+len(f.uni)+len(f.sym)+4*cap(f.chars)+len(f.Name)) + faceOverhead
 }
 
 // maxFaceBytes bounds the font program of an XPS document.
@@ -47,44 +69,90 @@ const MaxFaceBytes = maxFaceBytes
 // collection. It returns nil when data is no program with the tables
 // that say how wide its glyphs are. data is not kept.
 func NewFace(data []byte, index int) *Face {
+	f, _ := NewFaceOf(data, index, false)
+	return f
+}
+
+// faceTables are the tables a face reads.
+var faceTables = [...]string{"head", "hhea", "maxp", "hmtx", "vhea", "vmtx", "cmap", "name", "OS/2"}
+
+// NewFaceOf is NewFace for data that is the program whole, or, with cut,
+// its first bytes only: a program longer than MaxFaceBytes, read as far
+// as that. A face is read from the first bytes of a program only when
+// every table it reads lies in them, so that it is the face of the whole
+// program; past is set when one does not, and the face is nil.
+//
+// The face keeps a copy of what it reads of the tables, and no more:
+// the advances of the glyphs (hmtx, vmtx) as far as the program says it
+// has them, and the two subtables of the cmap it looks characters up in,
+// as far as their own numbers reach. A program whose tables overlap, or
+// are longer than they say, makes no larger a face (Bytes).
+func NewFaceOf(data []byte, index int, cut bool) (f *Face, past bool) {
 	if len(data) > maxFaceBytes {
-		data = data[:maxFaceBytes]
+		data, cut = data[:maxFaceBytes], true
 	}
 	at := 0
 	if len(data) >= 12 && string(data[:4]) == "ttcf" {
 		n := int(binary.BigEndian.Uint32(data[8:]) & 0x7FFFFFFF)
 		if index < 0 || index >= n || 12+4*index+4 > len(data) {
-			return nil
+			return nil, false
 		}
 		at = int(binary.BigEndian.Uint32(data[12+4*index:]) & 0x7FFFFFFF)
+	}
+	if cut && tablesPast(data, at) {
+		return nil, true
 	}
 	tables := sfntTablesAt(data, at)
 	head, hhea := tables["head"], tables["hhea"]
 	if len(head) < 54 || len(hhea) < 36 {
-		return nil
+		return nil, false
 	}
-	f := &Face{units: float64(binary.BigEndian.Uint16(head[18:]))}
+	f = &Face{units: float64(binary.BigEndian.Uint16(head[18:]))}
 	if f.units <= 0 {
-		return nil
+		return nil, false
 	}
-	// The tables that are kept are copied: the program, with the outlines
-	// of its glyphs, is not held for them.
-	f.hmtx, f.nH = bytes.Clone(tables["hmtx"]), int(binary.BigEndian.Uint16(hhea[34:]))
+	// What is kept of the tables is copied: the program, with the
+	// outlines of its glyphs, is not held for them.
+	hmtx := tables["hmtx"]
+	f.nH = int(binary.BigEndian.Uint16(hhea[34:]))
 	if maxp := tables["maxp"]; len(maxp) >= 6 {
 		f.glyphs = int(binary.BigEndian.Uint16(maxp[4:]))
 	}
-	if f.nH == 0 || len(f.hmtx) < 4 {
-		return nil
+	if f.nH == 0 || len(hmtx) < 4 {
+		return nil, false
 	}
-	f.nH = min(f.nH, len(f.hmtx)/4)
+	f.nH = min(f.nH, len(hmtx)/4)
+	f.hmtx = bytes.Clone(hmtx[:4*f.nH])
 	ascent, descent := int16(binary.BigEndian.Uint16(hhea[4:])), int16(binary.BigEndian.Uint16(hhea[6:]))
 	f.height = float64(int(ascent)-int(descent)) / f.units
 	if vhea := tables["vhea"]; len(vhea) >= 36 {
-		f.vmtx, f.nV = bytes.Clone(tables["vmtx"]), int(binary.BigEndian.Uint16(vhea[34:]))
-		f.nV = min(f.nV, len(f.vmtx)/4)
+		vmtx := tables["vmtx"]
+		f.nV = min(int(binary.BigEndian.Uint16(vhea[34:])), len(vmtx)/4)
+		f.vmtx = bytes.Clone(vmtx[:4*f.nV])
 	}
-	f.cmap = bytes.Clone(tables["cmap"])
-	f.uni, f.sym = unicodeSubtable(f.cmap), cmapSubtable(f.cmap, 3, 0)
+	cmap := tables["cmap"]
+	var uniCut, symCut bool
+	f.uni, uniCut = keptSubtable(unicodeSubtable(cmap))
+	f.sym, symCut = keptSubtable(cmapSubtable(cmap, 3, 0))
+	f.cmapCut = uniCut || symCut
+	f.chars = subtableChars(f.uni)
+	if f.chars == nil && f.sym != nil {
+		// A symbol font: its codes are its own, U+F000 and on.
+		eachMapping(f.sym, func(c, gid int) {
+			if gid <= 0 || gid > 0xFFFF || c < 0xF020 || c > 0xF0FF {
+				return
+			}
+			for len(f.chars) <= gid {
+				f.chars = append(f.chars, 0)
+			}
+			if f.chars[gid] == 0 {
+				f.chars[gid] = rune(c - 0xF000)
+			}
+		})
+	}
+	if cap(f.chars) > len(f.chars) {
+		f.chars = append(make([]rune, 0, len(f.chars)), f.chars...)
+	}
 	for c := range f.latin {
 		f.latin[c] = uint16(f.lookup(rune(c)))
 	}
@@ -100,7 +168,34 @@ func NewFace(data []byte, index int) *Face {
 			f.spaceAdvance = a
 		}
 	}
-	return f
+	return f, false
+}
+
+// tablesPast reports whether a table that a face reads, of the face
+// whose table directory is at offset at, is said to reach past the end
+// of data: data is then the first bytes of a longer program, and the
+// table is cut short.
+func tablesPast(data []byte, at int) bool {
+	if at < 0 || at+12 > len(data) {
+		return false
+	}
+	n := int(binary.BigEndian.Uint16(data[at+4:]))
+	for i := 0; i < n && i < 256; i++ {
+		rec := at + 12 + 16*i
+		if rec+16 > len(data) {
+			// The directory itself is cut short.
+			return true
+		}
+		if !slices.Contains(faceTables[:], string(data[rec:rec+4])) {
+			continue
+		}
+		off := int64(binary.BigEndian.Uint32(data[rec+8:]) & 0x7FFFFFFF)
+		length := int64(binary.BigEndian.Uint32(data[rec+12:]) & 0x7FFFFFFF)
+		if off+length > int64(len(data)) {
+			return true
+		}
+	}
+	return false
 }
 
 // sfntTablesAt is sfntTables for the face whose table directory is at
@@ -245,23 +340,6 @@ func (f *Face) Height(g int) float64 {
 // Rune returns the character glyph g shows by the program's cmap turned
 // round, 0 for none.
 func (f *Face) Rune(g int) rune {
-	f.once.Do(func() {
-		f.chars = glyphChars(f.cmap)
-		if f.chars == nil && f.sym != nil {
-			// A symbol font: its codes are its own, U+F000 and on.
-			eachMapping(f.sym, func(c, gid int) {
-				if gid <= 0 || gid > 0xFFFF || c < 0xF020 || c > 0xF0FF {
-					return
-				}
-				for len(f.chars) <= gid {
-					f.chars = append(f.chars, 0)
-				}
-				if f.chars[gid] == 0 {
-					f.chars[gid] = rune(c - 0xF000)
-				}
-			})
-		}
-	})
 	if g <= 0 || g >= len(f.chars) {
 		return 0
 	}

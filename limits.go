@@ -6,6 +6,7 @@ import (
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 	"github.com/go-fast-docs/go-fast-pdf/internal/xps"
 )
 
@@ -85,6 +86,14 @@ var (
 	}}
 	boundXPSCells = &file.Bound{Key: "story table cells", Message: func(n, _ int64) string {
 		return fmt.Sprintf("table cells of the story fragments of a page past %d were not read as cells (%d cells)", xps.MaxCells, n)
+	}}
+	boundXPSFonts = &file.Bound{Key: "fonts", Message: func(n, _ int64) string {
+		b := xps.Bounds()
+		return fmt.Sprintf("fonts of a page past the bounds on the fonts of a document (%d font parts, %d faces, %d MiB of programs and faces kept), or with a table past the first %d MiB of a longer program, were not read; the text set in them is placed by the advances the page states (%d fonts)",
+			b.Parts, b.Faces, b.Bytes>>20, font.MaxFaceBytes>>20, n)
+	}}
+	boundXPSPageFonts = &file.Bound{Key: "page fonts", Message: func(n, _ int64) string {
+		return fmt.Sprintf("fonts a page names past %d were not looked up; the text set in them is placed by the advances the page states (%d elements)", xps.Bounds().PageFonts, n)
 	}}
 	// What is read of an image of an XPS document to find its size.
 	boundXPSImageLimit = &file.Bound{Key: "image sizes", Message: func(n, _ int64) string {

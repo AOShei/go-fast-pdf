@@ -558,7 +558,12 @@
 //     Both are counted where the pages are put in order, a page at a
 //     time, and not while a page is being read: pages are read side by
 //     side, and counting them as they finish would make the place of
-//     the cut depend on which finished first. What is held and not yet
+//     the cut depend on which finished first. What pages share (an
+//     object stream, a font, the structure tree) is read the same way
+//     whichever worker reads it, and counted with the first page in
+//     page order that uses it; what a page reports, its warnings and
+//     the files it attaches, is added when it is put in order, so that
+//     a page read past the cut adds nothing. What is held and not yet
 //     counted is the pages being read and those waiting to be handed
 //     on, at most three for each worker, each of at most 16 MiB of text.
 //

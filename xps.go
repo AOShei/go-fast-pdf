@@ -619,7 +619,6 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 	if w, ok := controls.warning("the strings of the page"); ok {
 		part.Warnings = append(part.Warnings, w)
 	}
-	return
 }
 
 // fixedImage completes one image block of a page of an XPS document: its

@@ -603,5 +603,4 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 		part.Warnings = append(part.Warnings, w)
 	}
 	out.scripts = nil
-	return
 }

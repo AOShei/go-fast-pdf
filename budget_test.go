@@ -59,6 +59,8 @@ var budgets = []struct {
 	// is parsed through another, so that what it read is charged to the
 	// first page that uses it, whichever worker parsed it; one
 	// allocation each, which a document of one page does not spread.
+	// 265 since a page is read into the one pageOut of the document,
+	// where the page and the loop over the pages had one each.
 	{name: "layout-cols2-firefox", data: fixtureBytes("layout-cols2-firefox"), allocsPerPage: 268, bytesPerPage: 111500},
 	// 20 and 10.0 KB.
 	{name: "100 pages of 40 lines", data: func(*testing.T) []byte { return benchPages(100) }, allocsPerPage: 23, bytesPerPage: 13000},

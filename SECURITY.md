@@ -189,8 +189,10 @@ file holds for one, with these particulars.
   visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
   4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table
   cells; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
-  of text; 64 MiB read of all images together to find their sizes. The text and the shapes of one page
-  are bounded as those of a PDF page are.
+  of text; 1 MiB read of one image and 64 MiB of all images together to find their sizes (an image
+  whose size these, or `MaxDecodedBytes`, leave unread is given none, with `limit.exceeded` on its page,
+  as one damaged where its size is written is with `input.stream_damaged`). The text and the shapes of
+  one page are bounded as those of a PDF page are.
 - **A page** is read under a recover, as a PDF page is: a defect ends that page with `part.failed`, not
   the process. A page whose markup breaks off keeps what stands before the break, with
   `input.stream_damaged`.

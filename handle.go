@@ -393,8 +393,11 @@ type state struct {
 	// imagesLong and attachmentsLong count what was left out because
 	// one stream decodes to more than MaxStreamBytes.
 	imagesLong, attachmentsLong int
-	// partCuts counts what bounds left out of the images of a part.
-	partCuts file.Cuts
+	// partCuts counts what bounds left out of the images of a part, and
+	// unsizedDamaged the images of a part of an XPS document whose size
+	// is not read because they are damaged where it is written, by ID.
+	partCuts       file.Cuts
+	unsizedDamaged map[string]bool
 
 	// dec is the count of decoded bytes that this document shares with
 	// the documents embedded in it and with the one it is embedded in.
@@ -608,6 +611,14 @@ func (st *state) finish(out *pageOut) {
 	inline := 0
 	for _, ref := range out.images {
 		st.image(part, ref, &inline)
+	}
+	if n := len(st.unsizedDamaged); n > 0 {
+		msg := "the beginning of 1 image on the page, where its size is written, cannot be read; it is given no size"
+		if n > 1 {
+			msg = fmt.Sprintf("the beginnings of %d images on the page, where their sizes are written, cannot be read; they are given no size", n)
+		}
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
+		clear(st.unsizedDamaged)
 	}
 	warnCuts(part, &st.partCuts)
 }

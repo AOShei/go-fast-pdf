@@ -327,8 +327,10 @@ command take one as they take a PDF file. What a file is, is told by its content
 - **Text** - placed by the advances a page states or by the font's own, read from the font in the
   package; text written from right to left is given in reading order; glyphs without text are read by
   the font's table of characters; ligatures and presentation forms are written as their letters
-- **Images** - a block where a path is filled with an image, named by the image's part; on request its
-  bytes as the package holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows
+- **Images** - a block where a path is filled with an image, named by the image's part, with its size in
+  pixels as its beginning states it (PNG, JPEG, TIFF; none for JPEG XR, and none, with a warning saying
+  why, where that beginning is damaged or a bound leaves it unread); on request its bytes as the package
+  holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows
 - **What the document declares** - its outline; with `Options.Spans` its links (to an address, or
   `#page=N`) and the names it lists as addressable (`Loc.Anchor`); its story fragments, used as the
   structure tree of a tagged PDF is: paragraphs, list items, tables, header and footer; what a

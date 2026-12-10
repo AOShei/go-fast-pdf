@@ -631,6 +631,21 @@ func (st *state) fixedImage(part *gofastcore.Part, ref imageRef) {
 	}
 	info := x.Image(ref.part)
 	img.ID, img.MIME, img.Width, img.Height = info.ID, info.MIME, info.Width, info.Height
+	// A size that is not read is not given (0, which the JSON leaves
+	// out), and the page says why, each image once.
+	switch info.Unsized {
+	case xps.SizeDamaged:
+		if st.unsizedDamaged == nil {
+			st.unsizedDamaged = map[string]bool{}
+		}
+		st.unsizedDamaged[img.ID] = true
+	case xps.SizeLimit:
+		st.partCuts.AddOnce(boundXPSImageLimit, img.ID, 1, 0)
+	case xps.SizeTooFar:
+		st.partCuts.AddOnce(boundXPSImageHeader, img.ID, 1, 0)
+	case xps.SizeHeadersCap:
+		st.partCuts.AddOnce(boundXPSImageHeaders, img.ID, 1, 0)
+	}
 	if st.f.opts.Images != gofastcore.ImagesData || st.images[img.ID] {
 		return
 	}

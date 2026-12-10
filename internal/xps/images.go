@@ -53,7 +53,9 @@ func (c *counting) Read(p []byte) (int, error) {
 }
 
 // Image returns what is known of the image that is the part name. Its
-// size is read once for the document.
+// size is read once for the document, and what is read of the image for
+// it is counted against what is left for the parts that belong to no page
+// (openRest).
 func (d *Document) Image(name string) ImageInfo {
 	d.mu.Lock()
 	info, ok := d.images[name]
@@ -68,7 +70,7 @@ func (d *Document) Image(name string) ImageInfo {
 	if !room {
 		return info // no more is read to find the sizes of images
 	}
-	if part, err := d.pkg.Open(name); err == nil {
+	if part, err := d.openRest(name); err == nil {
 		rc := &counting{r: part}
 		head := make([]byte, 16)
 		n, _ := io.ReadFull(rc, head)
@@ -153,7 +155,8 @@ func tiffSize(data []byte) (width, height int) {
 
 // ImageData returns the bytes of an image part, as the package holds
 // them, when they are no more than limit; over is set when they are
-// more.
+// more. The caller counts them, against the limit of the document in
+// the order of its pages.
 func (d *Document) ImageData(name string, limit int64) (data []byte, over bool, err error) {
 	rc, err := d.pkg.Open(name)
 	if err != nil {

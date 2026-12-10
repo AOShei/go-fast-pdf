@@ -43,7 +43,7 @@ func (d *Document) Properties() (p Properties, ok bool) {
 		return p, false
 	}
 	var s xmlscan.Scanner
-	closer, err := d.pkg.Scan(d.Core, &s, &propOptions)
+	closer, err := d.scanRest(d.Core, &s, &propOptions)
 	if err != nil {
 		p.Spent = limitCut(err)
 		p.Damaged = !p.Spent

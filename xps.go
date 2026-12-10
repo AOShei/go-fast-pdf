@@ -125,6 +125,11 @@ func (f *File) describeFixed() {
 	}
 	d.outlineCut = cut
 	f.fixedOutlineMany, f.fixedStructureDamaged, f.fixedStructureSpent = many, damaged, spent
+	// The signature definitions, which a page would read otherwise: what
+	// they decompress to is counted against what is left for the parts
+	// that belong to no page, as the outline's is, and so are read in the
+	// same place whichever page is read first.
+	f.x.Intents(0)
 	p, ok := f.x.Properties()
 	f.fixedPropsDamaged, f.fixedPropsSpent = p.Damaged, p.Spent
 	if !ok {

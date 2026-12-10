@@ -175,13 +175,16 @@ file holds for one, with these particulars.
   is counted page by page in the order of the pages: the markup of a page, its story fragments and the
   resource dictionaries it draws on, a font with the first page that uses it, and the data of an image
   when it is asked for. One page may not pass the limit by itself. So a document that the limit cuts
-  ends at the same page for any number of workers. The parts that belong to no page (the table of
-  content types, relationships, the lists of documents and pages, the outline) are bounded by the same
-  number, counted by the package.
+  ends at the same page for any number of workers, and a font that pages share is read the same way
+  whichever worker reads it. The parts that belong to no page (the table of content types,
+  relationships, the lists of documents and pages, which the package counts as it opens; then the
+  outline, the core properties, the signature definitions and what is read of an image to find its
+  size, counted against what the opening left) are bounded by the same number.
 - **Further bounds**: 1,048,576 members of the archive and as many pages; 65,536 documents of the
   sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
   a font program of 32 MiB, 4,096 fonts and 256 MiB of them together, a font part decompressed once
-  whatever face of it is named and no further than `MaxDecodedBytes` allows; 16,384 named resources and 64
+  whatever face of it is named and no further than `MaxDecodedBytes` allows (a program longer than that is
+  not used, and its text is placed by the advances the page states); 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
   visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
   4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table

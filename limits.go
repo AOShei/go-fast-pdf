@@ -71,6 +71,10 @@ var (
 	boundAnchors = &file.Bound{Key: "anchor names", Message: func(n, bytes int64) string {
 		return fmt.Sprintf("names of places longer than %d bytes are not anchors (%d names, %d bytes)", maxAnchorBytes, n, bytes)
 	}}
+	// Counted once on the part of the page it labels.
+	boundPageLabel = &file.Bound{Key: "page labels", Message: func(_, bytes int64) string {
+		return fmt.Sprintf("the page's label is longer than %d bytes and is not given as the page label of the blocks on the page (%d bytes)", maxPageLabelBytes, bytes)
+	}}
 	boundTableCells = &file.Bound{Key: "table cells", Message: func(n, _ int64) string {
 		return fmt.Sprintf("tables whose grid has more than %d cells (rows times columns) are not given as tables; the text of their cells is paragraphs (%d tables)", maxTableCells, n)
 	}}

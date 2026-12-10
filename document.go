@@ -229,6 +229,12 @@ func (st *state) attach(ctx context.Context, doc *gofastcore.Document, list []at
 				roundRect(&box)
 				child.Source.Origin = &gofastcore.ChildPlace{Part: where.page,
 					Loc: gofastcore.Location{BBox: box, Offset: a.at, Length: a.n}}
+				if label := st.f.describe().label; label != nil && where.page > 0 {
+					// The page's label, as its blocks have it (labelPlaces).
+					if l := label(where.page - 1); len(l) <= maxPageLabelBytes {
+						child.Source.Origin.Loc.PageLabel = l
+					}
+				}
 			}
 			doc.Children = append(doc.Children, child)
 		}
@@ -510,6 +516,13 @@ func findName(f *file.File, root syntax.Value, name string) (syntax.Value, bool)
 	}
 	return syntax.Value{}, false
 }
+
+// maxPageLabelBytes is the longest page label given to the places on
+// its page (Loc.PageLabel), as go-fast-html bounds an e-book's: a file
+// can give every page one long prefix, which would be written again
+// with every block. A longer label is still the part's name; it is not
+// cut, since a cut label would name another page.
+const maxPageLabelBytes = 256
 
 // pageLabels returns the function from a page's index, counted from 0,
 // to its label, or nil if the document has no page labels.

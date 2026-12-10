@@ -14,6 +14,7 @@ type xmlNoted struct {
 	label     string
 	malformed xmlscan.Malformed
 	lenient   int
+	doctypes  int
 }
 
 // XMLNotes are the counts of the XML packets read of one kind, summed
@@ -28,19 +29,24 @@ type XMLNotes struct {
 	// scanner read past as its Recover does (its Stats.Repairs, less the
 	// references it counts in Malformed or reads as U+FFFD).
 	Lenient int
+	// Doctypes: the document type declarations with an internal subset
+	// passed over, nothing they declare read.
+	Doctypes int
 }
 
 // NoteXML keeps what the scanner s read of packet, an XML packet of the
-// file, that breaks the rules of XML, under label, what the packet is. A
-// packet read twice (the same label and text) counts the most of any
-// reading. The packet is known by a hash of its text, which is taken only
-// when there is something to keep: nothing is copied or held.
-func (f *File) NoteXML(label, packet string, s *xmlscan.Scanner) {
+// file, that breaks the rules of XML, and the doctypes, document type
+// declarations with an internal subset, passed over in it, under label,
+// what the packet is. A packet read twice (the same label and text)
+// counts the most of any reading. The packet is known by a hash of its
+// text, which is taken only when there is something to keep: nothing is
+// copied or held.
+func (f *File) NoteXML(label, packet string, s *xmlscan.Scanner, doctypes int) {
 	st := &s.Stats
 	m := st.Malformed
 	lenient := st.Repairs - m[xmlscan.RuleAmpersand] - m[xmlscan.RuleCharRef] - m[xmlscan.RuleEntity] - st.CharRefsReplaced
 	lenient = max(lenient, 0)
-	if m.Total() == 0 && lenient == 0 {
+	if m.Total() == 0 && lenient == 0 && doctypes == 0 {
 		return
 	}
 	key := label + "\x00" + strconv.FormatUint(fnv64a(packet), 16)
@@ -56,6 +62,7 @@ func (f *File) NoteXML(label, packet string, s *xmlscan.Scanner) {
 	}
 	n.malformed.Most(&m)
 	n.lenient = max(n.lenient, lenient)
+	n.doctypes = max(n.doctypes, doctypes)
 }
 
 // XMLNotes returns what the XML packets read so far break of the rules of
@@ -75,6 +82,7 @@ func (f *File) XMLNotes() []XMLNotes {
 		}
 		x.Malformed.Add(&n.malformed)
 		x.Lenient += n.lenient
+		x.Doctypes += n.doctypes
 	}
 	out := make([]XMLNotes, 0, len(by))
 	for _, x := range by {

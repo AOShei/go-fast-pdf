@@ -1082,11 +1082,17 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 // xmlNotesMessage words what the XML packets read break of the rules of
 // XML, each kind named by what it is: "the XMP metadata: 1 place breaks
 // the rules of XML, read as written: 1 attribute given twice in one tag".
-// The places read leniently come first, as go-fast-xml words them.
+// The document type declarations passed over come first, then the
+// places read leniently, as go-fast-xml words them.
 func xmlNotesMessage(notes []file.XMLNotes) string {
 	var all []string
 	for _, n := range notes {
 		var said []string
+		if n.Doctypes == 1 {
+			said = append(said, "1 document type declaration with an internal subset passed over: nothing it declares is read, so a reference to an entity it declares is kept as written and counted as one to an entity not declared")
+		} else if n.Doctypes > 1 {
+			said = append(said, fmt.Sprintf("%d document type declarations with an internal subset passed over: nothing they declare is read, so a reference to an entity they declare is kept as written and counted as one to an entity not declared", n.Doctypes))
+		}
 		if n.Lenient == 1 {
 			said = append(said, "1 place where the markup is not well formed read leniently (for example, an end tag that does not match the element open)")
 		} else if n.Lenient > 1 {

@@ -751,7 +751,12 @@
 //
 //	input.repaired            the cross-reference data was unusable, or
 //	                          wrong about some object, and the objects
-//	                          were found by scanning the file
+//	                          were found by scanning the file. Also, at
+//	                          severity warning, what the metadata packet
+//	                          (XMP) and the packets of an XFA form break
+//	                          of the rules of XML, and the document type
+//	                          declarations with an internal subset passed
+//	                          over in them, nothing they declare read
 //	input.stream_damaged      the stream of the metadata packet (XMP) or
 //	                          of a packet of an XFA form could not be
 //	                          decoded to its end, or its XML could not

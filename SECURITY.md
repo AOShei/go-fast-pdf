@@ -185,9 +185,7 @@ file holds for one, with these particulars.
   size, counted against what the opening left) are bounded by the same number.
 - **Further bounds**: 1,048,576 members of the archive and as many pages; 65,536 documents of the
   sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
-  a font program of 32 MiB, 4,096 fonts and 256 MiB of them together, a font part decompressed once
-  whatever face of it is named and no further than `MaxDecodedBytes` allows (a program longer than that is
-  not used, and its text is placed by the advances the page states); 16,384 named resources and 64
+  fonts (below); 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
   visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
   4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table
@@ -201,7 +199,37 @@ file holds for one, with these particulars.
   `input.stream_damaged`.
 - **Fonts** are read for the widths of their glyphs and for which character a glyph shows: the tables
   `head`, `hhea`, `maxp`, `hmtx`, `vhea`, `vmtx`, `cmap`, `name` and `OS/2`. No glyph is drawn and no
-  instruction of a font is run.
+  instruction of a font is run. A font part is decompressed once for a document, whatever face of it is
+  named, as far as 32 MiB and no further than `MaxDecodedBytes` allows: a program longer than the limit
+  is not used, and a face of one longer than 32 MiB only when every table it reads lies in its first
+  32 MiB (else it is left out, as below). A face keeps a copy of what it reads and no more: the advances
+  of the glyphs as far as the program says it has them, the two subtables of the cmap it looks characters
+  up in as far as their own counts reach (a subtable of format 12 that says it has more than 1,114,112
+  groups, one for each character, more than one can have, is read to that many, with `input.repaired`),
+  and the character of each glyph.
+- **Bounds on the fonts of a document**: 4,096 font parts, 4,096 faces, and 256 MiB of the programs and
+  of what their faces keep, all together; a part the package does not have takes no room. Of one page,
+  4,096 fonts named (past them, `limit.exceeded` with the number of elements set in them), and 64 names of
+  fonts that cannot be read told apart (past them, one font stands for the rest of the page's). Which fonts
+  the bounds of a document leave out is decided in the order of the pages, as `MaxDecodedBytes` is: those
+  the first page names come first, in the order it first names them, then those of the next page that no
+  page before it named. The pages read side by side are each given the fonts the document has read so far;
+  as the document is put together in page order each page's fonts are checked against that order, and a
+  page given others is read again with those. So the fonts left out, and the pages they are left out of,
+  are the same for any number of workers; a page read by itself (`Page`) is given its fonts as the first
+  page of a document is. A page with fonts left out has `limit.exceeded` with their count, and
+  `xps.font_unreadable`; the text set in them is placed by the advances the page states. No XPS file of
+  the shared corpus comes near a bound (the most: 20 font parts and faces, 1.66 MB of programs).
+- **Memory for fonts**, at most: what the document keeps, 256 MiB as counted above (each program by the
+  bytes read, each face by what it keeps, with the face itself and the fonts of its four styles, 25,200
+  bytes); for a reading of the pages of a document whose fonts pass a bound, what the order of the pages
+  gives and the document does not keep, which that reading keeps for the pages it reads again until it ends, 256 MiB
+  more; and for each worker, the program it is reading, 32 MiB and 1 byte, the face it is reading from
+  it, 27,551,881 bytes (two cmap subtables of format 12 of 1,114,112 groups, 262,140 bytes of advances
+  each way and 262,144 of characters; less than 1 MiB more while it lists the characters), and the fonts
+  of the text a page sets in fonts that cannot be read, 65 of 6,112 bytes. Besides these, the names of
+  the font parts (a zip archive allows 65,535 bytes each), and what Go's allocator rounds up. A reading
+  that reaches no bound keeps nothing more than the document does.
 - **Images** are not decoded. The size of a PNG or JPEG image is read from its header by Go's `image`
   package (`DecodeConfig`), that of a TIFF image from its first directory. With `ImagesData` the bytes
   of the part are handed on as they are, and whatever decodes them next is given untrusted bytes.

@@ -725,7 +725,7 @@ func (in *interp) reset(f *file.File, p *file.Page, opts Options, res *Result) {
 	clear(in.external)
 	in.level = 0
 	if p != nil {
-		in.resourcesAt(0).reset(p.Resources())
+		in.resourcesAt(0).reset(p.Resources(f))
 	}
 	in.stackFloor, in.mcFloor = append(in.stackFloor[:0], 0), append(in.mcFloor[:0], 0)
 	in.gs = initialState()
@@ -953,7 +953,7 @@ func (in *interp) programUsed(f *font.Font, used bool, most int64) {
 
 func (in *interp) run(p *file.Page) {
 	// /Contents is one stream or an array of them.
-	contents := in.f.Resolve(p.Dict().Get("Contents"))
+	contents := in.f.Resolve(p.Dict(in.f).Get("Contents"))
 	streams := []syntax.Value{contents}
 	if contents.Kind == syntax.Array {
 		streams = contents.List

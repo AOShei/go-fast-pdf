@@ -46,38 +46,30 @@ type Page struct {
 // and must not be modified.
 func (f *File) Pages() []Page { return f.pages }
 
-// On returns the page as read through f, a view of its file (View): its
-// dictionary and its resources are read through f.
-func (p *Page) On(f *File) *Page {
-	c := *p
-	if c.f != nil {
-		c.f = f
-	}
-	return &c
-}
-
-// Dict returns the page dictionary, or null for an entry of the page
-// tree that is not a page.
-func (p *Page) Dict() syntax.Value {
+// Dict returns the page dictionary as read through f, the file of the
+// page or a view of it (View), or null for an entry of the page tree
+// that is not a page.
+func (p *Page) Dict(f *File) syntax.Value {
 	switch {
 	case p.dict != nil:
 		return *p.dict
 	case p.Obj != 0 && p.f != nil && p.Err == nil:
-		return p.f.Object(p.Obj)
+		return f.Object(p.Obj)
 	}
 	return syntax.Value{}
 }
 
 // Resources returns the resource dictionary of the page, its own or the
-// one it inherits, or null.
-func (p *Page) Resources() syntax.Value {
+// one it inherits, as read through f, the file of the page or a view of
+// it (View), or null.
+func (p *Page) Resources(f *File) syntax.Value {
 	var res syntax.Value
 	switch {
 	case p.f == nil:
 	case p.res != nil:
-		res = p.f.Resolve(*p.res)
+		res = f.Resolve(*p.res)
 	case p.resNode != 0:
-		res = p.f.Resolve(p.f.Object(p.resNode).Get("Resources"))
+		res = f.Resolve(f.Object(p.resNode).Get("Resources"))
 	}
 	if !res.IsDict() {
 		return syntax.Value{}

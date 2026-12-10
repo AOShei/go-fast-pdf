@@ -111,7 +111,7 @@ type pageAnnots struct {
 // newPageAnnots is the pageAnnots of page p, or nil when p has no
 // annotations: a page without them pays nothing for them.
 func newPageAnnots(f *file.File, p *file.Page, m [6]float64, notes reader, spans bool, dests *destinations) *pageAnnots {
-	annots := f.Resolve(p.Dict().Get("Annots")).Elems()
+	annots := f.Resolve(p.Dict(f).Get("Annots")).Elems()
 	if len(annots) == 0 {
 		return nil
 	}

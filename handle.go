@@ -515,7 +515,7 @@ func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	// With the fonts the order of the pages gave it.
 	w.answers = out.answers
 	out.textTicket.Done()
-	*out = st.f.readPage(out.part.Number-1, w, nil)
+	st.f.readPageInto(out, out.part.Number-1, w, nil)
 	out.view.Charge()
 	st.budget = -1
 	st.admitted = true
@@ -750,20 +750,26 @@ func (f *File) pageLimit() int64 {
 
 // readPage reads the page with index i, from 0, of the file. A page of
 // a PDF is read through a view of the file of its own (pageOut.view).
-func (f *File) readPage(i int, w want, ws *workState) pageOut {
+func (f *File) readPage(i int, w want, ws *workState) (out pageOut) {
+	f.readPageInto(&out, i, w, ws)
+	return out
+}
+
+// readPageInto is readPage, into out, whatever out held before.
+func (f *File) readPageInto(out *pageOut, i int, w want, ws *workState) {
 	if w.limit == 0 {
 		w.limit = f.pageLimit()
 	}
 	if f.x != nil {
-		return f.e.fixedPage(f, i, w, ws)
+		f.e.fixedPage(out, f, i, w, ws)
+		return
 	}
-	v, p := f.f.ViewPage(&f.pages[i])
+	v, p := f.f.View(), &f.pages[i]
 	if w.within {
 		v.Within(f.f.Left())
 	}
-	out := f.e.page(v, p, &f.opts, w, ws)
+	f.e.page(out, v, p, &f.opts, w, ws)
 	out.view = v
-	return out
 }
 
 // each reads the selected pages and calls fn with each in page order,
@@ -782,6 +788,9 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 // follows the limits whatever the number of workers, and where the
 // limits cut the document is decided in page order, as each page alone
 // is cut by the same bounds.
+//
+// out is fn's until fn returns, and no longer: the next page is read
+// into it. What fn keeps of a page it copies (furnitureWindow.push).
 func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(out *pageOut) bool) error {
 	pages := f.hi - f.lo
 	// The links of the pages go where the destinations say: for spans,
@@ -809,19 +818,21 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 	if workers <= 1 {
 		var ws workState
 		defer ws.release()
+		// One for all the pages, each read into it in turn.
+		out := new(pageOut)
 		for i := range pages {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			out := f.readPage(f.lo+i, w, &ws)
+			f.readPageInto(out, f.lo+i, w, &ws)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			f.settleFonts(&fonts, &out, w)
+			f.settleFonts(&fonts, out, w)
 			if out.textCut {
 				extract.EndText(&textEnd, out.part.Number)
 			}
-			if !fn(&out) {
+			if !fn(out) {
 				return nil
 			}
 		}
@@ -853,12 +864,14 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 			defer wg.Done()
 			var ws workState
 			defer ws.release()
+			// One for the pages of this worker: each is sent on as a copy.
+			out := new(pageOut)
 			for j := range jobs {
 				w := w
 				w.ticket, w.textTicket = pool.Ticket(j.page), texts.Ticket(j.page)
-				out := f.readPage(j.page, w, &ws)
+				f.readPageInto(out, j.page, w, &ws)
 				out.textTicket = w.textTicket
-				j.out <- out
+				j.out <- *out
 			}
 		}()
 	}
@@ -886,15 +899,16 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 	defer cancel()
 
 	head := f.lo
+	// One for all the pages, each received into it in turn.
+	out := new(pageOut)
 	for next := range queue {
-		var out pageOut
 		select {
-		case out = <-next:
+		case *out = <-next:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 		head++
-		f.settleFonts(&fonts, &out, w)
+		f.settleFonts(&fonts, out, w)
 		// Said before the pages that wait for the pools go on, so that
 		// they see it (extract.Options.TextEnd).
 		if out.textCut {
@@ -905,7 +919,7 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !fn(&out) {
+		if !fn(out) {
 			return nil
 		}
 	}
@@ -928,7 +942,7 @@ func (f *File) settleFonts(l *xps.Ledger, out *pageOut, w want) {
 	// The page is the head: it holds nothing of the pools.
 	out.textTicket.Done()
 	w.ticket, w.textTicket, w.answers = nil, nil, answers
-	*out = f.readPage(out.part.Number-1, w, nil)
+	f.readPageInto(out, out.part.Number-1, w, nil)
 }
 
 // Parts returns the parts of the selected pages, one at a time and in

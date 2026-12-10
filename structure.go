@@ -182,7 +182,7 @@ func (s *structure) pageTags(p *file.Page, limits *file.Cuts) ([]tag, *treePage)
 		return nil, nil
 	}
 	f := s.f
-	key, ok := f.Resolve(p.Dict().Get("StructParents")).Integer()
+	key, ok := f.Resolve(p.Dict(f).Get("StructParents")).Integer()
 	if !ok {
 		return nil, nil
 	}

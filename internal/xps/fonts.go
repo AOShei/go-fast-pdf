@@ -2,8 +2,10 @@ package xps
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -370,7 +372,27 @@ type ledgerFace struct {
 // Answers are the fonts a Ledger gives one page, for reading it again
 // (PageInfo.Answers).
 type Answers struct {
-	m map[askKey]answer
+	// list holds an answer for each font the page names, in the order of
+	// their parts and indexes (find).
+	list []answer
+}
+
+// find returns the answer for the face index of part, and whether there
+// is one.
+func (a *Answers) find(part string, index int) (answer, bool) {
+	i, ok := slices.BinarySearchFunc(a.list, askKey{part, index}, compareAnswer)
+	if !ok {
+		return answer{}, false
+	}
+	return a.list[i], true
+}
+
+// compareAnswer orders the answers by their parts, then their indexes.
+func compareAnswer(an answer, k askKey) int {
+	if c := strings.Compare(an.ask.part, k.part); c != 0 {
+		return c
+	}
+	return cmp.Compare(an.ask.index, k.index)
 }
 
 type answer struct {
@@ -387,7 +409,7 @@ func (d *Document) Settle(l *Ledger, asks []FontAsk) (a *Answers, same bool) {
 	if len(asks) == 0 {
 		return nil, true
 	}
-	a = &Answers{m: make(map[askKey]answer, len(asks))}
+	a = &Answers{list: make([]answer, 0, len(asks))}
 	same = true
 	for _, ask := range asks {
 		got := FontAsk{part: ask.part, index: ask.index}
@@ -407,8 +429,10 @@ func (d *Document) Settle(l *Ledger, asks []FontAsk) (a *Answers, same bool) {
 			face, got.result = d.settleFace(l, ask.part, ask.index, lp.facts, data)
 		}
 		same = same && got == ask
-		a.m[askKey{ask.part, ask.index}] = answer{ask: got, face: face}
+		a.list = append(a.list, answer{ask: got, face: face})
 	}
+	// A page names each font once (pageFonts).
+	slices.SortFunc(a.list, func(x, y answer) int { return compareAnswer(x, askKey{y.ask.part, y.ask.index}) })
 	return a, same
 }
 
@@ -554,7 +578,7 @@ func (r *reader) face(source string, uri []byte) *font.Face {
 	var face *font.Face
 	var ask FontAsk
 	if info.Answers != nil {
-		an, ok := info.Answers.m[askKey{part, index}]
+		an, ok := info.Answers.find(part, index)
 		if !ok {
 			// The page names no other fonts when it is read again.
 			an.ask = FontAsk{part: part, index: index, result: fontRefused}

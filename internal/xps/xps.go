@@ -52,11 +52,11 @@ var spaces = map[string]xmlscan.Space{nsXPS: spFixed, nsOpenXPS: spFixed,
 // a page (propOptions, structureOptions, signatureOptions, relsOptions),
 // which are read with Markup too: comments, processing instructions and
 // document type declarations are tokens, which next passes over
-// (doctype.go). Spans gives the offset of each start tag (Scanner.Span),
-// which an element that names a resource outside the package is known
-// by (Place): without it, Span says where the last comment or processing
-// instruction was.
-var scanOptions = xmlscan.Options{Spaces: spaces, Markup: true, Spans: true}
+// (doctype.go). They are read without Spans, which costs the reading of
+// every piece of text: an element that names a resource outside the
+// package is known by the offset just past its start tag
+// (Scanner.Offset, Place), which the scanner gives without it.
+var scanOptions = xmlscan.Options{Spaces: spaces, Markup: true}
 
 // Bounds on what a package may hold. They are far above what a document
 // has and stand between a made-up package and the memory of the reader.

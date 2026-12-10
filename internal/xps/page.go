@@ -301,7 +301,7 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 		info.limit = max(opts.MaxDecodedBytes, -1)
 	}
 	// What the page declares of its elements, before they are read.
-	marks, marksDamaged := d.marks(name, &w.s, info)
+	marks, marksDamaged, relsDamaged := d.marks(name, &w.s, info)
 	info.Marks, w.marks = marks, marks
 	closer, err := d.scan(name, &w.s, &scanOptions, info)
 	if err != nil {
@@ -347,6 +347,10 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 		w.stack = append(w.stack, canvas{m: matrix{unit, 0, 0, -unit, 0, height * unit}, opacity: 1, id: -1})
 		r.content()
 		break
+	}
+	if relsDamaged {
+		fx.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			"the relationships of the page cannot be read to their end; story fragments named after the damage are not read")
 	}
 	if marksDamaged {
 		fx.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,

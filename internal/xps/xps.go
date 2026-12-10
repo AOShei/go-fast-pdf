@@ -103,6 +103,12 @@ type Document struct {
 	// maxDocuments, whose pages are not read; DocsMissing the number of
 	// those it names that the package does not have.
 	DocsCut, DocsMissing int
+	// RelsCut is the number of fixed documents whose relationships the
+	// limit on decompressed bytes cut, and RelsDamaged the number whose
+	// relationships break off: the relationships before the cut or the
+	// damage are kept, and an outline or signature definitions named
+	// after it are not read.
+	RelsCut, RelsDamaged int
 	// Core is the name of the core properties part, "" for none.
 	Core string
 	// limit is the number of bytes that may be decompressed for the
@@ -137,14 +143,18 @@ type Document struct {
 	charRefs, invalidUTF8 int
 	xmlCuts               xmlscan.Stats
 	// doctypes are the document type declarations with an internal
-	// subset passed over in those parts (Doctypes).
-	doctypes map[Place]bool
+	// subset passed over in those parts (Doctypes), and pkgDoctypes how
+	// many the package passed over in each part it reads itself
+	// (PackageDoctypes).
+	doctypes    map[Place]bool
+	pkgDoctypes map[string]int
 
 	// What the signature definitions say, read once: by page.
 	intentsOnce    sync.Once
 	intents        map[int][]string
 	intentsCut     bool
 	intentsDamaged bool
+	intentsSpent   bool
 }
 
 // Doc is one fixed document of the sequence.
@@ -196,6 +206,7 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, fmt.Errorf("%w: %v", gofastcore.ErrMalformed, err)
 	}
 	d := &Document{pkg: pkg, limit: lim.MaxDecodedBytes}
+	pkg.SetDoctypesFunc(d.notePackageDoctypes)
 	rels, err := pkg.Rels("")
 	if err != nil {
 		return nil, partError("the relationships of the package", err)
@@ -235,22 +246,29 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		if err := d.document(&s, i); err != nil {
 			return nil, err
 		}
-		// The structure the document declares: its outline.
-		if rels, err := pkg.RelsWith(doc, &s); err == nil {
-			for k := range rels {
-				rel := &rels[k]
-				if rel.External || !pkg.Has(rel.Target) {
-					continue
+		// The structure the document declares, its outline, and its
+		// signature definitions: what its relationships name before a cut
+		// or damage is read, and the cut or the damage counted.
+		rels, err := pkg.RelsWith(doc, &s)
+		switch {
+		case errors.Is(err, opc.ErrBudget):
+			d.RelsCut++
+		case err != nil:
+			d.RelsDamaged++
+		}
+		for k := range rels {
+			rel := &rels[k]
+			if rel.External || !pkg.Has(rel.Target) {
+				continue
+			}
+			switch rel.Type {
+			case nsXPS + "/documentstructure", nsOpenXPS + "/documentstructure":
+				if d.Docs[i].Structure == "" {
+					d.Docs[i].Structure = rel.Target
 				}
-				switch rel.Type {
-				case nsXPS + "/documentstructure", nsOpenXPS + "/documentstructure":
-					if d.Docs[i].Structure == "" {
-						d.Docs[i].Structure = rel.Target
-					}
-				case nsXPS + "/signature-definitions", nsOpenXPS + "/signature-definitions":
-					if d.Docs[i].Signatures == "" {
-						d.Docs[i].Signatures = rel.Target
-					}
+			case nsXPS + "/signature-definitions", nsOpenXPS + "/signature-definitions":
+				if d.Docs[i].Signatures == "" {
+					d.Docs[i].Signatures = rel.Target
 				}
 			}
 		}
@@ -399,6 +417,12 @@ func (d *Document) MIME() string {
 
 // errSpent is the error of a part that is longer than a document may be.
 var errSpent = errors.New("the limit on decompressed bytes was reached")
+
+// limitCut reports whether err, of opening or reading a part, is the
+// limit on decompressed bytes reached rather than damage.
+func limitCut(err error) bool {
+	return errors.Is(err, opc.ErrBudget) || errors.Is(err, errSpent)
+}
 
 // counted reads a part for a page and counts what it reads to the page,
 // up to a bound.

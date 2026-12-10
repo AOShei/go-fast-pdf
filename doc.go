@@ -78,12 +78,16 @@
 // has the reason DisplayNoInk. Nothing else is looked at.
 //
 // A page whose markup is damaged yields what stands before the damage,
-// with input.stream_damaged; the parts of the package itself (its
-// relationships, the list of its pages) must be sound. A document type
-// declaration in a part is passed over and the part read on: nothing it
-// declares is read or acted on, and input.repaired says so (go-fast-core
-// reads the table of content types and the relationships itself, and
-// stops at one that declares anything). A tag longer than go-fast-core's
+// with input.stream_damaged, and so do the relationships of a fixed
+// document or of a page, the outline, the signature definitions and the
+// core properties; one of these that the limit on decompressed bytes
+// cuts is read to the cut, with limit.exceeded. The table of content
+// types, the relationships of the package and the lists of its documents
+// and pages must be sound. A document type declaration in a part is
+// passed over and the part read on, in the table of content types and
+// the relationships too, which go-fast-core reads itself: nothing it
+// declares is read or acted on, and input.repaired says so, each
+// declaration once. A tag longer than go-fast-core's
 // limit on one token (16 MiB) is cut there and read past, with
 // limit.exceeded. Text in a font that the package lacks is read all the
 // same, with WarnFontUnreadable. The envelope of an encrypted package,

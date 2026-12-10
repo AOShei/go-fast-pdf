@@ -327,8 +327,10 @@ command take one as they take a PDF file. What a file is, is told by its content
 - **Text** - placed by the advances a page states or by the font's own, read from the font in the
   package; text written from right to left is given in reading order; glyphs without text are read by
   the font's table of characters; ligatures and presentation forms are written as their letters
-- **Images** - a block where a path is filled with an image, named by the image's part; on request its
-  bytes as the package holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows
+- **Images** - a block where a path is filled with an image, named by the image's part, with its size in
+  pixels as its beginning states it (PNG, JPEG, TIFF; none for JPEG XR, and none, with a warning saying
+  why, where that beginning is damaged or a bound leaves it unread); on request its bytes as the package
+  holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows
 - **What the document declares** - its outline; with `Options.Spans` its links (to an address, or
   `#page=N`) and the names it lists as addressable (`Loc.Anchor`); its story fragments, used as the
   structure tree of a tagged PDF is: paragraphs, list items, tables, header and footer; what a
@@ -338,8 +340,10 @@ command take one as they take a PDF file. What a file is, is told by its content
 - **Text after the end of the archive** - kept in the stored part (`after_end`), with
   `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
-  keeps what stands before the break; a document type declaration in a page or another part the
-  library reads is passed over, nothing it declares read (`input.repaired` says so); text in a font
+  keeps what stands before the break, as do the relationships of a fixed document or a page, the
+  outline, the signature definitions and the core properties, each saying so; a document type
+  declaration in any part, the table of content types and the relationships included, is passed over,
+  nothing it declares read (`input.repaired` says so); text in a font
   the package lacks is still read (`xps.font_unreadable`); an encrypted package (rights management)
   is refused with what it is
 - **Not read** - print tickets and thumbnails (printer settings, and a picture of a page); the signer,

@@ -82,10 +82,13 @@ type Cell struct {
 type Grid struct{ Rows, Cols int32 }
 
 // marks reads the story fragments of the page that is the part name;
-// nil when it has none, or when they name nothing.
-func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Marks, damaged bool) {
+// nil when it has none, or when they name nothing. damaged is set when
+// the story fragments break off, and relsDamaged when the relationships
+// of the page do before they name them; a cut by the limit on
+// decompressed bytes is neither, but marks the page spent (scan).
+func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Marks, damaged, relsDamaged bool) {
 	if d.pkg.Typed() && !d.pkg.HasContentType(typeFragments) {
-		return nil, false // no part of the package is one: most have none
+		return nil, false, false // no part of the package is one: most have none
 	}
 	// The relationships of the page say which part it is. They are read
 	// here and not by the package, so that they are counted to the page.
@@ -93,7 +96,7 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 	if rels := opc.RelsName(name); d.pkg.Has(rels) {
 		closer, err := d.scan(rels, s, &relsOptions, info)
 		if err != nil {
-			return nil, false
+			return nil, false, !limitCut(err)
 		}
 		for part == "" {
 			k := next(s, rels, &info.Doctypes)
@@ -116,14 +119,17 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 				}
 			}
 		}
+		if err := s.Err(); err != nil && !limitCut(err) {
+			relsDamaged = true
+		}
 		closer.Close()
 	}
 	if part == "" {
-		return nil, false
+		return nil, false, relsDamaged
 	}
 	closer, err := d.scan(part, s, &structureOptions, info)
 	if err != nil {
-		return nil, true
+		return nil, !limitCut(err), relsDamaged
 	}
 	defer closer.Close()
 	f := fragments{s: s, part: part, doctypes: &info.Doctypes, m: &Marks{Names: map[string]int32{}}}
@@ -148,12 +154,13 @@ func (d *Document) marks(name string, s *xmlscan.Scanner, info *PageInfo) (m *Ma
 		f.children(scope{cell: -1}, 0)
 	}
 	info.MarksCut, info.CellsCut = f.marksCut, f.cellsCut
-	damaged = s.Err() != nil
+	err = s.Err()
+	damaged = err != nil && !limitCut(err)
 	if len(f.m.Marks) == 0 {
-		return nil, damaged
+		return nil, damaged, relsDamaged
 	}
 	f.grids()
-	return f.m, damaged
+	return f.m, damaged, relsDamaged
 }
 
 // fragments reads a StoryFragments part.

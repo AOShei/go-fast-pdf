@@ -297,11 +297,23 @@ type want struct {
 type workState struct {
 	ex  extract.Worker
 	lay layout.Worker
-	xps xps.Worker
+	// xps reads the pages of an XPS document; it is made for the first
+	// of them (fixedPage), for a PDF has no use for it.
+	xps *fixedState
 	// The structure tree and the destinations as the page being read
 	// reads them (on).
 	structure structure
 	dests     destinations
+}
+
+// fixedState is what workState keeps for the pages of an XPS document:
+// the reader with its buffers (xps.Worker), and the room for what reading
+// one page gives, the results of its reading and of its layout.
+type fixedState struct {
+	w    xps.Worker
+	info xps.PageInfo
+	lay  layout.Result
+	res  extract.Result
 }
 
 // on returns s and d as read through f, the view of the page being read
@@ -331,8 +343,8 @@ func (ws *workState) release() {
 
 // page reads page p. ws, if not nil, keeps what the next page of the same
 // goroutine can reuse.
-func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w want, ws *workState) (out pageOut) {
-	out.done = true
+func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastcore.Options, w want, ws *workState) {
+	*out = pageOut{done: true}
 	part := &out.part
 	part.Kind, part.Number = gofastcore.PartPage, p.Number
 	defer part.Finish()
@@ -343,14 +355,14 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 			// page is a failed part with nothing else, as one that could
 			// not be read (internalError).
 			width, height := part.Width, part.Height
-			out = pageOut{done: true}
+			*out = pageOut{done: true}
 			part.Kind, part.Number, part.Width, part.Height = gofastcore.PartPage, p.Number, width, height
 			part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, internalError(r))
 		}
 	}()
 	if p.Err != nil {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, cleanString(p.Err.Error()))
-		return out
+		return
 	}
 	m, width, height := p.Display()
 	part.Width, part.Height = width, height
@@ -386,7 +398,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	if p.Obj == 0 {
 		at.host, at.at = hostPage, int64(p.Number)
 	}
-	scanActions(f, p.Dict().Get("AA"), &out, at)
+	scanActions(f, p.Dict(f).Get("AA"), out, at)
 	// What the structure tree of a tagged PDF says of the page.
 	tags, ordered := w.structure.pageTags(p, &limits)
 	var headingOf func(int32) uint8
@@ -480,7 +492,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// with the structure elements of its content: attached files of the
 	// page, given once each by the document.
 	// What bounds left out on the way is counted with them.
-	associated(f, p.Dict().Get("AF"), &out)
+	associated(f, p.Dict(f).Get("AF"), out)
 	assoc := res.Associated
 	cut := res.AssociatedCut
 	if ordered != nil {
@@ -529,7 +541,7 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 	// What the page says outside its content: the text of its
 	// annotations and the values of its form fields.
 	extras, notesCut := pa.extrasOf()
-	pa.merge(&out, &limits, &notes)
+	pa.merge(out, &limits, &notes)
 	// A note of an annotation that marks text goes after the block that
 	// comes before the annotation in the order of the structure tree,
 	// where the tree places it (by the first content of each block).
@@ -587,5 +599,5 @@ func (e *Extractor) page(f *file.File, p *file.Page, opts *gofastcore.Options, w
 		part.Warnings = append(part.Warnings, w)
 	}
 	out.scripts = nil
-	return out
+	return
 }

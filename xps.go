@@ -358,9 +358,9 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 // fixedPage reads page i, from 0, of an XPS document into a part. As
 // for a PDF page it never fails: a page that cannot be read is a part
 // with part.failed.
-func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOut) {
+func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workState) {
 	opts := &f.opts
-	out.done = true
+	*out = pageOut{done: true}
 	part := &out.part
 	part.Kind, part.Number = gofastcore.PartPage, i+1
 	defer part.Finish()
@@ -368,7 +368,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	defer func() {
 		if r := recover(); r != nil {
 			width, height := part.Width, part.Height
-			out = pageOut{done: true}
+			*out = pageOut{done: true}
 			part.Kind, part.Number, part.Width, part.Height = gofastcore.PartPage, i+1, width, height
 			part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, internalError(r))
 		}
@@ -376,15 +376,18 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	if panicHook != nil {
 		panicHook("page")
 	}
-	var local workState
 	if ws == nil {
-		ws = &local
-		defer local.release()
+		ws = new(workState)
+		defer ws.release()
 	}
-	var lay layout.Result
-	var info xps.PageInfo
-	info.Answers = w.answers
-	var res extract.Result
+	if ws.xps == nil {
+		ws.xps = new(fixedState)
+	}
+	// What reading the page gives, made afresh in ws for each page: what
+	// the part keeps of it (its blocks, its fonts) is in slices of its own.
+	xs := ws.xps
+	xs.lay, xs.info, xs.res = layout.Result{}, xps.PageInfo{Answers: w.answers}, extract.Result{}
+	lay, info, res := &xs.lay, &xs.info, &xs.res
 	var controls removed
 	// What fixed bounds leave out of the page, reported at its end.
 	var limits file.Cuts
@@ -448,10 +451,10 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				}
 				tables.options(tags, &lopts)
 			}
-			lay = layout.Build(page, c, lopts)
-			if tables.drop(&lay) {
+			*lay = layout.Build(page, c, lopts)
+			if tables.drop(lay) {
 				// Tables that the page does not bear out are its text again.
-				lay = layout.Build(page, c, lopts)
+				*lay = layout.Build(page, c, lopts)
 			}
 			images = len(c.Images)
 			for k, i := range lay.Images {
@@ -471,7 +474,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 				}
 				out.images = append(out.images, imageRef{block: int32(k), part: c.Images[i].Name})
 			}
-		}}, &res, &ws.xps, &info, true)
+		}}, res, &xs.w, info, true)
 	for _, p := range info.External {
 		out.external.add(place{part: p.Part, obj: p.Offset}, placeXPS)
 	}
@@ -530,7 +533,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		out.decoded = math.MaxInt64 / 4
 	}
 	out.lines, out.styles = lay.Lines, lay.Styles
-	tables.fill(lay.Blocks, &lay)
+	tables.fill(lay.Blocks, lay)
 	part.Blocks = lay.Blocks
 	out.items = treeItems(lay.Styles, tags)
 	if m := info.Marks; m != nil {
@@ -616,7 +619,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	if w, ok := controls.warning("the strings of the page"); ok {
 		part.Warnings = append(part.Warnings, w)
 	}
-	return out
+	return
 }
 
 // fixedImage completes one image block of a page of an XPS document: its

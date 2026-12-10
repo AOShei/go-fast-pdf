@@ -82,35 +82,41 @@ func sameWithoutDoctype(t testing.TB, src string) bool {
 	return true
 }
 
-// The seeds of the fuzz targets that read packets, and markup that the
-// scanner passes over itself without Markup, around and inside text.
-var markupSeeds = []string{
-	`<rdf:RDF><rdf:Description a:b="c &amp; d"><x:y><rdf:li>v &#x41;&#66;</rdf:li></x:y></rdf:Description></rdf:RDF>`,
-	`<rdf:Description><p:q><![CDATA[x]]></p:q><!-- c --><?pi?><p:r/></rdf:Description>`,
-	`<rdf:Description p:a='1' p:b="2"/><rdf:Description><p:c>&#1114112;&#xD800;&bogus;&</p:c>`,
-	`<rdf:RDF xmlns:d="http://purl.org/dc/elements/1.1/"><rdf:Description xmlns:x="http://ns.adobe.com/xap/1.0/"><d:creator><rdf:Seq><rdf:li>a &amp; <![CDATA[b]]></rdf:li></rdf:Seq></d:creator><x:CreateDate>2025-10-21T15:09:24+02:00</x:CreateDate></rdf:Description></rdf:RDF>`,
-	`<xfa:datasets><xfa:data><f><a>1</a><g><b>x &amp; y</b></g><c><value>p</value><value>q</value></c></f></xfa:data></xfa:datasets>`,
-	`<xdp:xdp><template/><xfa:datasets><xfa:data><f><r><body xmlns="http://www.w3.org/1999/xhtml"><p>rich <b>text</b></p></body></r></f></xfa:data><dd:dataDescription/></xfa:datasets></xdp:xdp>`,
-	`<xfa:datasets><xfa:data><f><a/><b></b><c>`,
-	`<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><a>one<!-- c -->two<?pi x?>three</a></x:xmpmeta><?xpacket end="w"?>`,
-	`<a>x<!-- -- -->y<!---->z<?xml version="1.0"?>w</a>`,
-	`<!-- before --><?pi before?><a>t</a><!-- after -->text after<?pi?>`,
-	`<a>x<![CDATA[c]]><!-- c -->y<![CDATA[d]]></a>`,
-	`<a>text <!-- a comment that does not end`,
-	`<a>text <?pi that does not end`,
-	`<a>text <!- not a comment --> <! x> <!-</a>`,
-	`<a>` + strings.Repeat("long text ", 20000) + `<!--` + strings.Repeat("c", 70000) + `-->` + strings.Repeat("more ", 20000) + `</a>`,
-	`<a>&amp;<!-- c -->&lt;<?p?>&#65;</a>`,
-	`<a>  <!-- c -->  </a><b>`,
-	"<a>\x01<!--\x02-->\uFFFE<?p \x03?></a>",
-	`<a><!--c--></b>t</a>`,
+// markupSeeds returns the seeds of the fuzz targets that read packets,
+// and markup that the scanner passes over itself without Markup, around
+// and inside text. They are made when asked for: held in a variable of
+// the package, their 370 KB would stay on the heap of every test and
+// benchmark of the package, and make the collector run more often.
+func markupSeeds() []string {
+	return []string{
+		`<rdf:RDF><rdf:Description a:b="c &amp; d"><x:y><rdf:li>v &#x41;&#66;</rdf:li></x:y></rdf:Description></rdf:RDF>`,
+		`<rdf:Description><p:q><![CDATA[x]]></p:q><!-- c --><?pi?><p:r/></rdf:Description>`,
+		`<rdf:Description p:a='1' p:b="2"/><rdf:Description><p:c>&#1114112;&#xD800;&bogus;&</p:c>`,
+		`<rdf:RDF xmlns:d="http://purl.org/dc/elements/1.1/"><rdf:Description xmlns:x="http://ns.adobe.com/xap/1.0/"><d:creator><rdf:Seq><rdf:li>a &amp; <![CDATA[b]]></rdf:li></rdf:Seq></d:creator><x:CreateDate>2025-10-21T15:09:24+02:00</x:CreateDate></rdf:Description></rdf:RDF>`,
+		`<xfa:datasets><xfa:data><f><a>1</a><g><b>x &amp; y</b></g><c><value>p</value><value>q</value></c></f></xfa:data></xfa:datasets>`,
+		`<xdp:xdp><template/><xfa:datasets><xfa:data><f><r><body xmlns="http://www.w3.org/1999/xhtml"><p>rich <b>text</b></p></body></r></f></xfa:data><dd:dataDescription/></xfa:datasets></xdp:xdp>`,
+		`<xfa:datasets><xfa:data><f><a/><b></b><c>`,
+		`<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><a>one<!-- c -->two<?pi x?>three</a></x:xmpmeta><?xpacket end="w"?>`,
+		`<a>x<!-- -- -->y<!---->z<?xml version="1.0"?>w</a>`,
+		`<!-- before --><?pi before?><a>t</a><!-- after -->text after<?pi?>`,
+		`<a>x<![CDATA[c]]><!-- c -->y<![CDATA[d]]></a>`,
+		`<a>text <!-- a comment that does not end`,
+		`<a>text <?pi that does not end`,
+		`<a>text <!- not a comment --> <! x> <!-</a>`,
+		`<a>` + strings.Repeat("long text ", 20000) + `<!--` + strings.Repeat("c", 70000) + `-->` + strings.Repeat("more ", 20000) + `</a>`,
+		`<a>&amp;<!-- c -->&lt;<?p?>&#65;</a>`,
+		`<a>  <!-- c -->  </a><b>`,
+		"<a>\x01<!--\x02-->\uFFFE<?p \x03?></a>",
+		`<a><!--c--></b>t</a>`,
+	}
 }
 
 // TestXMLScanMarkupSame: reading with Markup changes nothing of a packet
 // with no document type declaration (sameWithoutDoctype), over the seeds
 // and the fuzz targets' corpus.
 func TestXMLScanMarkupSame(t *testing.T) {
-	seeds := append([]string(nil), markupSeeds...)
+	seeds := markupSeeds()
+	n0 := len(seeds)
 	for _, dir := range []string{"FuzzPacket", "FuzzXFAData", "FuzzXMLScanMarkup"} {
 		files, _ := filepath.Glob(filepath.Join("testdata", "fuzz", dir, "*"))
 		for _, name := range files {
@@ -135,14 +141,14 @@ func TestXMLScanMarkupSame(t *testing.T) {
 			n++
 		}
 	}
-	if n < len(markupSeeds) {
+	if n < n0 {
 		t.Fatalf("%d seeds compared", n)
 	}
 }
 
 // FuzzXMLScanMarkup: sameWithoutDoctype over what the fuzzer makes.
 func FuzzXMLScanMarkup(f *testing.F) {
-	for _, s := range markupSeeds {
+	for _, s := range markupSeeds() {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {

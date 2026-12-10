@@ -82,22 +82,12 @@ func (f *File) View() *File {
 	return &v.f
 }
 
-// ViewPage returns a view of the file, as View does, and page p as read
-// through it (Page.On), in one allocation.
-func (f *File) ViewPage(p *Page) (*File, *Page) {
-	v := &view{f: File{core: f.core}, l: Log{limit: limitOf(f.core)}, p: *p}
-	v.f.log = &v.l
-	if v.p.f != nil {
-		v.p.f = &v.f
-	}
-	return &v.f, &v.p
-}
-
-// view is a view of a file with its log, and a page read through it.
+// view is a view of a file with its log, in one allocation. A page is
+// read through one as it is (Page.Dict, Page.Resources): the page is
+// not copied for it.
 type view struct {
 	f File
 	l Log
-	p Page
 }
 
 // Within makes the view's object streams decode to left at most, all
@@ -133,11 +123,18 @@ func (l *Log) record() *Record {
 		return nil
 	}
 	r := &Record{warns: l.warns, cuts: l.cuts, xml: l.xml}
-	if l.stms.len() > 0 {
-		r.stms = slices.Sorted(l.stms.all())
+	if n := l.stms.len(); n > 0 {
+		r.stms = make([]int64, 0, n)
+		for key := range l.stms.all() {
+			r.stms = append(r.stms, key)
+		}
+		slices.Sort(r.stms)
 	}
-	if l.recs.len() > 0 {
-		r.recs = slices.Collect(l.recs.all())
+	if n := l.recs.len(); n > 0 {
+		r.recs = make([]*Record, 0, n)
+		for rec := range l.recs.all() {
+			r.recs = append(r.recs, rec)
+		}
 	}
 	return r
 }

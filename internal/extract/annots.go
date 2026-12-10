@@ -30,7 +30,7 @@ const (
 // Result.Shown says, for each annotation, whether its appearance showed
 // text.
 func (in *interp) appearances(p *file.Page) {
-	annots := in.f.Resolve(p.Dict().Get("Annots")).Elems()
+	annots := in.f.Resolve(p.Dict(in.f).Get("Annots")).Elems()
 	if len(annots) == 0 {
 		return
 	}

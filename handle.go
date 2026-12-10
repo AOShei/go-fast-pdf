@@ -476,6 +476,9 @@ func (f *File) pagesCut() bool { return f.f != nil && f.f.PagesCut() }
 // and the document holds it as far as the limit goes, says so on it, and
 // ends with it.
 func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
+	// What the fonts of the page were checked with is not kept with it
+	// (it may hold faces read for this page alone).
+	defer func() { out.asks, out.answers = nil, nil }()
 	cost := out.decoded + st.newFonts(out)
 	if cost <= st.budget {
 		st.budget -= cost
@@ -494,6 +497,8 @@ func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	// Its text is wanted, also when the limit on text cut it: that limit
 	// ended the document at this page, not before it.
 	w.textEnd = nil
+	// With the fonts the order of the pages gave it.
+	w.answers = out.answers
 	out.textTicket.Done()
 	*out = st.f.readPage(out.part.Number-1, w, nil)
 	st.budget = -1
@@ -703,6 +708,8 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { stop.Store(true) })()
 
+	// The fonts of an XPS document, decided in page order.
+	var fonts xps.Ledger
 	if workers <= 1 {
 		var ws workState
 		defer ws.release()
@@ -714,6 +721,7 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			f.settleFonts(&fonts, &out, w)
 			if out.textCut {
 				extract.EndText(&textEnd, out.part.Number)
 			}
@@ -790,6 +798,7 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 			return ctx.Err()
 		}
 		head++
+		f.settleFonts(&fonts, &out, w)
 		// Said before the pages that wait for the pools go on, so that
 		// they see it (extract.Options.TextEnd).
 		if out.textCut {
@@ -805,6 +814,25 @@ func (f *File) each(ctx context.Context, wp *want, budget, text int64, fn func(o
 		}
 	}
 	return ctx.Err()
+}
+
+// settleFonts checks the fonts that a page of an XPS document was given,
+// in page order (xps.Document.Settle): a page given other fonts than
+// the order of the pages gives it is read again with those. out keeps
+// them, for a page read again later (state.admit).
+func (f *File) settleFonts(l *xps.Ledger, out *pageOut, w want) {
+	if f.x == nil {
+		return
+	}
+	answers, same := f.x.Settle(l, out.asks)
+	if same {
+		out.answers = answers
+		return
+	}
+	// The page is the head: it holds nothing of the pools.
+	out.textTicket.Done()
+	w.ticket, w.textTicket, w.answers = nil, nil, answers
+	*out = f.readPage(out.part.Number-1, w, nil)
 }
 
 // Parts returns the parts of the selected pages, one at a time and in
@@ -949,6 +977,9 @@ func (p *Page) read(w want) (pageOut, error) {
 	w.dests = f.describe().dests
 	w.structure = f.describe().structure
 	out := f.readPage(p.n-1, w, nil)
+	// Its fonts, as for the first page of a document.
+	var fonts xps.Ledger
+	f.settleFonts(&fonts, &out, w)
 	st := f.newState()
 	st.finish(&out)
 	// Its headings, by the type of this page alone.

@@ -1,6 +1,7 @@
 package font
 
 import (
+	"bytes"
 	"encoding/binary"
 	"sync"
 	"sync/atomic"
@@ -210,6 +211,73 @@ func cmapSubtable(table []byte, platform, encoding int) []byte {
 	return nil
 }
 
+// maxGroups is the most groups a cmap subtable of format 12 can have:
+// they are ranges of characters, in order and apart, so one for each
+// character at most (U+0000 to U+10FFFF).
+const maxGroups = 0x110000
+
+// keptSubtable returns a copy of a cmap subtable as far as its own
+// numbers reach: all of it that lookupGlyph and eachMapping can read.
+// nil stays nil. A subtable of format 12 that says it has more than
+// maxGroups groups breaks the format: the copy has the first maxGroups,
+// and says so, and cut is set.
+func keptSubtable(sub []byte) (kept []byte, cut bool) {
+	if sub == nil {
+		return nil, false
+	}
+	kept = bytes.Clone(sub[:min(len(sub), subtableExtent(sub))])
+	if len(kept) >= 16 && binary.BigEndian.Uint16(kept) == 12 && binary.BigEndian.Uint32(kept[12:])&0x7FFFFFFF > maxGroups {
+		binary.BigEndian.PutUint32(kept[12:], maxGroups)
+		cut = true
+	}
+	return kept, cut
+}
+
+// subtableExtent returns how far into a cmap subtable lookupGlyph and
+// eachMapping read, at most: by its format and the counts it gives. A
+// subtable of a format they do not read keeps its format alone.
+func subtableExtent(sub []byte) int {
+	u16 := func(i int) int {
+		if i < 0 || i+2 > len(sub) {
+			return -1
+		}
+		return int(binary.BigEndian.Uint16(sub[i:]))
+	}
+	switch u16(0) {
+	case 0:
+		return 6 + 256
+	case 4:
+		segX2 := u16(6)
+		if segX2 < 0 {
+			return len(sub)
+		}
+		ends, starts, ranges := 14, 16+segX2, 16+3*segX2
+		most := 16 + 4*segX2
+		// The glyphs a segment reads through its idRangeOffset: from its
+		// first character to its last.
+		for s := 0; s < segX2/2; s++ {
+			end, start, ro := u16(ends+2*s), u16(starts+2*s), u16(ranges+2*s)
+			if end < 0 || start < 0 || ro <= 0 || start > end {
+				continue
+			}
+			most = max(most, ranges+2*s+ro+2*(end-start)+2)
+		}
+		return most
+	case 6:
+		if n := u16(8); n >= 0 {
+			return 10 + 2*n
+		}
+		return len(sub)
+	case 12:
+		if len(sub) < 16 {
+			return len(sub)
+		}
+		groups := min(int64(binary.BigEndian.Uint32(sub[12:])&0x7FFFFFFF), maxGroups)
+		return int(min(16+12*groups, int64(len(sub))))
+	}
+	return 2
+}
+
 // unicodeSubtable returns the subtable of a cmap table that says the
 // most about Unicode; nil for none.
 func unicodeSubtable(table []byte) []byte {
@@ -310,7 +378,12 @@ func cmapChars(data []byte) []rune {
 // glyphChars returns the character each glyph shows by the Unicode
 // subtable of a cmap table; nil for none.
 func glyphChars(table []byte) []rune {
-	sub := unicodeSubtable(table)
+	return subtableChars(unicodeSubtable(table))
+}
+
+// subtableChars returns the character each glyph shows by a Unicode
+// subtable of a cmap table; nil for none.
+func subtableChars(sub []byte) []rune {
 	if sub == nil {
 		return nil
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
 	"github.com/go-fast-docs/go-fast-pdf/internal/extract"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
+	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 	"github.com/go-fast-docs/go-fast-pdf/internal/layout"
 	"github.com/go-fast-docs/go-fast-pdf/internal/xps"
 )
@@ -331,6 +332,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	}
 	var lay layout.Result
 	var info xps.PageInfo
+	info.Answers = w.answers
 	var res extract.Result
 	var controls removed
 	// What fixed bounds leave out of the page, reported at its end.
@@ -425,7 +427,7 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	for _, p := range info.Doctypes {
 		out.doctypes.add(place{part: p.Part, obj: p.Offset}, struct{}{})
 	}
-	out.fonts = info.Fonts
+	out.fonts, out.asks, out.answers = info.Fonts, info.Asks, w.answers
 	// What the bounds on the links, the names and the structure of the
 	// page left out, where the links and the names are used: the links
 	// with spans or for an image, as those of a PDF are read; the names
@@ -443,6 +445,8 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 		cut(boundXPSAnchors, info.AnchorsCut)
 	}
 	cut(boundXPSMarks, info.MarksCut)
+	cut(boundXPSFonts, info.FontsCut)
+	cut(boundXPSPageFonts, info.PageFontsCut)
 	cut(boundXPSCells, info.CellsCut)
 	// The names the document lists as addressable on the page, each
 	// once, where they are as the page is displayed, with spans.
@@ -546,6 +550,13 @@ func (e *Extractor) fixedPage(f *File, i int, w want, ws *workState) (out pageOu
 	}
 	if msg := info.XMLCuts.Malformed.Message(); msg != "" {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, msg)
+	}
+	if n := info.CmapsCut; n > 0 {
+		what := "1 font of the page says in its cmap that it has"
+		if n > 1 {
+			what = fmt.Sprintf("%d fonts of the page say in their cmaps that they have", n)
+		}
+		part.Warnings = repaired(part.Warnings, fmt.Sprintf("%s more than %d groups of characters, more than a cmap can have (one for each character); those past them are not read", what, font.MaxCmapGroups))
 	}
 	warnCuts(part, &limits)
 	for k := range part.Warnings {

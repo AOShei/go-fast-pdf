@@ -8,7 +8,6 @@
 package xps
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +19,6 @@ import (
 	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/opc"
 	"github.com/go-fast-docs/go-fast-core/xmlscan"
-	"github.com/go-fast-docs/go-fast-pdf/internal/font"
 )
 
 // The namespaces of the two formats. Their markup is the same.
@@ -66,10 +64,6 @@ const (
 	maxDocuments = 1 << 16
 	// maxPages bounds the pages of a package.
 	maxPages = 1 << 20
-	// maxFonts bounds the fonts of a package that are read.
-	maxFonts = 1 << 12
-	// maxFontBytes bounds the font programs kept decoded, all together.
-	maxFontBytes = 256 << 20
 	// maxMembers bounds the members of the archive.
 	maxMembers = 1 << 20
 	// maxTargets bounds the addressable names of a package that are kept.
@@ -129,12 +123,11 @@ type Document struct {
 	TargetsCut                   int
 	LongTargets, LongTargetBytes int64
 
-	mu        sync.Mutex
-	fonts     map[fontKey]*fontEntry
-	programs  map[string]*program
-	fontBytes int64
-	fallback  map[string]*font.Font
-	images    map[string]ImageInfo
+	mu sync.Mutex
+	// fonts is what has been read of the fonts of the document
+	// (fonts.go).
+	fonts  fontCache
+	images map[string]ImageInfo
 	// imageBytes is what was read of the images to find their sizes.
 	imageBytes int64
 	// charRefs counts the character references to no character read in
@@ -180,24 +173,6 @@ type Page struct {
 	Doc int
 }
 
-type fontKey struct {
-	part  string
-	index int
-}
-
-type fontEntry struct {
-	once sync.Once
-	face *font.Face
-}
-
-// program is the font program of a part, read once whichever of its
-// faces are used.
-type program struct {
-	once sync.Once
-	data []byte // nil for one that cannot be read
-	size int64  // the bytes of it that were read
-}
-
 // Open opens a document. The error is ErrNotXPS when the input is not
 // one at all, and otherwise wraps an error of gofastcore.
 func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
@@ -220,7 +195,7 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		}
 		return nil, fmt.Errorf("%w: %v", gofastcore.ErrMalformed, err)
 	}
-	d := &Document{pkg: pkg, fonts: map[fontKey]*fontEntry{}, programs: map[string]*program{}, limit: lim.MaxDecodedBytes}
+	d := &Document{pkg: pkg, limit: lim.MaxDecodedBytes}
 	rels, err := pkg.Rels("")
 	if err != nil {
 		return nil, partError("the relationships of the package", err)
@@ -422,131 +397,6 @@ func (d *Document) MIME() string {
 	return MIMEXPS
 }
 
-// face returns the font of a FontUri written in the part source: the
-// program of the part it names, the face its fragment numbers when the
-// program is a collection. It is nil for a font that cannot be read.
-// part is the name of the part, which fontBytesOf takes.
-//
-// A part is read once, whatever fragments name it; a program that is
-// not a collection has one face, whatever the fragment says.
-func (d *Document) face(source string, uri []byte) (face *font.Face, part string) {
-	target, index := string(uri), 0
-	if i := strings.IndexByte(target, '#'); i >= 0 {
-		for _, c := range target[i+1:] {
-			if c < '0' || c > '9' || index > 1<<16 {
-				index = 0
-				break
-			}
-			index = index*10 + int(c-'0')
-		}
-		target = target[:i]
-	}
-	part = opc.Resolve(source, target)
-	prog := d.program(part)
-	if prog == nil || prog.data == nil {
-		return nil, part
-	}
-	if !bytes.HasPrefix(prog.data, []byte("ttcf")) {
-		index = 0
-	}
-	key := fontKey{part, index}
-	d.mu.Lock()
-	e := d.fonts[key]
-	if e == nil {
-		if len(d.fonts) >= maxFonts {
-			d.mu.Unlock()
-			return nil, part
-		}
-		e = &fontEntry{}
-		d.fonts[key] = e
-	}
-	d.mu.Unlock()
-	e.once.Do(func() { e.face = font.NewFace(prog.data, key.index) })
-	return e.face, part
-}
-
-// program returns the font program of the part, read the first time it
-// is asked for; nil past maxFonts parts.
-func (d *Document) program(part string) *program {
-	d.mu.Lock()
-	p := d.programs[part]
-	if p == nil {
-		if len(d.programs) >= maxFonts {
-			d.mu.Unlock()
-			return nil
-		}
-		p = &program{}
-		d.programs[part] = p
-	}
-	d.mu.Unlock()
-	p.once.Do(func() { p.data, p.size = d.readProgram(part) })
-	return p
-}
-
-// fontBytesOf returns how many bytes were read of the font program of
-// the part named part (face), once it has been read.
-func (d *Document) fontBytesOf(part string) int64 {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if p := d.programs[part]; p != nil {
-		return p.size
-	}
-	return 0
-}
-
-// readProgram reads the font program of a part: no more of it than
-// font.MaxFaceBytes, than what is left of maxFontBytes, or than one byte
-// past the limit on decompressed bytes, which says that the program is
-// longer than a document may decompress (the page that uses it is the
-// one at which the document ends). size is what was read. A program
-// that the limit cuts is not used: what is past the limit is not read,
-// and the tables of a program cut short say the wrong widths.
-func (d *Document) readProgram(part string) (data []byte, size int64) {
-	d.mu.Lock()
-	room := maxFontBytes - d.fontBytes
-	d.mu.Unlock()
-	most := min(int64(font.MaxFaceBytes), room)
-	if d.limit < math.MaxInt64/2 {
-		most = min(most, d.limit+1)
-	}
-	if most <= 0 {
-		return nil, 0
-	}
-	rc, err := d.pkg.Open(part)
-	if err != nil {
-		return nil, 0
-	}
-	defer rc.Close()
-	// Counted with the first page that uses the font, in page order
-	// (PageInfo.Fonts), whichever page reads it: it is read the same
-	// way for every page.
-	data, err = io.ReadAll(io.LimitReader(rc, most))
-	size = int64(len(data))
-	if d.limit < math.MaxInt64/2 && size > d.limit {
-		return nil, size
-	}
-	if err != nil && len(data) < 64 {
-		return nil, size
-	}
-	d.mu.Lock()
-	d.fontBytes += size
-	over := d.fontBytes > maxFontBytes
-	d.mu.Unlock()
-	if over {
-		return nil, size
-	}
-	// The first 32 bytes of an obfuscated font are combined with the
-	// identifier that is the name of its part. The content type says
-	// which fonts are; a program that is one as it stands is left alone,
-	// and one that is not is tried the other way, whatever the type says.
-	if !sfnt(data) || d.pkg.ContentType(part) == typeObfuscated {
-		if clear := deobfuscate(data, part); sfnt(clear) {
-			data = clear
-		}
-	}
-	return data, size
-}
-
 // errSpent is the error of a part that is longer than a document may be.
 var errSpent = errors.New("the limit on decompressed bytes was reached")
 
@@ -729,11 +579,24 @@ func sfnt(data []byte) bool {
 }
 
 // deobfuscate returns the font program data of the part name with its
-// first 32 bytes restored: they are combined with the 16 bytes that the
-// 32 hexadecimal digits of the name's last segment spell, the last of
-// them first, twice over. data is returned as it is when the name is no
-// such identifier.
+// first 32 bytes restored (clearHead), in a copy; data is returned as it
+// is when the name is no such identifier.
 func deobfuscate(data []byte, name string) []byte {
+	head, ok := clearHead(data, name)
+	if !ok {
+		return data
+	}
+	out := append([]byte(nil), data...)
+	copy(out, head[:])
+	return out
+}
+
+// clearHead returns the first 32 bytes of the font program data of the
+// part name restored: they are combined with the 16 bytes that the 32
+// hexadecimal digits of the name's last segment spell, the last of them
+// first, twice over. ok is false when the name is no such identifier or
+// data is shorter.
+func clearHead(data []byte, name string) (head [32]byte, ok bool) {
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]
 	}
@@ -755,10 +618,10 @@ func deobfuscate(data []byte, name string) []byte {
 		case c == '-' || c == '{' || c == '}':
 			continue
 		default:
-			return data
+			return head, false
 		}
 		if n >= 32 {
-			return data
+			return head, false
 		}
 		if n%2 == 0 {
 			key[n/2] = v << 4
@@ -768,35 +631,12 @@ func deobfuscate(data []byte, name string) []byte {
 		n++
 	}
 	if n != 32 || len(data) < 32 {
-		return data
+		return head, false
 	}
-	out := append([]byte(nil), data...)
+	copy(head[:], data)
 	for i := 0; i < 16; i++ {
-		out[i] ^= key[15-i]
-		out[i+16] ^= key[15-i]
+		head[i] ^= key[15-i]
+		head[i+16] ^= key[15-i]
 	}
-	return out
-}
-
-// unknownFont returns the font of the text set in a font that cannot be
-// read, one for each name: the text is read all the same, from what the
-// page says it is.
-func (d *Document) unknownFont(name string) *font.Font {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	f := d.fallback[name]
-	if f == nil {
-		if d.fallback == nil {
-			d.fallback = map[string]*font.Font{}
-		}
-		if len(d.fallback) >= maxFonts {
-			name = ""
-			if f = d.fallback[name]; f != nil {
-				return f
-			}
-		}
-		f = font.NewPlaced("", 0.25, false, false)
-		d.fallback[name] = f
-	}
-	return f
+	return head, true
 }

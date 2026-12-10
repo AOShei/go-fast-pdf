@@ -244,6 +244,10 @@ type FontOptions struct {
 	// Symbol writes the cmap as that of a symbol font (platform 3,
 	// encoding 0), its characters at U+F000 and on.
 	Symbol bool
+	// Groups, when it is not 0, adds to the cmap a subtable of format 12
+	// for Unicode (platform 3, encoding 10), a group for each character,
+	// that says it has Groups groups.
+	Groups uint32
 }
 
 // Font returns a TrueType program with no outlines: the tables that say
@@ -332,6 +336,23 @@ func Font(opts *FontOptions) []byte {
 	cmap = be16(be16(cmap, 3), encoding)
 	cmap = binary.BigEndian.AppendUint32(cmap, 12)
 	cmap = append(cmap, sub...)
+	if opts.Groups != 0 {
+		long := be16(be16(nil, 12), 0)
+		long = binary.BigEndian.AppendUint32(long, uint32(16+12*len(runes)))
+		long = binary.BigEndian.AppendUint32(long, 0)
+		long = binary.BigEndian.AppendUint32(long, opts.Groups)
+		for i, r := range runes {
+			long = binary.BigEndian.AppendUint32(long, uint32(r))
+			long = binary.BigEndian.AppendUint32(long, uint32(r))
+			long = binary.BigEndian.AppendUint32(long, uint32(i+1))
+		}
+		cmap = be16(be16(nil, 0), 2)
+		cmap = be16(be16(cmap, 3), encoding)
+		cmap = binary.BigEndian.AppendUint32(cmap, 20)
+		cmap = be16(be16(cmap, 3), 10)
+		cmap = binary.BigEndian.AppendUint32(cmap, uint32(20+len(sub)))
+		cmap = append(append(cmap, sub...), long...)
+	}
 
 	name := opts.Name
 	if name == "" {

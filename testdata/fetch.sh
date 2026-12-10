@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Downloads the public test corpus into a cache outside the repository.
 #
-# Nothing fetched here is committed. testdata/corpus-public.json lists the
-# files by SHA-256, so a test knows whether the file it finds in the cache
-# is the one that was scored. Sources are pinned to a commit where the
+# Nothing fetched here is committed. testdata/corpus-public-tune.json and
+# testdata/corpus-public-held.json (one file per set) list the files by
+# SHA-256, so a test knows whether the file it finds in the cache is the
+# one that was scored. Sources are pinned to a commit where the
 # source has commits, and to a hash where it is a single archive.
 #
 #   testdata/fetch.sh            fetch the corpus that is scored

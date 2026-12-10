@@ -389,7 +389,7 @@ func clip(s string) string {
 func documents() ([]document, error) {
 	docs := []document{{name: "english.pdf (in the repository)", path: filepath.Join("testdata", "fixtures", "english.pdf"), pages: 3}}
 	cache := corpusCache()
-	raw, err := os.ReadFile(filepath.Join("testdata", "corpus-public.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "corpus-public-tune.json"))
 	if err != nil {
 		return nil, fmt.Errorf("run this from the root of the module: %v", err)
 	}

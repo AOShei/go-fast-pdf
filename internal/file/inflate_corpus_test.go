@@ -35,7 +35,7 @@ var corpusStreams = sync.OnceValues(func() (streams [][]byte, sizes []int) {
 		}
 		cache = filepath.Join(base, "gofastpdf-corpus")
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "corpus-public.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "corpus-public-tune.json"))
 	if err != nil {
 		return nil, nil
 	}

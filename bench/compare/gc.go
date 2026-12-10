@@ -355,7 +355,7 @@ func settingName(set [][2]string) string {
 // that has been fetched.
 func tuningSet() (workload, error) {
 	var w workload
-	raw, err := os.ReadFile(filepath.Join("testdata", "corpus-public.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "corpus-public-tune.json"))
 	if err != nil {
 		return w, fmt.Errorf("run this from the root of the module: %v", err)
 	}

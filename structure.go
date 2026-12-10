@@ -38,24 +38,44 @@ import (
 // for only in a tree that lists them, in /IDTree, as the format requires
 // of a tree that has them.
 
-// structure is what is read of a document's structure tree once.
+// structure is what is read of a document's structure tree once. A page
+// reads the tree through its view of the file (on).
 type structure struct {
 	f          *file.File
 	parentTree syntax.Value
 	roles      map[string]string
 	// ids is set when the tree lists identifiers of elements.
 	ids bool
+	// root is the object number of the tree's root.
+	root int64
+	*structMemo
+}
+
+// structMemo is what is read of the tree once, for all its pages, each
+// with what reading it read (file.File.Record), which each page that
+// uses it notes.
+type structMemo struct {
 	// The grids of the tables, read once each (tables.go).
 	mu    sync.Mutex
-	grids map[int64]*tableGrid
-	// root is the object number of the tree's root. kidAt gives, for an
-	// element, where each of its kids that is an element stands in its
-	// /K, and contentAt where each of its marked contents stands, by
-	// page: read once for each element with many kids (treeorder.go).
-	root      int64
+	grids map[int64]gridMemo
+	// kidAt gives, for an element, where each of its kids that is an
+	// element stands in its /K, and contentAt where each of its marked
+	// contents stands, by page: read once for each element with many
+	// kids (treeorder.go).
 	om        sync.Mutex
 	kidAt     map[int64]map[int64]int32
-	contentAt map[int64]map[int64][]placedContent
+	contentAt map[int64]contentMemo
+}
+
+// on returns the structure tree as read through f, a page's view of the
+// file.
+func (s *structure) on(f *file.File) *structure {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.f = f
+	return &c
 }
 
 // maxStructHops bounds the parents followed up from an element, and
@@ -73,7 +93,13 @@ func newStructure(f *file.File, catalog syntax.Value) *structure {
 	if !root.IsDict() {
 		return nil
 	}
-	s := &structure{f: f, parentTree: root.Get("ParentTree"), root: file.RefNumber(catalog.Get("StructTreeRoot"))}
+	// One allocation for both.
+	both := &struct {
+		s structure
+		m structMemo
+	}{s: structure{f: f, parentTree: root.Get("ParentTree"), root: file.RefNumber(catalog.Get("StructTreeRoot"))}}
+	s := &both.s
+	s.structMemo = &both.m
 	if !f.Resolve(s.parentTree).IsDict() {
 		return nil
 	}

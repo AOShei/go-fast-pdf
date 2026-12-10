@@ -15,7 +15,7 @@ import (
 func TestWarnKeepsAndCounts(t *testing.T) {
 	var want []gofastcore.Warning
 	for round := 0; round < 20; round++ {
-		f := &File{}
+		f := &File{core: &core{}}
 		r := rand.New(rand.NewPCG(uint64(round), 1))
 		msgs := make([]string, 30)
 		for i := range msgs {
@@ -63,7 +63,7 @@ func TestCuts(t *testing.T) {
 	names := &Bound{Key: "b names", Message: CutMessage("names", "names", 1024)}
 	files := &Bound{Key: "a files", Message: PastMessage("attached files", "files", 4096)}
 	outline := &Bound{Key: "c outline", Message: MoreMessage("the outline", "levels", 64)}
-	f := &File{}
+	f := &File{core: &core{}}
 	f.CutOnce(names, "x", 1, 100)
 	f.Cut(outline, 1, 0)
 	f.CutOnce(names, "y", 1, 50)

@@ -201,12 +201,19 @@ func imageData(f *file.File, fr *function.Reader, src imageSrc, kind imageKind, 
 // image completes one image block: its ID, its media type and, when
 // data is asked for, its bytes on the first block that shows the image.
 // inline counts the images of the page that have no object of their own.
-func (st *state) image(part *gofastcore.Part, ref imageRef, inline *int) {
+func (st *state) image(part *gofastcore.Part, ref imageRef, inline *int, view *file.File) {
 	if st.f.x != nil {
 		st.fixedImage(part, ref)
 		return
 	}
-	f := st.f.f
+	// The image is read through the view of its page (pageOut.view), and
+	// what reading it does to the file is done with the page's. The
+	// functions of the colour spaces are read through the file itself,
+	// in page order, each once.
+	f := view
+	if f == nil {
+		f = st.f.f
+	}
 	img := part.Blocks[ref.block].Image
 	wantData := st.f.opts.Images == gofastcore.ImagesData
 	undelivered := func(why string) {
@@ -246,7 +253,7 @@ func (st *state) image(part *gofastcore.Part, ref imageRef, inline *int) {
 		src = imageSrc{v: f.Object(ref.obj)}
 	}
 	if st.funcs == nil {
-		st.funcs = function.NewReader(f)
+		st.funcs = function.NewReader(st.f.f)
 		st.funcWork = maxFunctionWorkAll
 		st.kinds = map[int64]imageKind{}
 	}

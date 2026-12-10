@@ -151,21 +151,35 @@ type ocConfig struct {
 
 type ocKey struct{}
 
+// ocEntry is the configuration of the document's optional content, read
+// once, and what reading it read (file.File.Record), which each page
+// that uses it notes.
+type ocEntry struct {
+	cfg *ocConfig
+	rec *file.Record
+}
+
 func optionalContent(f *file.File) *ocConfig {
 	if cached, ok := f.Cache.Load(ocKey{}); ok {
-		return cached.(*ocConfig)
+		e := cached.(*ocEntry)
+		f.Use(e.rec)
+		return e.cfg
 	}
 	cfg := &ocConfig{on: map[int64]bool{}, off: map[int64]bool{}}
-	d := f.Resolve(f.Resolve(f.Resolve(f.Trailer().Get("Root")).Get("OCProperties")).Get("D"))
-	cfg.baseOff = f.Resolve(d.Get("BaseState")).IsName("OFF")
-	for _, ref := range f.Resolve(d.Get("ON")).Elems() {
-		cfg.on[file.RefNumber(ref)] = true
-	}
-	for _, ref := range f.Resolve(d.Get("OFF")).Elems() {
-		cfg.off[file.RefNumber(ref)] = true
-	}
-	actual, _ := f.Cache.LoadOrStore(ocKey{}, cfg)
-	return actual.(*ocConfig)
+	rec := f.Record(func(f *file.File) {
+		d := f.Resolve(f.Resolve(f.Resolve(f.Trailer().Get("Root")).Get("OCProperties")).Get("D"))
+		cfg.baseOff = f.Resolve(d.Get("BaseState")).IsName("OFF")
+		for _, ref := range f.Resolve(d.Get("ON")).Elems() {
+			cfg.on[file.RefNumber(ref)] = true
+		}
+		for _, ref := range f.Resolve(d.Get("OFF")).Elems() {
+			cfg.off[file.RefNumber(ref)] = true
+		}
+	})
+	actual, _ := f.Cache.LoadOrStore(ocKey{}, &ocEntry{cfg: cfg, rec: rec})
+	e := actual.(*ocEntry)
+	f.Use(e.rec)
+	return e.cfg
 }
 
 func (c *ocConfig) groupOff(num int64) bool {

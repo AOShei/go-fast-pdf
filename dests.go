@@ -20,19 +20,45 @@ type destinations struct {
 	// path; a tree that is not in order is read whole, once, when a name
 	// is not found that way.
 	tree, dict syntax.Value
-	mu         sync.Mutex
-	all, old   map[string]syntax.Value
+	// rm counts the control characters removed from the names that
+	// are kept.
+	rm *removed
+	*destMemo
+}
+
+// destMemo is what is read of the destinations once, for all the pages,
+// each with what reading it read (file.File.Record), which each page
+// that uses it notes.
+type destMemo struct {
+	mu             sync.Mutex
+	all, old       map[string]syntax.Value
+	allRec, oldRec *file.Record
 	// byPart holds the named destinations by the part they have a place
 	// on, read once (anchors.go).
 	namedOnce sync.Once
 	byPart    map[int][]named
-	// rm counts the control characters removed from the names that
-	// are kept.
-	rm *removed
+	namedRec  *file.Record
+}
+
+// on returns the destinations as read through f, a page's view of the
+// file.
+func (d *destinations) on(f *file.File) *destinations {
+	if d == nil {
+		return nil
+	}
+	c := *d
+	c.f = f
+	return &c
 }
 
 func newDestinations(f *file.File, catalog syntax.Value, pages []file.Page, rm *removed) *destinations {
-	d := &destinations{f: f, rm: rm, pages: pages, byObj: make(map[int64]int, len(pages))}
+	// One allocation for both.
+	both := &struct {
+		d destinations
+		m destMemo
+	}{d: destinations{f: f, rm: rm, pages: pages, byObj: make(map[int64]int, len(pages))}}
+	d := &both.d
+	d.destMemo = &both.m
 	for i := range pages {
 		if pages[i].Obj != 0 {
 			if _, dup := d.byObj[pages[i].Obj]; !dup {
@@ -48,36 +74,46 @@ func newDestinations(f *file.File, catalog syntax.Value, pages []file.Page, rm *
 // lookup returns the destination of a name.
 func (d *destinations) lookup(name string) syntax.Value {
 	f := d.f
+	// The path of the tree first, whether or not the tree has been read
+	// whole: what is found does not depend on what was read before.
+	if v, ok := findName(f, d.tree, name); ok {
+		return v
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.all == nil {
-		if v, ok := findName(f, d.tree, name); ok {
-			return v
-		}
-		d.all = map[string]syntax.Value{}
-		walkTree(f, d.tree, "Names", func(key, val syntax.Value) bool {
-			if key.Kind == syntax.String {
-				if _, dup := d.all[string(key.Data)]; !dup {
-					d.all[string(key.Data)] = val
+		all := map[string]syntax.Value{}
+		d.allRec = f.Record(func(f *file.File) {
+			walkTree(f, d.tree, "Names", func(key, val syntax.Value) bool {
+				if key.Kind == syntax.String {
+					if _, dup := all[string(key.Data)]; !dup {
+						all[string(key.Data)] = val
+					}
 				}
-			}
-			return true
+				return true
+			})
 		})
+		d.all = all
 	}
+	f.Use(d.allRec)
 	if v, ok := d.all[name]; ok {
 		return v
 	}
 	// The dictionary is read into a map once: an outline can have a
 	// hundred thousand items, and the dictionary as many names.
 	if d.old == nil {
-		dict := f.Resolve(d.dict)
-		d.old = map[string]syntax.Value{}
-		for i := len(dict.List)&^1 - 2; i >= 0 && dict.IsDict(); i -= 2 {
-			if k := &dict.List[i]; k.Kind == syntax.Name {
-				d.old[string(k.Data)] = dict.List[i+1] // the first of a name wins
+		old := map[string]syntax.Value{}
+		d.oldRec = f.Record(func(f *file.File) {
+			dict := f.Resolve(d.dict)
+			for i := len(dict.List)&^1 - 2; i >= 0 && dict.IsDict(); i -= 2 {
+				if k := &dict.List[i]; k.Kind == syntax.Name {
+					old[string(k.Data)] = dict.List[i+1] // the first of a name wins
+				}
 			}
-		}
+		})
+		d.old = old
 	}
+	f.Use(d.oldRec)
 	return d.old[name]
 }
 

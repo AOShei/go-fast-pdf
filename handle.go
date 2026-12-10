@@ -475,11 +475,19 @@ func (f *File) pagesCut() bool { return f.f != nil && f.f.PagesCut() }
 // at least: it is read again under what is left (w, as each filled it),
 // and the document holds it as far as the limit goes, says so on it, and
 // ends with it.
+//
+// What a page costs is what its content decoded to and the fonts it is
+// the first to use, against the budget of the reading, and the object
+// streams it is the first to use, against what the file has left of the
+// limit for what belongs to no page (file.File.Left). A page that is
+// kept has what reading it did to the file done to it
+// (file.File.Apply); one that is not adds nothing to the document.
 func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	cost := out.decoded + st.newFonts(out)
-	if cost <= st.budget {
+	if cost <= st.budget && st.streamsFit(out) {
 		st.budget -= cost
 		st.admitted = true
+		out.view.Charge()
 		return true, false
 	}
 	if st.admitted || st.embedded {
@@ -491,16 +499,48 @@ func (st *state) admit(out *pageOut, w want) (keep, cut bool) {
 	if st.budget > 0 {
 		w.limit = st.budget
 	}
+	w.within = true
 	// Its text is wanted, also when the limit on text cut it: that limit
 	// ended the document at this page, not before it.
 	w.textEnd = nil
 	out.textTicket.Done()
 	*out = st.f.readPage(out.part.Number-1, w, nil)
+	out.view.Charge()
 	st.budget = -1
 	st.admitted = true
 	out.part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 		gofastcore.DecodeLimitMessage("the page is read as far as the limit goes, and what follows it is not read"))
 	return true, true
+}
+
+// pastText reports whether page out comes after the page where the
+// limit on text is known to end the document (want.textEnd): it is not
+// put in the document, and is neither counted nor looked at, for what
+// it holds depends on when it was read. It only waits to be compared
+// (furnitureWindow.cut), holding nothing of the pools.
+func (st *state) pastText(out *pageOut, w want) bool {
+	if w.textEnd == nil {
+		return false
+	}
+	if end := w.textEnd.Load(); end == 0 || int64(out.part.Number) <= end {
+		return false
+	}
+	out.textTicket.Done()
+	return true
+}
+
+// streamsFit reports whether the object streams that page out is the
+// first to use fit what the file has left of the limit.
+func (st *state) streamsFit(out *pageOut) bool {
+	v := out.view
+	if v == nil {
+		return true
+	}
+	if v.Over() {
+		return false
+	}
+	cost := v.StreamCost()
+	return cost == 0 || cost <= v.Left()
 }
 
 // end closes the budgets: what this document used is taken from the
@@ -604,8 +644,11 @@ func (st *state) finish(out *pageOut) {
 	}
 	inline := 0
 	for _, ref := range out.images {
-		st.image(part, ref, &inline)
+		st.image(part, ref, &inline, out.view)
 	}
+	// The object streams that reading the images used, which the page
+	// is the first to use, are charged with the page's.
+	out.view.Charge()
 	warnCuts(part, &st.partCuts)
 }
 
@@ -654,7 +697,8 @@ func (f *File) pageLimit() int64 {
 	return min(maxPageDecoded, f.budget)
 }
 
-// readPage reads the page with index i, from 0, of the file.
+// readPage reads the page with index i, from 0, of the file. A page of
+// a PDF is read through a view of the file of its own (pageOut.view).
 func (f *File) readPage(i int, w want, ws *workState) pageOut {
 	if w.limit == 0 {
 		w.limit = f.pageLimit()
@@ -662,7 +706,13 @@ func (f *File) readPage(i int, w want, ws *workState) pageOut {
 	if f.x != nil {
 		return f.e.fixedPage(f, i, w, ws)
 	}
-	return f.e.page(f.f, &f.pages[i], &f.opts, w, ws)
+	v, p := f.f.ViewPage(&f.pages[i])
+	if w.within {
+		v.Within(f.f.Left())
+	}
+	out := f.e.page(v, p, &f.opts, w, ws)
+	out.view = v
+	return out
 }
 
 // each reads the selected pages and calls fn with each in page order,
@@ -836,6 +886,7 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		emit := func(out *pageOut) bool {
 			// What the handle says of the file follows the parts it has
 			// handed out, not the pages that wait to be compared.
+			out.view.Apply()
 			f.note(out)
 			whole := st.charge(&out.part, out.textCut)
 			out.textTicket.Done()
@@ -851,6 +902,9 @@ func (f *File) Parts(ctx context.Context) iter.Seq2[gofastcore.Part, error] {
 		}
 		var w want
 		err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
+			if st.pastText(out, w) {
+				return win.push(out, emit)
+			}
 			keep, cut := st.admit(out, w)
 			if keep {
 				st.finish(out)
@@ -948,9 +1002,13 @@ func (p *Page) read(w want) (pageOut, error) {
 	// whatever Options.Spans says.
 	w.dests = f.describe().dests
 	w.structure = f.describe().structure
+	// The page is read as far as what the file has left of the limit
+	// goes, and what reading it did is done to the file.
+	w.within = true
 	out := f.readPage(p.n-1, w, nil)
 	st := f.newState()
 	st.finish(&out)
+	out.view.Apply()
 	// Its headings, by the type of this page alone.
 	var s sizes
 	s.add(&out.part, out.styles)
@@ -999,6 +1057,10 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	// Each page is compared with the pages around it before it is put
 	// in the document (furniture.go).
 	win := furnitureWindow{titles: titlesByPage(f.describe().outline), dests: f.namedDests()}
+	// What a page says of the file is taken when the page is put in the
+	// document, not before: a page that waits to be compared and is not
+	// put in it, past where the limit on text ends the document, adds
+	// nothing.
 	emit := func(out *pageOut) bool {
 		whole := st.charge(&out.part, out.textCut)
 		out.textTicket.Done()
@@ -1006,23 +1068,27 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 			cut = out.part.Number
 		}
 		doc.Parts = append(doc.Parts, out.part)
+		out.view.Apply()
+		f.note(out)
+		active.addAll(out.active)
+		external.addAll(out.external)
+		unread.addAll(out.unread)
+		doctypes.addAll(out.doctypes)
+		attachments = append(attachments, out.attachments...)
 		return whole
 	}
 	var w want
 	err := f.each(ctx, &w, st.budget, st.text.Left(), func(out *pageOut) bool {
+		if st.pastText(out, w) {
+			return win.push(out, emit)
+		}
 		keep, cut := st.admit(out, w)
 		spent = spent || cut
 		if !keep {
 			return false
 		}
 		st.finish(out)
-		f.note(out)
 		last = out.part.Number
-		active.addAll(out.active)
-		external.addAll(out.external)
-		unread.addAll(out.unread)
-		doctypes.addAll(out.doctypes)
-		attachments = append(attachments, out.attachments...)
 		return win.push(out, emit) && !cut
 	})
 	if err != nil {

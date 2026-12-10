@@ -69,8 +69,8 @@ Limits of `gofastcore.Limits`, set through `Options.Limits`:
 | Limit | Default | What happens at the limit |
 |---|---|---|
 | `MaxInputBytes` | 1 GiB | `ErrLimitExceeded`, before the input is read |
-| `MaxDecodedBytes` | 1 GiB | The document ends before the page that would pass it, with `limit.exceeded`. Counted in page order: the content of each page and what it draws, each font's CMaps and program once, with the first page that uses it, each object stream when it is first decoded, and 280 bytes for each page of the page tree. One page decodes no more than 512 MiB, nor more than the limit, and the pages read side by side no more than what is left of it together. The first page of a document that is not attached to another is read as far as the limit goes, with `limit.exceeded` on it, rather than leave the document with no part |
-| `MaxTextBytes` | 256 MiB | The titles of the outline, the names of the parts, and for every block its text and 128 bytes are counted. The page that reaches the limit is cut before the block that does not fit, with `limit.exceeded`; nothing after it is read and attached files are listed only. Before a page is laid out, its text with 128 bytes for each piece of it is held to the limit: a page that passes it is cut there, with `limit.exceeded`, and ends the document. The pages read side by side hold no more of such text together than the limit, besides the first of them |
+| `MaxDecodedBytes` | 1 GiB | The document ends before the page that would pass it, with `limit.exceeded`. Counted in page order: the content of each page and what it draws, each font's CMaps and program once, with the first page that uses it, each object stream whole and once, with the first page that uses it (or, read for no page, when it is first used: one that does not fit what is left then is not read), and 280 bytes for each page of the page tree. One page decodes no more than 512 MiB, nor more than the limit, and the pages read side by side no more than what is left of it together. The first page of a document that is not attached to another is read as far as the limit goes, with `limit.exceeded` on it, rather than leave the document with no part |
+| `MaxTextBytes` | 256 MiB | The titles of the outline, the names of the parts, and for every block its text and 128 bytes are counted. The page that reaches the limit is cut before the block that does not fit, with `limit.exceeded`; nothing after it is read and attached files are listed only. The pages after it that were already being read add nothing, neither warnings nor attached files. Before a page is laid out, its text with 128 bytes for each piece of it is held to the limit: a page that passes it is cut there, with `limit.exceeded`, and ends the document. The pages read side by side hold no more of such text together than the limit, besides the first of them |
 | `MaxParts` | none | The first pages of the range are returned, with `limit.exceeded` |
 | `MaxDepth` | 4 | Attached files further down are listed and not extracted |
 
@@ -133,7 +133,10 @@ inside a limit, costs one limit and not four thousand.
 
 **Where the counting happens.** Pages are read side by side. Decoded bytes and text are counted when a
 page is handed on in page order, so that the place where a document is cut does not depend on the
-number of workers. What is held and not yet counted is the pages being read and those waiting to be
+number of workers. What pages share (an object stream, a font, the structure tree, the named
+destinations) is read the same way whichever worker reads it first, and counted with the first page in
+page order that uses it; what a page reports (its warnings, the files it attaches) is added only when it
+is handed on, so that a page read past the place where the document is cut adds nothing. What is held and not yet counted is the pages being read and those waiting to be
 handed on: at most three for each worker, each of at most 16 MiB of text.
 
 **Blocks count as text.** A block takes memory beyond its text: its place, its kind, and for an image

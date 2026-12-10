@@ -40,7 +40,10 @@ const (
 // trueTypeText gives the character of each CID of a CIDFont of type 2,
 // from its program, read once when first asked.
 type trueTypeText struct {
+	// f is the file itself: the program is read through a view of its
+	// own (file.File.Record), whose record is rec.
 	f       *file.File
+	rec     *file.Record
 	program syntax.Value // FontFile2
 	gidMap  syntax.Value // CIDToGIDMap: a stream, or anything else for Identity
 
@@ -85,14 +88,18 @@ func (t *trueTypeText) appendText(dst []byte, cid uint32) (out []byte, ok, outli
 }
 
 func (t *trueTypeText) read() {
-	if t.gidMap.Kind == syntax.Stream {
-		t.gids, _ = t.f.Decode(t.gidMap, nil, maxGIDMapBytes)
-		t.decoded += int64(len(t.gids))
-		if t.gids == nil {
-			t.gids = []byte{}
+	var data []byte
+	var err error
+	t.rec = t.f.Record(func(f *file.File) {
+		if t.gidMap.Kind == syntax.Stream {
+			t.gids, _ = f.Decode(t.gidMap, nil, maxGIDMapBytes)
+			t.decoded += int64(len(t.gids))
+			if t.gids == nil {
+				t.gids = []byte{}
+			}
 		}
-	}
-	data, err := t.f.Decode(t.program, nil, programLimit(t.f))
+		data, err = f.Decode(t.program, nil, programLimit(f))
+	})
 	t.decoded += int64(len(data))
 	t.cut.Store(err == file.ErrTruncated)
 	tables := sfntTables(data)

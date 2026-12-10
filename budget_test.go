@@ -53,7 +53,13 @@ var budgets = []struct {
 	// go-fast-core v0.4.0's Location holds a page, a path and character
 	// positions (source traceability): 40 bytes a block, 110.8 KB to
 	// 111.1 KB here.
-	{name: "layout-cols2-firefox", data: fixtureBytes("layout-cols2-firefox"), allocsPerPage: 265, bytesPerPage: 111500},
+	// 266 since the output stopped depending on the number of workers:
+	// a page is read through a view of the file that notes what it
+	// reads, so that it is charged only if the page is kept, and a font
+	// is parsed through another, so that what it read is charged to the
+	// first page that uses it, whichever worker parsed it; one
+	// allocation each, which a document of one page does not spread.
+	{name: "layout-cols2-firefox", data: fixtureBytes("layout-cols2-firefox"), allocsPerPage: 268, bytesPerPage: 111500},
 	// 20 and 10.0 KB.
 	{name: "100 pages of 40 lines", data: func(*testing.T) []byte { return benchPages(100) }, allocsPerPage: 23, bytesPerPage: 13000},
 }

@@ -49,20 +49,38 @@ func (f *File) NoteXML(label, packet string, s *xmlscan.Scanner, doctypes int) {
 	if m.Total() == 0 && lenient == 0 && doctypes == 0 {
 		return
 	}
-	key := label + "\x00" + strconv.FormatUint(fnv64a(packet), 16)
+	e := xmlEntry{key: label + "\x00" + strconv.FormatUint(fnv64a(packet), 16), label: label, malformed: m, lenient: lenient, doctypes: doctypes}
+	if f.log != nil {
+		f.log.xml = append(f.log.xml, e)
+		return
+	}
+	f.noteXML(e)
+}
+
+// xmlEntry is what one reading of an XML packet broke of the rules of
+// XML (NoteXML): key names the packet.
+type xmlEntry struct {
+	key, label string
+	malformed  xmlscan.Malformed
+	lenient    int
+	doctypes   int
+}
+
+// noteXML keeps e in the file.
+func (f *File) noteXML(e xmlEntry) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.xmlNotes == nil {
 		f.xmlNotes = map[string]*xmlNoted{}
 	}
-	n := f.xmlNotes[key]
+	n := f.xmlNotes[e.key]
 	if n == nil {
-		n = &xmlNoted{label: label}
-		f.xmlNotes[key] = n
+		n = &xmlNoted{label: e.label}
+		f.xmlNotes[e.key] = n
 	}
-	n.malformed.Most(&m)
-	n.lenient = max(n.lenient, lenient)
-	n.doctypes = max(n.doctypes, doctypes)
+	n.malformed.Most(&e.malformed)
+	n.lenient = max(n.lenient, e.lenient)
+	n.doctypes = max(n.doctypes, e.doctypes)
 }
 
 // XMLNotes returns what the XML packets read so far break of the rules of

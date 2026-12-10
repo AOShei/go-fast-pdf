@@ -304,7 +304,10 @@ func TestTextLimitIsSharedWithAttachedFiles(t *testing.T) {
 		if len(calls) != 0 {
 			t.Errorf("the child extractor was called after the limit was reached: %q", calls)
 		}
-		if len(doc.Children) != 3 || !limitWarning(doc.Warnings) {
+		// The limit ends the document in the first page: the file that
+		// the second page attaches, table.csv, is not in it, as nothing
+		// of that page is.
+		if len(doc.Children) != 2 || !limitWarning(doc.Warnings) {
 			t.Fatalf("%d children, %v", len(doc.Children), doc.Warnings)
 		}
 		for _, c := range doc.Children {

@@ -943,6 +943,8 @@ func (in *interp) programUsed(f *font.Font, used bool, most int64) {
 	}
 	if used && f != in.programOf {
 		in.programOf = f
+		// What reading the program read, whichever page read it.
+		in.f.Use(f.ProgramRecord())
 		if in.useFont(f, fontProgram) {
 			in.res.Fonts = append(in.res.Fonts, FontUse{Obj: f.Obj, Program: true, Bytes: f.ProgramBytes()})
 		}

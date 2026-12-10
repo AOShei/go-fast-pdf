@@ -259,26 +259,37 @@ type placedContent struct {
 	at   int32
 }
 
+// contentMemo is the content among the kids of an element, by page,
+// read once, and what reading it read.
+type contentMemo struct {
+	at  map[int64][]placedContent
+	rec *file.Record
+}
+
 // contentMap returns the content among the kids of an element with many
 // of them, by page (0 for content that no page is given for), read once.
 func (s *structure) contentMap(n int64, el syntax.Value, list []syntax.Value) map[int64][]placedContent {
 	s.om.Lock()
 	defer s.om.Unlock()
-	if at, ok := s.contentAt[n]; ok {
-		return at
-	}
-	at := map[int64][]placedContent{}
-	pg := file.RefNumber(el.Get("Pg"))
-	for i, k := range list {
-		if on, m, ok := s.content(k, pg); ok {
-			at[on] = append(at[on], placedContent{m, int32(i)})
+	m, ok := s.contentAt[n]
+	if !ok {
+		m.at = map[int64][]placedContent{}
+		pg := file.RefNumber(el.Get("Pg"))
+		m.rec = s.f.Record(func(f *file.File) {
+			on := s.on(f)
+			for i, k := range list {
+				if page, mcid, ok := on.content(k, pg); ok {
+					m.at[page] = append(m.at[page], placedContent{mcid, int32(i)})
+				}
+			}
+		})
+		if s.contentAt == nil {
+			s.contentAt = map[int64]contentMemo{}
 		}
+		s.contentAt[n] = m
 	}
-	if s.contentAt == nil {
-		s.contentAt = map[int64]map[int64][]placedContent{}
-	}
-	s.contentAt[n] = at
-	return at
+	s.f.Use(m.rec)
+	return m.at
 }
 
 // content reads a kid of an element that is marked content: an MCID,

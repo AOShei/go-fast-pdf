@@ -301,7 +301,11 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 	w.res.reset()
 	// The root says how large the page is.
 	for {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF {
 			break
 		}
@@ -422,7 +426,11 @@ func (r *reader) content() {
 func (r *reader) alternate() {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -486,7 +494,11 @@ func (r *reader) canvas() {
 func (r *reader) transform() (m matrix, ok bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return m, ok
 		}
@@ -528,7 +540,11 @@ func (r *reader) glyphs() {
 		}
 	}
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}

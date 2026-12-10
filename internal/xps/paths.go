@@ -185,7 +185,11 @@ func (r *reader) brushValue(v []byte) brush {
 func (r *reader) brushIn(p *pathState) (b brush, ok bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return b, ok
 		}
@@ -249,7 +253,11 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 		b.viewbox, b.viewport, b.boxed = box, port, true
 	}
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return b, true
 		}
@@ -723,7 +731,11 @@ func (r *reader) path() {
 	}
 	r.pathLevel++
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -794,7 +806,11 @@ func (r *reader) path() {
 func (r *reader) geometryIn(g *geometry, follow bool) {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -825,7 +841,11 @@ func (r *reader) geometry(g *geometry, follow bool) {
 		abbreviated = append(abbreviated, v...)
 	}
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -862,7 +882,11 @@ func (r *reader) figure(f *figures) {
 	}
 	var pts []float64
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			break
 		}
@@ -938,7 +962,11 @@ func parsePoints(v []byte, dst []float64) ([]float64, bool) {
 func (r *reader) resources() {
 	s := r.s
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -967,7 +995,11 @@ func (r *reader) dictionary() {
 	}
 	var key []byte
 	for d := s.Depth(); ; {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
 			return
 		}
@@ -1046,7 +1078,11 @@ func (r *reader) remoteDictionary(target string, at int64) {
 	r.s, r.name = sc, part
 	r.open++
 	for {
-		k := r.next()
+		inv := r.s.Stats.InvalidUTF8
+		k := r.s.Next()
+		if k > xmlscan.Text {
+			k = r.markup(inv)
+		}
 		if k == xmlscan.EOF {
 			break
 		}

@@ -111,6 +111,12 @@ type Document struct {
 	// maxDocuments, whose pages are not read; DocsMissing the number of
 	// those it names that the package does not have.
 	DocsCut, DocsMissing int
+	// SequenceDamaged is set when the part that lists the documents of
+	// the sequence breaks off, and DocsDamaged is the number of fixed
+	// documents whose lists of pages break off or cannot be read at all:
+	// the documents and the pages listed before the damage are read.
+	SequenceDamaged bool
+	DocsDamaged     int
 	// RelsCut is the number of fixed documents whose relationships the
 	// limit on decompressed bytes cut, and RelsDamaged the number whose
 	// relationships break off: the relationships before the cut or the
@@ -129,6 +135,8 @@ type Document struct {
 	rest atomic.Int64
 	// Docs are the fixed documents of the sequence, in order.
 	Docs []Doc
+	// docIndex is the first document of each FixedDocument part (pageOf).
+	docIndex map[string]int
 	// targets are the names that the documents list as addressable, each
 	// with the page it is on: by the document and the name.
 	targets map[target]int32
@@ -159,7 +167,7 @@ type Document struct {
 
 	// What the signature definitions say, read once: by page.
 	intentsOnce    sync.Once
-	intents        map[int][]string
+	intents        map[int][]Intent
 	intentsCut     bool
 	intentsDamaged bool
 	intentsSpent   bool
@@ -201,7 +209,8 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	// together (PageInfo.Decoded, Fonts): a document is then cut at the
 	// same page for any number of workers. The package bounds what is
 	// read to open it: its table of content types, its relationships,
-	// the lists of its documents and pages. What belongs to no page and
+	// the lists of its documents and pages, which the limit does not cut
+	// but refuses whole. What belongs to no page and
 	// is read after that is counted against what it left (rest).
 	pkg, err := opc.Open(r, size, opc.Limits{MaxDecodedBytes: lim.MaxDecodedBytes, MaxMembers: maxMembers})
 	if err != nil {
@@ -241,18 +250,33 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		return nil, fmt.Errorf("%w: the package names %q as its document and has no such part", gofastcore.ErrMalformed, pkg.Label(start))
 	}
 	var s xmlscan.Scanner
-	docs, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
+	// What of the lists of documents and of pages stands before damage
+	// is read, the damage counted; the first damage is the error of a
+	// document of which nothing can be read.
+	docs, damage, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
 	if err != nil {
 		return nil, err
 	}
+	d.SequenceDamaged = damage != nil
+	d.docIndex = make(map[string]int, len(docs))
 	for i, doc := range docs {
 		d.Docs = append(d.Docs, Doc{Part: doc})
+		if _, ok := d.docIndex[doc]; !ok {
+			d.docIndex[doc] = i
+		}
 		if !pkg.Has(doc) {
 			d.DocsMissing++ // a document that is not there has no pages
 			continue
 		}
-		if err := d.document(&s, i); err != nil {
+		bad, err := d.document(&s, i)
+		if err != nil {
 			return nil, err
+		}
+		if bad != nil {
+			d.DocsDamaged++
+			if damage == nil {
+				damage = bad
+			}
 		}
 		// The structure the document declares, its outline, and its
 		// signature definitions: what its relationships name before a cut
@@ -282,6 +306,9 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		}
 	}
 	if len(d.Pages) == 0 {
+		if damage != nil {
+			return nil, damage
+		}
 		return nil, fmt.Errorf("%w: the document has no pages", gofastcore.ErrMalformed)
 	}
 	// From here on the package bounds nothing. Its count is one for all
@@ -306,15 +333,17 @@ func partError(what string, err error) error {
 
 // sources reads the part name, whose root element is root, and returns
 // the parts that the Source attributes of its elements item name, at
-// most room of them; the rest are counted in cut.
-func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int, cut *int) ([]string, error) {
+// most room of them; the rest are counted in cut. When the part breaks
+// off, those named before the damage are returned, with the damage. err
+// is that of a part that is not read at all, or is cut by the limit on
+// decompressed bytes.
+func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int, cut *int) (out []string, damage, err error) {
 	closer, err := d.pkg.Scan(name, s, &scanOptions)
 	if err != nil {
-		return nil, partError(d.pkg.Label(name), err)
+		return nil, nil, partError(d.pkg.Label(name), err)
 	}
 	defer closer.Close()
 	defer d.noteCuts(s)
-	var out []string
 	for {
 		k := d.next(s, name)
 		if k == xmlscan.EOF {
@@ -324,7 +353,7 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 			continue
 		}
 		if s.Depth() == 1 && !s.Is(spFixed, root) {
-			return nil, fmt.Errorf("%w: %s is not a %s", gofastcore.ErrMalformed, d.pkg.Label(name), root)
+			return nil, nil, fmt.Errorf("%w: %s is not a %s", gofastcore.ErrMalformed, d.pkg.Label(name), root)
 		}
 		if !s.Is(spFixed, item) {
 			continue
@@ -341,19 +370,26 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 		}
 		out = append(out, opc.Resolve(name, string(src)))
 	}
-	if err := s.Err(); err != nil {
-		return nil, partError(d.pkg.Label(name), err)
+	if err := s.Err(); limitCut(err) {
+		return nil, nil, partError(d.pkg.Label(name), err)
+	} else if err != nil {
+		return out, partError(d.pkg.Label(name), err), nil
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // document reads the FixedDocument part of document i: its pages, and
-// the names it lists as addressable on each.
-func (d *Document) document(s *xmlscan.Scanner, i int) error {
+// the names it lists as addressable on each. A part that breaks off
+// gives the pages it lists before the damage, and one that cannot be
+// read or is no FixedDocument none: damage says why. err is that of the
+// limit on decompressed bytes, which ends the reading of the package.
+func (d *Document) document(s *xmlscan.Scanner, i int) (damage, err error) {
 	name := d.Docs[i].Part
 	closer, err := d.pkg.Scan(name, s, &scanOptions)
-	if err != nil {
-		return partError(d.pkg.Label(name), err)
+	if limitCut(err) {
+		return nil, partError(d.pkg.Label(name), err)
+	} else if err != nil {
+		return partError(d.pkg.Label(name), err), nil
 	}
 	defer closer.Close()
 	defer d.noteCuts(s)
@@ -367,7 +403,7 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 			continue
 		}
 		if s.Depth() == 1 && !s.Is(spFixed, "FixedDocument") {
-			return fmt.Errorf("%w: %s is not a FixedDocument", gofastcore.ErrMalformed, d.pkg.Label(name))
+			return fmt.Errorf("%w: %s is not a FixedDocument", gofastcore.ErrMalformed, d.pkg.Label(name)), nil
 		}
 		switch {
 		case s.Is(spFixed, "PageContent"):
@@ -406,10 +442,12 @@ func (d *Document) document(s *xmlscan.Scanner, i int) error {
 			}
 		}
 	}
-	if err := s.Err(); err != nil {
-		return partError(d.pkg.Label(name), err)
+	if err := s.Err(); limitCut(err) {
+		return nil, partError(d.pkg.Label(name), err)
+	} else if err != nil {
+		return partError(d.pkg.Label(name), err), nil
 	}
-	return nil
+	return nil, nil
 }
 
 // Package returns the package of the document.

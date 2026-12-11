@@ -22,6 +22,10 @@ var propOptions = xmlscan.Options{Spaces: propSpaces, Markup: true}
 // maxPropertyBytes bounds the value of one core property.
 const maxPropertyBytes = 64 << 10
 
+// MaxPropertyBytes is the length in bytes past which a core property is
+// cut.
+const MaxPropertyBytes = maxPropertyBytes
+
 // Properties are the core properties of the package (OPC), as written.
 type Properties struct {
 	Title, Creator, Subject, Keywords, Language string

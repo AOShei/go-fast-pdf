@@ -42,14 +42,35 @@ type OutlineEntry struct {
 	Page int
 }
 
+// MaxTitle is the length in bytes past which a title of the outline is
+// cut.
+const MaxTitle = maxTitle
+
+// MaxOutlineLevel is the deepest level of an entry of the outline.
+const MaxOutlineLevel = maxOutlineLevel
+
+// OutlineInfo is what reading the outline found.
+type OutlineInfo struct {
+	Entries []OutlineEntry
+	// Cut is set when the titles take more than the limit given to
+	// Outline, and Many when there are more entries than are read.
+	// Damaged is set when a structure part breaks off, and Spent when
+	// the limit on decompressed bytes cuts one; what stands before the
+	// damage or the cut is read.
+	Cut, Many, Damaged, Spent bool
+	// TitlesCut is the number of titles longer than MaxTitle, each cut
+	// there, and Levels the number of entries whose OutlineLevel is not
+	// a whole number from 1 to MaxOutlineLevel: one above it is read as
+	// MaxOutlineLevel, a fraction as the whole number below it, and
+	// anything else as 1.
+	TitlesCut, Levels int
+}
+
 // Outline reads the outlines of the fixed documents, in their order,
-// until the titles take more than limit bytes: cut is set when they do,
-// and many when there are more entries than are read. damaged is set
-// when a structure part breaks off, and spent when the limit on
-// decompressed bytes cuts one; what stands before the damage or the cut
-// is read.
-func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, damaged, spent bool) {
+// until the titles take more than limit bytes.
+func (d *Document) Outline(limit int64) (o OutlineInfo) {
 	var s xmlscan.Scanner
+	entries, cut, many, damaged, spent := &o.Entries, &o.Cut, &o.Many, &o.Damaged, &o.Spent
 	for i := range d.Docs {
 		name := d.Docs[i].Structure
 		if name == "" {
@@ -58,13 +79,13 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 		closer, err := d.scanRest(name, &s, &structureOptions)
 		if err != nil {
 			if limitCut(err) {
-				spent = true
+				*spent = true
 			} else {
-				damaged = true
+				*damaged = true
 			}
 			continue
 		}
-		for !cut && !many {
+		for !*cut && !*many {
 			k := d.next(&s, name)
 			if k == xmlscan.EOF {
 				break
@@ -72,40 +93,53 @@ func (d *Document) Outline(limit int64) (entries []OutlineEntry, cut, many, dama
 			if k != xmlscan.Start || !s.Is(spStructure, "OutlineEntry") {
 				continue
 			}
-			if len(entries) >= maxOutline {
-				many = true
+			if len(*entries) >= maxOutline {
+				*many = true
 				break
 			}
 			e := OutlineEntry{Level: 1}
 			if v, ok := s.Attr(xmlscan.NoSpace, "OutlineLevel"); ok {
-				if n, good := parseNumber(v); good && n >= 1 {
-					e.Level = int(min(n, maxOutlineLevel))
+				// The level the entry states, which it keeps when it is
+				// one; the nearest that is one otherwise, and said.
+				n, good := parseNumber(v)
+				switch {
+				case !good || n < 1:
+				case n > maxOutlineLevel:
+					e.Level = maxOutlineLevel
+				default:
+					e.Level = int(n)
+				}
+				if !good || float64(e.Level) != n {
+					o.Levels++
 				}
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "Description"); ok {
+				if len(v) > maxTitle {
+					o.TitlesCut++
+				}
 				e.Title = string(charset.CutUTF8(v, maxTitle))
 			}
 			if limit -= int64(len(e.Title)); limit < 0 {
-				cut = true
+				*cut = true
 				break
 			}
 			if v, ok := s.Attr(xmlscan.NoSpace, "OutlineTarget"); ok {
 				e.Page = d.pageOf(string(v), name, i) + 1
 			}
-			entries = append(entries, e)
+			*entries = append(*entries, e)
 		}
 		if err := s.Err(); limitCut(err) {
-			spent = true
+			*spent = true
 		} else if err != nil {
-			damaged = true
+			*damaged = true
 		}
 		d.noteRefs(&s)
 		closer.Close()
-		if cut || many {
+		if *cut || *many {
 			break
 		}
 	}
-	return entries, cut, many, damaged, spent
+	return o
 }
 
 // pageOf returns the index of the page that an address inside the
@@ -134,17 +168,13 @@ func (d *Document) pageOf(address, from string, doc int) int {
 		return -1
 	}
 	if path != "" {
-		part := opc.Resolve(from, path)
-		doc = -1
-		for k := range d.Docs {
-			if d.Docs[k].Part == part {
-				doc = k
-				break
-			}
-		}
-		if doc < 0 {
+		// The documents by their parts, not each looked at for every
+		// address: a sequence may name 65,536.
+		k, ok := d.docIndex[opc.Resolve(from, path)]
+		if !ok {
 			return -1
 		}
+		doc = k
 	}
 	if p, ok := d.targets[target{doc, frag}]; ok {
 		return int(p)
@@ -179,6 +209,17 @@ const (
 	maxIntentBytes = 1 << 20
 )
 
+// Intent is what a signature definition says its signature is to mean.
+type Intent struct {
+	Text string
+	// X and Y are where its SpotLocation says the signature goes on the
+	// page, the left and the top of the spot in points from the top left
+	// of the page, when Spot is set: the location names a page of the
+	// document and states StartX and StartY as numbers.
+	X, Y float64
+	Spot bool
+}
+
 // Intents returns what the signature definitions say the signatures
 // asked for on the page with index page are to mean, in the order of
 // the definitions. A definition that names no page of the document is
@@ -186,7 +227,7 @@ const (
 // more definitions, or more text, than are read, damaged when a part of
 // them breaks off, and spent when the limit on decompressed bytes cuts
 // one.
-func (d *Document) Intents(page int) (intents []string, cut, damaged, spent bool) {
+func (d *Document) Intents(page int) (intents []Intent, cut, damaged, spent bool) {
 	d.intentsOnce.Do(d.readIntents)
 	return d.intents[page], d.intentsCut, d.intentsDamaged, d.intentsSpent
 }
@@ -194,19 +235,33 @@ func (d *Document) Intents(page int) (intents []string, cut, damaged, spent bool
 func (d *Document) readIntents() {
 	var s xmlscan.Scanner
 	count, room := 0, maxIntentBytes
+	// The first page of each document, and of each page part, found once:
+	// not each page looked at for every definition and location, of which
+	// a part may hold any number.
+	var first []int
+	var pageOf map[string]int
 	for i := range d.Docs {
 		name := d.Docs[i].Signatures
 		if name == "" {
 			continue
 		}
-		first := -1 // the first page of the document
-		for k := range d.Pages {
-			if d.Pages[k].Doc == i {
-				first = k
-				break
+		if first == nil {
+			first = make([]int, len(d.Docs))
+			for k := range first {
+				first[k] = -1
+			}
+			pageOf = make(map[string]int, len(d.Pages))
+			for k := range d.Pages {
+				p := &d.Pages[k]
+				if first[p.Doc] < 0 {
+					first[p.Doc] = k
+				}
+				if _, ok := pageOf[p.Part]; !ok {
+					pageOf[p.Part] = k
+				}
 			}
 		}
-		if first < 0 {
+		if first[i] < 0 {
 			continue
 		}
 		closer, err := d.scanRest(name, &s, &signatureOptions)
@@ -218,7 +273,8 @@ func (d *Document) readIntents() {
 			}
 			continue
 		}
-		page := first
+		page := first[i]
+		var spot Intent
 		var buf []byte
 		for {
 			k := d.next(&s, name)
@@ -230,15 +286,14 @@ func (d *Document) readIntents() {
 			}
 			switch string(s.Local()) {
 			case "SignatureDefinition":
-				page = first
+				page, spot = first[i], Intent{}
 			case "SpotLocation":
 				if v, ok := s.Attr(xmlscan.NoSpace, "PageURI"); ok {
-					part := opc.Resolve(name, string(v))
-					for k := range d.Pages {
-						if d.Pages[k].Part == part {
-							page = k
-							break
-						}
+					if k, ok := pageOf[opc.Resolve(name, string(v))]; ok {
+						page = k
+						x, okX := parseNumber(attrValue(&s, "StartX"))
+						y, okY := parseNumber(attrValue(&s, "StartY"))
+						spot = Intent{X: x * unit, Y: y * unit, Spot: okX && okY}
 					}
 				}
 			case "Intent":
@@ -254,9 +309,10 @@ func (d *Document) readIntents() {
 				count++
 				room -= len(text)
 				if d.intents == nil {
-					d.intents = map[int][]string{}
+					d.intents = map[int][]Intent{}
 				}
-				d.intents[page] = append(d.intents[page], text)
+				spot.Text = text
+				d.intents[page] = append(d.intents[page], spot)
 			}
 		}
 		if err := s.Err(); limitCut(err) {
@@ -267,4 +323,11 @@ func (d *Document) readIntents() {
 		d.noteRefs(&s)
 		closer.Close()
 	}
+}
+
+// attrValue returns the value of an attribute of no namespace of the
+// current element, nil for none.
+func attrValue(s *xmlscan.Scanner, name string) []byte {
+	v, _ := s.Attr(xmlscan.NoSpace, name)
+	return v
 }

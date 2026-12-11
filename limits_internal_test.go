@@ -359,7 +359,9 @@ func TestLimitDocument(t *testing.T) {
 		fmt.Fprintf(&scripts, "(s%05d) %d 0 R ", i, js)
 		fmt.Fprintf(&files, "(f%05d) %d 0 R ", i, spec)
 	}
-	fields := strings.Repeat(fmt.Sprintf("%d 0 R ", field), maxFields+1)
+	// Fields of their own: one field named 65,537 times is one field,
+	// and the walk of the form meets it once.
+	fields := fmt.Sprintf("%d 0 R ", field) + strings.Repeat("<< /FT /Tx /T (f) >> ", maxFields)
 	catalog(b, fmt.Sprintf("/Names << /JavaScript << /Names [%s] >> /EmbeddedFiles << /Names [%s] >> >> /AcroForm << /Fields [%s] >>",
 		scripts.String(), files.String(), fields))
 	doc := limitsDoc(t, &Extractor{}, b.Bytes(), stored)

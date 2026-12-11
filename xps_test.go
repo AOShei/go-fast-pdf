@@ -9,8 +9,10 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
@@ -381,20 +383,131 @@ func TestXPSLigatures(t *testing.T) {
 	}
 }
 
-// TestXPSDepth: Canvas elements nested beyond the bound are not read,
-// and the page says so; what is around them is read.
+// TestXPSDepth: Canvas elements nested beyond the bound on those read as
+// such (255) are read as part of the 255th: the text of their Glyphs is
+// read, placed as the 255th places what it holds, and the page says how
+// many were read so; what is around them is read. Before, what they held
+// was not read. Past the scanner's bound (512 elements) as well: before,
+// the page was said to be damaged there, and the rest of it was lost.
 func TestXPSDepth(t *testing.T) {
 	g := xpstest.Glyphs
-	body := g(96, 100, 16, "Before the canvases.", "") + strings.Repeat("<Canvas>", 300) + g(96, 200, 16, "Too deep.", "") + strings.Repeat("</Canvas>", 300) + g(96, 300, 16, "After them.", "")
-	doc := xpsDoc(t, nil, body)
-	wantBlocks(t, &doc.Parts[0], "paragraph: Before the canvases.", "paragraph: After them.")
-	if !xpsWarned(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded) {
-		t.Errorf("warnings: %v", doc.Parts[0].Warnings)
+	deep := func(n int) string {
+		return fmt.Sprintf("the page nests Canvas elements and visuals of brushes more than 255 deep, or alternate content more than 256: %d elements nested deeper were each read, with all they hold, "+
+			"as the text of their Glyphs, placed as the element around them places what it holds; the transforms, clips, opacity, names and links of the elements in them were not applied, "+
+			"their paths and resources not read, their alternate content read by its fallback", n)
+	}
+	limits := func(doc *gofastcore.Document) []string {
+		var out []string
+		for _, w := range doc.AllWarnings() {
+			if w.Code == gofastcore.WarnLimitExceeded {
+				out = append(out, w.Message)
+			}
+			if w.Code == gofastcore.WarnInputStreamDamaged {
+				t.Errorf("%s: %s", w.Code, w.Message)
+			}
+		}
+		return out
+	}
+	for _, n := range []int{300, 600, 100000} {
+		body := g(96, 100, 16, "Before the canvases.", "") + strings.Repeat(`<Canvas RenderTransform="1,0,0,1,0,0">`, n) + g(96, 200, 16, "Too deep.", "") +
+			strings.Repeat(`<Canvas><Canvas.Resources><ResourceDictionary/></Canvas.Resources>`, 2) + g(96, 300, 16, "Deeper still.", "") + strings.Repeat("</Canvas>", n+2) + g(96, 400, 16, "After them.", "")
+		doc := xpsDoc(t, nil, body)
+		wantBlocks(t, &doc.Parts[0], "paragraph: Before the canvases.", "paragraph: Too deep.", "paragraph: Deeper still.", "paragraph: After them.")
+		// The reader's: the 256th canvas read as part of the 255th. Then,
+		// past 512, the scanner's: the n+2 canvases are at depths 2 to
+		// n+3 below the page's root, and past 512 it gave those and the
+		// six elements in the two innermost (their resources, their
+		// dictionaries, the two Glyphs).
+		want := []string{deep(1)}
+		if n+3 > 512 {
+			want = append(want, fmt.Sprintf("bounds of the XML scanner reached: %d elements nested too deep read without their end tags matched to their start tags", n+3-512+6))
+		}
+		if got := limits(doc); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("%d canvases: limit.exceeded %q, want %q", n, got, want)
+		}
 	}
 	// Within the bound they are read.
-	body = strings.Repeat("<Canvas>", 200) + g(96, 200, 16, "Deep enough.", "") + strings.Repeat("</Canvas>", 200)
-	doc = xpsDoc(t, nil, body)
+	body := strings.Repeat("<Canvas>", 200) + g(96, 200, 16, "Deep enough.", "") + strings.Repeat("</Canvas>", 200)
+	doc := xpsDoc(t, nil, body)
 	wantBlocks(t, &doc.Parts[0], "paragraph: Deep enough.")
+	if got := limits(doc); len(got) != 0 {
+		t.Errorf("limit.exceeded %q", got)
+	}
+	// Alternate content nested past its bound (256): the fallbacks are
+	// read, the choices passed over.
+	alt := `<Canvas xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+		strings.Repeat(`<mc:AlternateContent><mc:Choice Requires="x">`+g(96, 150, 16, "Chosen.", "")+`</mc:Choice><mc:Fallback>`, 300) +
+		g(96, 200, 16, "Fallen back.", "") + strings.Repeat(`</mc:Fallback></mc:AlternateContent>`, 300) + `</Canvas>`
+	doc = xpsDoc(t, nil, alt)
+	wantBlocks(t, &doc.Parts[0], "paragraph: Fallen back.")
+	if got := limits(doc); len(got) != 2 || got[0] != deep(1) || !strings.HasPrefix(got[1], "bounds of the XML scanner reached: ") {
+		t.Errorf("alternate content: limit.exceeded %q", got)
+	}
+}
+
+// TestXPSDepthHostile: a page nested about a million elements deep, in
+// each of the ways the reader reads elements inside one another (Canvas
+// elements, the visuals of brushes, alternate content), is read in memory
+// that does not grow with the depth and without the reader's recursion
+// growing with it, which would end the process; its text is read.
+func TestXPSDepthHostile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds pages of a million elements")
+	}
+	g := xpstest.Glyphs
+	const elements = 1_000_000
+	mc := `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"`
+	cases := []struct {
+		name, open, close string
+		per               int
+		wrap              func(string) string
+	}{
+		{"canvases", `<Canvas>`, `</Canvas>`, 1, func(b string) string { return b }},
+		// Each brush draws its visual where it stands, at its size: one
+		// that grew it would take it past the numbers a page holds.
+		{"visuals of brushes", `<Path Data="M 0,0 L 10,0 10,10 Z"><Path.Fill><VisualBrush Viewbox="0,0,100,50" Viewport="0,0,100,50"><VisualBrush.Visual><Canvas>`,
+			`</Canvas></VisualBrush.Visual></VisualBrush></Path.Fill></Path>`, 6, func(b string) string { return b }},
+		{"alternate content", `<mc:AlternateContent><mc:Fallback>`, `</mc:Fallback></mc:AlternateContent>`, 2, func(b string) string { return `<Canvas ` + mc + `>` + b + `</Canvas>` }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			levels := elements / c.per
+			body := g(96, 100, 16, "Before them.", "") + c.wrap(strings.Repeat(c.open, levels)+g(96, 200, 16, "Inmost.", "")+strings.Repeat(c.close, levels)) + g(96, 300, 16, "After them.", "")
+			data := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, body)).Bytes()
+			body = ""
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			var doc *gofastcore.Document
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				doc = xpsExtract(t, nil, data)
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Minute):
+				t.Fatalf("not read in 2 minutes")
+			}
+			runtime.ReadMemStats(&after)
+			// All that the reading allocated, garbage too, bounds what it
+			// held at once: under what keeping some 24 bytes for each
+			// level open would take at these depths.
+			const ceiling = 16 << 20
+			alloc := after.TotalAlloc - before.TotalAlloc
+			if alloc > ceiling {
+				t.Errorf("reading it allocated %d MB", alloc>>20)
+			}
+			t.Logf("%d levels, %d KB compressed: %d MB allocated", levels, len(data)>>10, alloc>>20)
+			var text []string
+			for _, b := range doc.Parts[0].Blocks {
+				text = append(text, b.Text)
+			}
+			if got := strings.Join(text, "|"); !strings.Contains(got, "Before them.") || !strings.Contains(got, "Inmost.") || !strings.Contains(got, "After them.") {
+				t.Errorf("text %q", got)
+			}
+		})
+	}
 }
 
 // TestXPSCutArchive: an archive that is cut short is read as far as it
@@ -662,6 +775,12 @@ func xpsSeeds() []string {
 			`<Path Data="M 96,96 L 296,96 L 296,196 L 96,196 Z" AutomationProperties.HelpText="An image"><Path.Fill><ImageBrush ImageSource="/Resources/font.ttf" Viewbox="0,0,1,1" Viewport="0,0,1,1"/></Path.Fill></Path>` +
 			`<Path Stroke="#FF000000" StrokeThickness="2"><Path.Data><PathGeometry><PathFigure StartPoint="1,2" IsClosed="true"><PolyLineSegment Points="3,2 3,9"/><ArcSegment Point="1,2" Size="2,2"/></PathFigure></PathGeometry></Path.Data>` +
 			`<Path.Fill><VisualBrush Viewbox="0,0,100,50" Viewport="96,96,200,100"><VisualBrush.Visual><Canvas>` + g(0, 10, 10, "In a brush.", "") + `</Canvas></VisualBrush.Visual></VisualBrush></Path.Fill></Path>`,
+		// Nesting past the bounds on canvases (255) and alternate content
+		// (256), and the scanner's (512), read without recursion.
+		strings.Repeat(`<Canvas RenderTransform="1,0,0,1,1,1">`, 600) + g(96, 200, 16, "Deep.", "") + `<Path Data="M 0,0 L 1,1"><Path.Fill><VisualBrush><VisualBrush.Visual><Canvas>` +
+			g(0, 10, 10, "In a deep brush.", "") + `</Canvas></VisualBrush.Visual></VisualBrush></Path.Fill></Path>` + strings.Repeat(`</Canvas>`, 600),
+		`<Canvas xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` + strings.Repeat(`<mc:AlternateContent><mc:Choice Requires="x"/><mc:Fallback>`, 300) +
+			g(96, 200, 16, "Fallen back.", "") + strings.Repeat(`</mc:Fallback></mc:AlternateContent>`, 300) + `</Canvas>`,
 	}
 }
 

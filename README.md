@@ -344,6 +344,14 @@ command take one as they take a PDF file. What a file is, is told by its content
   signature definition says its signature is to mean, as a `note`; the core properties as metadata
 - **What the file declares of display** - text with no fill, a fully transparent fill or an opacity of 0
   is `no_ink`; nothing else is looked at
+- **Nesting** - Canvas elements and the visuals of brushes are read as such to 255 inside one another,
+  alternate content to 256; an element nested deeper is read, with all it holds, as the text of its
+  Glyphs, placed as the element around it places what it holds (the transforms, clips, opacity, names
+  and links of the elements in it not applied, its paths and resources not read, its alternate content
+  read by its fallback), and the page says how many (`limit.exceeded`). Elements nested deeper than 512
+  in a page are read as any other, their end tags counted and not matched to their start tags
+  (go-fast-core's `xmlscan` `DeepNames`), and counted in the scanner's `limit.exceeded`. Neither the
+  stack nor the memory a reading takes grows with the depth of the page
 - **Text after the end of the archive** - kept in the stored part (`after_end`), with
   `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup

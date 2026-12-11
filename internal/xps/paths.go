@@ -283,9 +283,12 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 // read once, however often the brush repeats it.
 func (r *reader) visual(b *brush, base matrix) {
 	s, w := r.s, r.w
-	if len(w.stack) == 0 || len(w.stack) >= maxCanvasDepth {
-		r.tooDeep = true
+	if len(w.stack) == 0 {
 		skip(s)
+		return
+	}
+	if len(w.stack) >= maxCanvasDepth {
+		r.flat()
 		return
 	}
 	top := w.stack[len(w.stack)-1]

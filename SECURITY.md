@@ -187,7 +187,8 @@ file holds for one, with these particulars.
   sequence (past them, `limit.exceeded`; one the package does not have, `input.stream_damaged`); 262,144 addressable names;
   fonts (below); 16,384 named resources and 64
   resource dictionaries of other parts for a page, nested 4 deep; Canvas elements and the content of
-  visual brushes nested 256 deep; 16,384 links and 16,384 addressable names of a page, and a link's address of
+  visual brushes read as such nested 256 deep, alternate content 256 deep (an element nested deeper
+  is read without recursion, as the text of its Glyphs, with `limit.exceeded`); 16,384 links and 16,384 addressable names of a page, and a link's address of
   4,096 bytes; of a page's story fragments, 131,072 named elements, a name of 512 bytes and 65,536 table
   cells; 131,072 entries of the outline; 1,024 signature definitions with 1 MiB
   of text; 1 MiB read of one image and 64 MiB of all images together to find their sizes (an image

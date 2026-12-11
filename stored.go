@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -442,26 +443,23 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 		ref  syntax.Value
 		name string
 	}
-	seen := map[int64]bool{}
+	var walk fieldWalk
 	// The names of all the fields, as the data of an XFA form names
 	// them, to tell which of its values the form has already.
 	fieldNames := map[string]bool{}
 	var stack []node
-	push := func(list []syntax.Value, name string) {
-		for i := len(list) - 1; i >= 0; i-- {
-			stack = append(stack, node{list[i], name})
-		}
+	// push puts the fields of a list of kids on the stack in reverse, so
+	// that they come off it in the list's order.
+	push := func(list syntax.Value, name string) bool {
+		from := len(stack)
+		has := walk.kids(f, list, func(v syntax.Value) { stack = append(stack, node{v, name}) })
+		slices.Reverse(stack[from:])
+		return has
 	}
-	push(f.Resolve(f.Resolve(catalog.Get("AcroForm")).Get("Fields")).Elems(), "")
+	push(f.Resolve(catalog.Get("AcroForm")).Get("Fields"), "")
 	for n := 0; len(stack) > 0 && n < maxFields; n++ {
 		at := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if num := file.RefNumber(at.ref); num != 0 {
-			if seen[num] {
-				continue
-			}
-			seen[num] = true
-		}
 		field := f.Resolve(at.ref)
 		if !field.IsDict() {
 			continue
@@ -472,8 +470,7 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 				name = strings.TrimPrefix(name+"."+own, ".")
 			}
 		}
-		if kids := f.Resolve(field.Get("Kids")).Elems(); len(kids) > 0 {
-			push(kids, name)
+		if push(field.Get("Kids"), name) {
 			continue
 		}
 		fieldNames[xfaName(name)] = true

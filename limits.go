@@ -61,6 +61,8 @@ var (
 	boundXMLTags     = &file.Bound{Key: "xml tags", Message: func(n, _ int64) string { return (&xmlscan.Stats{TagsCut: int(n)}).CutMessage() }}
 	boundXMLPIs      = &file.Bound{Key: "xml processing instructions", Message: func(n, _ int64) string { return (&xmlscan.Stats{PIsCut: int(n)}).CutMessage() }}
 	boundXMLRefs     = &file.Bound{Key: "xml references", Message: func(n, _ int64) string { return (&xmlscan.Stats{RefsCut: int(n)}).CutMessage() }}
+	boundXMLDeep     = &file.Bound{Key: "xml deep names", Message: func(n, _ int64) string { return (&xmlscan.Stats{DeepNamed: int(n)}).CutMessage() }}
+	boundXMLDeepNS   = &file.Bound{Key: "xml deep bindings", Message: func(n, _ int64) string { return (&xmlscan.Stats{DeepBindings: int(n)}).CutMessage() }}
 	boundXFAPieces   = &file.Bound{Key: "xfa pieces", Message: file.PastMessage("pieces of text of one field of the XFA form's data", "pieces", maxXFAPieces)}
 	boundXFADepth    = &file.Bound{Key: "xfa levels", Message: file.MoreMessage("the XFA form's data", "levels", maxXFADepth)}
 
@@ -157,6 +159,8 @@ var xmlScanCuts = []struct {
 	{boundXMLTags, func(st *xmlscan.Stats) int { return st.TagsCut }},
 	{boundXMLPIs, func(st *xmlscan.Stats) int { return st.PIsCut }},
 	{boundXMLRefs, func(st *xmlscan.Stats) int { return st.RefsCut }},
+	{boundXMLDeep, func(st *xmlscan.Stats) int { return st.DeepNamed }},
+	{boundXMLDeepNS, func(st *xmlscan.Stats) int { return st.DeepBindings }},
 }
 
 // cutFunc counts what a bound left out; id, when it is not "", names

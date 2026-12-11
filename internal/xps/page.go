@@ -25,9 +25,15 @@ const WarnFontUnreadable = "xps.font_unreadable"
 
 // Bounds on what one page may hold.
 const (
-	// maxCanvasDepth bounds the nesting of Canvas elements that is
-	// followed; what is nested deeper is not read.
+	// maxCanvasDepth bounds the nesting of Canvas elements, and of the
+	// visuals of brushes, read as such: what is nested deeper is read
+	// without them (flat).
 	maxCanvasDepth = 256
+	// maxAltDepth bounds the nesting of alternate content read as such:
+	// what is nested deeper is read without it (flat). Each is two
+	// elements, so that a page nested no deeper than the scanner's bound
+	// reads as it did before the bound.
+	maxAltDepth = xmlscan.DefaultMaxDepth / 2
 	// unit takes the units of a page, 1/96 inch, to points.
 	unit = 72.0 / 96.0
 	// maxCoord bounds the numbers of a page: no page is a billion units
@@ -249,7 +255,11 @@ type reader struct {
 	// visual of the brush of another.
 	pathLevel int
 
-	fontMissing, tooDeep, resourcesCut, damaged bool
+	fontMissing, resourcesCut, damaged bool
+
+	// alts is how many AlternateContent elements are open; deep counts
+	// the elements nested past the bounds, read by flat.
+	alts, deep int
 
 	// external is what goes to PageInfo.External, and seen its places.
 	external []Place
@@ -303,7 +313,7 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 	// What the page declares of its elements, before they are read.
 	marks, marksDamaged, relsDamaged := d.marks(name, &w.s, info)
 	info.Marks, w.marks = marks, marks
-	closer, err := d.scan(name, &w.s, &scanOptions, info)
+	closer, err := d.scan(name, &w.s, &pageOptions, info)
 	if err != nil {
 		if errors.Is(err, opc.ErrNotFound) {
 			return fmt.Errorf("%w: the document names a page %q that the package does not have", gofastcore.ErrMalformed, d.pkg.Label(name))
@@ -367,9 +377,11 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 			fmt.Sprintf("the markup of the page is damaged at byte %d; what follows it is not read", s.Offset()))
 	}
 	info.External = r.external
-	if r.tooDeep {
+	if r.deep > 0 {
 		fx.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
-			fmt.Sprintf("the page nests Canvas elements more than %d deep; what is nested deeper is not read", maxCanvasDepth-1))
+			fmt.Sprintf("the page nests Canvas elements and visuals of brushes more than %d deep, or alternate content more than %d: %d elements nested deeper were each read, with all they hold, "+
+				"as the text of their Glyphs, placed as the element around them places what it holds; the transforms, clips, opacity, names and links of the elements in them were not applied, "+
+				"their paths and resources not read, their alternate content read by its fallback", maxCanvasDepth-1, maxAltDepth, r.deep))
 	}
 	if r.resourcesCut {
 		fx.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
@@ -449,6 +461,12 @@ func (r *reader) content() {
 // choices are for readers of a version of the format this one does not
 // know.
 func (r *reader) alternate() {
+	if r.alts >= maxAltDepth {
+		r.flat()
+		return
+	}
+	r.alts++
+	defer func() { r.alts-- }()
 	s := r.s
 	for d := s.Depth(); ; {
 		inv := r.s.Stats.InvalidUTF8
@@ -474,8 +492,7 @@ func (r *reader) alternate() {
 func (r *reader) canvas() {
 	s, w := r.s, r.w
 	if len(w.stack) >= maxCanvasDepth {
-		r.tooDeep = true
-		skip(s)
+		r.flat()
 		return
 	}
 	top := w.stack[len(w.stack)-1]
@@ -1254,4 +1271,53 @@ func transparent(v []byte) bool {
 		}
 	}
 	return false
+}
+
+// flat reads the element whose start tag is current, nested past
+// maxCanvasDepth or maxAltDepth, to its end without recursion: the text
+// of each Glyphs element in it, at any depth, is read as any is, placed
+// as the Canvas around the bound places what it holds. What is in it is
+// not read as such: the transforms, clips, opacity, names and links of
+// its canvases and brushes are not applied, its paths draw nothing and
+// its resources are not read; of its alternate content the choices are
+// passed over and the fallbacks read.
+func (r *reader) flat() {
+	s := r.s
+	r.deep++
+	d := s.Depth()
+	for !r.fx.Full() {
+		k := r.next()
+		if k == xmlscan.EOF || k == xmlscan.End && s.Depth() < d {
+			return
+		}
+		if k != xmlscan.Start {
+			continue
+		}
+		switch {
+		case s.Is(spFixed, "Glyphs"):
+			r.glyphs()
+		case s.Is(spCompat, "AlternateContent"), s.Is(spCompat, "Fallback"):
+		case s.Space() == spCompat:
+			skip(s)
+		case s.Space() != spFixed:
+			skip(s)
+		default:
+			// A property element that holds no text: a resource
+			// dictionary, a transform, a clip, an opacity mask, a
+			// path's geometry. Every other is read through: a brush's
+			// visual holds Glyphs.
+			if i := bytes.IndexByte(s.Local(), '.'); i >= 0 {
+				switch string(s.Local()[i+1:]) {
+				case "Resources", "RenderTransform", "Clip", "OpacityMask", "Data", "Transform":
+					skip(s)
+				}
+			}
+		}
+	}
+	// The page takes no more: what is left of the element is passed over.
+	for s.Depth() >= d {
+		if r.next() == xmlscan.EOF {
+			return
+		}
+	}
 }

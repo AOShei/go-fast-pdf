@@ -447,9 +447,10 @@ func TestXPSDepth(t *testing.T) {
 
 // TestXPSDepthHostile: a page nested about a million elements deep, in
 // each of the ways the reader reads elements inside one another (Canvas
-// elements, the visuals of brushes, alternate content), is read in memory
-// that does not grow with the depth and without the reader's recursion
-// growing with it, which would end the process; its text is read.
+// elements, the visuals of brushes, alternate content), and a resource
+// dictionary of a part of its own nested so, are read in memory that does
+// not grow with the depth and without the reader's recursion growing
+// with it, which would end the process; their text is read.
 func TestXPSDepthHostile(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds pages of a million elements")
@@ -468,13 +469,27 @@ func TestXPSDepthHostile(t *testing.T) {
 		{"visuals of brushes", `<Path Data="M 0,0 L 10,0 10,10 Z"><Path.Fill><VisualBrush Viewbox="0,0,100,50" Viewport="0,0,100,50"><VisualBrush.Visual><Canvas>`,
 			`</Canvas></VisualBrush.Visual></VisualBrush></Path.Fill></Path>`, 6, func(b string) string { return b }},
 		{"alternate content", `<mc:AlternateContent><mc:Fallback>`, `</mc:Fallback></mc:AlternateContent>`, 2, func(b string) string { return `<Canvas ` + mc + `>` + b + `</Canvas>` }},
+		// A dictionary is the part's root: the brush in it draws its
+		// visual where the dictionary stands, before the page's text.
+		{"a resource dictionary of its own", `<Canvas>`, `</Canvas>`, 1, func(b string) string {
+			return `<ResourceDictionary xmlns="` + xpstest.XPS + `" xmlns:x="` + xpstest.XPS + `/resourcedictionary-key">` +
+				`<VisualBrush x:Key="b" Viewbox="0,0,100,50" Viewport="0,0,100,50"><VisualBrush.Visual><Canvas>` + b +
+				`</Canvas></VisualBrush.Visual></VisualBrush></ResourceDictionary>`
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			levels := elements / c.per
-			body := g(96, 100, 16, "Before them.", "") + c.wrap(strings.Repeat(c.open, levels)+g(96, 200, 16, "Inmost.", "")+strings.Repeat(c.close, levels)) + g(96, 300, 16, "After them.", "")
-			data := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, body)).Bytes()
-			body = ""
+			inner := c.wrap(strings.Repeat(c.open, levels) + g(96, 200, 16, "Inmost.", "") + strings.Repeat(c.close, levels))
+			body := g(96, 100, 16, "Before them.", "") + inner + g(96, 300, 16, "After them.", "")
+			pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, body))
+			if strings.HasPrefix(inner, "<ResourceDictionary") {
+				// A part of its own, which the page names.
+				body = `<FixedPage.Resources><ResourceDictionary Source="/Resources/deep.dict"/></FixedPage.Resources>` + g(96, 100, 16, "Before them.", "") + g(96, 300, 16, "After them.", "")
+				pkg = xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, body)).Add("Resources/deep.dict", []byte(inner))
+			}
+			data := pkg.Bytes()
+			body, inner = "", ""
 			runtime.GC()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
@@ -507,6 +522,57 @@ func TestXPSDepthHostile(t *testing.T) {
 				t.Errorf("text %q", got)
 			}
 		})
+	}
+}
+
+// TestXPSDepthRemoteDictionary: a resource dictionary of a part of its
+// own is read as the page is: the visual of a brush in it nested past
+// the bound on canvases read as such (255) is read as part of the 255th,
+// and past the scanner's bound (512 elements) it is read to its end.
+// Before, the dictionary was said to be damaged at the scanner's bound,
+// and what it held from there on was lost.
+func TestXPSDepthRemoteDictionary(t *testing.T) {
+	g := xpstest.Glyphs
+	deep := func(n int) string {
+		return fmt.Sprintf("the page nests Canvas elements and visuals of brushes more than 255 deep, or alternate content more than 256: %d elements nested deeper were each read, with all they hold, "+
+			"as the text of their Glyphs, placed as the element around them places what it holds; the transforms, clips, opacity, names and links of the elements in them were not applied, "+
+			"their paths and resources not read, their alternate content read by its fallback", n)
+	}
+	brush := func(key, open, inner, close string) string {
+		return `<VisualBrush x:Key="` + key + `" Viewbox="0,0,100,50" Viewport="96,96,200,100"><VisualBrush.Visual><Canvas>` +
+			open + inner + close + `</Canvas></VisualBrush.Visual></VisualBrush>`
+	}
+	for _, n := range []int{300, 600, 100000} {
+		dict := `<ResourceDictionary xmlns="` + xpstest.XPS + `" xmlns:x="` + xpstest.XPS + `/resourcedictionary-key">` +
+			brush("deep", strings.Repeat(`<Canvas RenderTransform="1,0,0,1,0,0">`, n), g(0, 10, 10, "Too deep.", ""), strings.Repeat(`</Canvas>`, n)) +
+			brush("after", "", g(0, 30, 10, "After it.", ""), "") +
+			`</ResourceDictionary>`
+		page := xpstest.Page(xpstest.XPS, 816, 1056, `<FixedPage.Resources><ResourceDictionary Source="/Resources/deep.dict"/></FixedPage.Resources>`+
+			g(96, 400, 16, "The page.", ""))
+		doc := xpsExtract(t, nil, xpstest.Document(xpstest.XPS, page).Add("Resources/deep.dict", []byte(dict)).Bytes())
+		wantBlocks(t, &doc.Parts[0], "paragraph: Too deep.", "paragraph: After it.", "paragraph: The page.")
+		// The reader's: the 255th canvas of the brush's visual is its
+		// root canvas and 254 of the n; then the rest of the n, read as
+		// part of it, is one element. Past 512, the scanner's: the n
+		// canvases are at depths 5 to n+4 of the part (below the
+		// dictionary, the brush, its visual and its root canvas), and
+		// past 512 it gave those and the Glyphs in the innermost.
+		want := []string{deep(1)}
+		if n+4 > 512 {
+			want = append(want, fmt.Sprintf("bounds of the XML scanner reached: %d elements nested too deep read without their end tags matched to their start tags", n+4-512+1))
+		}
+		var got []string
+		for _, w := range doc.AllWarnings() {
+			switch w.Code {
+			case gofastcore.WarnLimitExceeded:
+				got = append(got, w.Message)
+			case gofastcore.WarnInputStreamDamaged:
+				t.Errorf("%d canvases: %s: %s", n, w.Code, w.Message)
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("%d canvases: limit.exceeded %q, want %q", n, got, want)
+		}
 	}
 }
 
@@ -797,23 +863,63 @@ func FuzzXPSPage(f *testing.F) {
 		pkg := xpstest.Document(xpstest.XPS, page, page, xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "A page that is whole.", "")))
 		pkg.Store = true
 		pkg.Add(xpstest.FontName, font)
-		data := pkg.Bytes()
-		spans := len(page)%2 == 1
-		one, err := extractBytes(data, extractOpts{Images: true, Spans: spans})
-		if errors.Is(err, errContract) {
-			t.Fatal(err)
-		}
-		if err != nil {
-			t.Fatalf("a page ended the document: %v", err)
-		}
-		many, err := extractBytes(data, extractOpts{Images: true, Workers: 4, Spans: spans})
-		if err != nil {
-			t.Fatalf("with 4 workers: %v", err)
-		}
-		if diff := sameDocument(one.Doc, many.Doc); diff != "" {
-			t.Fatalf("1 worker and 4 workers: %s", diff)
-		}
+		xpsFuzzRead(t, pkg.Bytes(), len(page)%2 == 1)
 	})
+}
+
+// FuzzXPSDictionary: a resource dictionary of a part of its own, which
+// two pages draw on, whatever it holds, keeps the contract of the shared
+// model, does not end the document and reads the same with one worker
+// and with four.
+func FuzzXPSDictionary(f *testing.F) {
+	g := xpstest.Glyphs
+	open := `<ResourceDictionary xmlns="` + xpstest.XPS + `" xmlns:x="` + xpstest.XPS + `/resourcedictionary-key">`
+	brush := func(inner string) string {
+		return `<VisualBrush x:Key="b" Viewbox="0,0,100,50" Viewport="96,96,200,100"><VisualBrush.Visual><Canvas>` + inner + `</Canvas></VisualBrush.Visual></VisualBrush>`
+	}
+	for _, seed := range []string{
+		open + `<SolidColorBrush x:Key="ink" Color="#FF000000"/><PathGeometry x:Key="line" Figures="M 100,200 L 400,200 L 400,201 L 100,201 Z"/>` +
+			`<MatrixTransform x:Key="shift" Matrix="1,0,0,1,0,100"/>` + brush(g(0, 10, 10, "In a brush.", "")) + `</ResourceDictionary>`,
+		open + `<ImageBrush x:Key="pic" ImageSource="http://example.com/a.png" Viewbox="0,0,10,10" Viewport="0,0,10,10"/><ResourceDictionary Source="/Resources/shared.dict"/></ResourceDictionary>`,
+		// Nesting past the bounds on canvases (255) and alternate content
+		// (256), and the scanner's (512), read without recursion.
+		open + brush(strings.Repeat(`<Canvas RenderTransform="1,0,0,1,1,1">`, 600)+g(0, 10, 10, "Deep.", "")+strings.Repeat(`</Canvas>`, 600)) + `</ResourceDictionary>`,
+		open + brush(`<Canvas xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">`+strings.Repeat(`<mc:AlternateContent><mc:Choice Requires="x"/><mc:Fallback>`, 300)+
+			g(0, 10, 10, "Fallen back.", "")+strings.Repeat(`</mc:Fallback></mc:AlternateContent>`, 300)+`</Canvas>`) + `</ResourceDictionary>`,
+	} {
+		f.Add(seed)
+	}
+	font := xpstest.Font(nil)
+	page := xpstest.Page(xpstest.XPS, 816, 1056, `<FixedPage.Resources><ResourceDictionary Source="/Resources/shared.dict"/></FixedPage.Resources>`+
+		`<Path Data="M 96,300 L 296,300 L 296,400 L 96,400 Z" Fill="{StaticResource b}"/>`+g(96, 120, 16, "The text of the page.", ""))
+	f.Fuzz(func(t *testing.T, dict string) {
+		pkg := xpstest.Document(xpstest.XPS, page, page, xpstest.Page(xpstest.XPS, 816, 1056, g(96, 120, 16, "A page that is whole.", "")))
+		pkg.Store = true
+		pkg.Add(xpstest.FontName, font)
+		pkg.Add("Resources/shared.dict", []byte(dict))
+		xpsFuzzRead(t, pkg.Bytes(), len(dict)%2 == 1)
+	})
+}
+
+// xpsFuzzRead reads data, an XPS document of what a fuzz target made,
+// with one worker and with four: it keeps the contract of the shared
+// model, no page ends it, and both read it the same.
+func xpsFuzzRead(t *testing.T, data []byte, spans bool) {
+	t.Helper()
+	one, err := extractBytes(data, extractOpts{Images: true, Spans: spans})
+	if errors.Is(err, errContract) {
+		t.Fatal(err)
+	}
+	if err != nil {
+		t.Fatalf("a page ended the document: %v", err)
+	}
+	many, err := extractBytes(data, extractOpts{Images: true, Workers: 4, Spans: spans})
+	if err != nil {
+		t.Fatalf("with 4 workers: %v", err)
+	}
+	if diff := sameDocument(one.Doc, many.Doc); diff != "" {
+		t.Fatalf("1 worker and 4 workers: %s", diff)
+	}
 }
 
 // TestXPSCorpus reads the XPS files of the shared corpus of the go-fast

@@ -1073,7 +1073,7 @@ func (r *reader) remoteDictionary(target string, at int64) {
 		w.scans = append(w.scans, new(xmlscan.Scanner))
 	}
 	sc := w.scans[r.open]
-	closer, err := r.d.scan(part, sc, &scanOptions, r.info)
+	closer, err := r.d.scan(part, sc, &pageOptions, r.info)
 	if err != nil {
 		return
 	}

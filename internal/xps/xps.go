@@ -57,11 +57,12 @@ var spaces = map[string]xmlscan.Space{nsXPS: spFixed, nsOpenXPS: spFixed,
 // (Scanner.Offset, Place), which the scanner gives without it.
 var scanOptions = xmlscan.Options{Spaces: spaces, Markup: true}
 
-// pageOptions are scanOptions for a page: elements nested deeper than the
-// scanner's bound are given as elements, their end tags counted and not
-// matched to their start tags (xmlscan's DeepNames), so that the text of
-// a Glyphs element in them is read; the reader reads what is nested past
-// its own bounds without recursion (flat).
+// pageOptions are scanOptions for a page and for the resource
+// dictionaries of other parts that it draws on: elements nested deeper
+// than the scanner's bound are given as elements, their end tags counted
+// and not matched to their start tags (xmlscan's DeepNames), so that the
+// text of a Glyphs element in them is read; the reader reads what is
+// nested past its own bounds without recursion (flat).
 var pageOptions = xmlscan.Options{Spaces: spaces, Markup: true, DeepNames: true}
 
 // Bounds on what a package may hold. They are far above what a document

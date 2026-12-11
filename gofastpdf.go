@@ -213,6 +213,9 @@ type pageOut struct {
 	active   actives
 	external places
 	unread   unreads
+	// actions are the objects of the actions, and of the lists of next
+	// actions, already looked at for these places (scanAction).
+	actions map[int64]bool
 	// doctypes are the document type declarations with an internal
 	// subset passed over in the parts read for a page of an XPS document.
 	doctypes doctypePlaces
@@ -603,4 +606,5 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 		part.Warnings = append(part.Warnings, w)
 	}
 	out.scripts = nil
+	out.actions = nil
 }

@@ -1217,9 +1217,24 @@ func streamPlaces(ps *places, page int, streams []extract.ExternalStream) {
 // raw is the action as it is written: a reference gives the place its
 // object number; an action written in the object that holds it (at) is
 // a place of that object.
+//
+// An action object is looked at once for out, however many actions or
+// annotations name it: what it does is the same each time, and a chain
+// that names one object many times (/Next [6 0 R 6 0 R] in object 6, or
+// two actions naming each other twice) would otherwise be walked as
+// often as there are paths through it, twice as often for each level.
+// A list of next actions that is an object of its own is looked at once
+// too: the actions written in it are reached only through it.
 func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, depth int) {
+	if depth > maxActionChain {
+		cutDoc(f, boundActions, 1, 0)
+		return
+	}
+	if !out.firstAction(raw) {
+		return
+	}
 	act := f.Resolve(raw)
-	if !act.IsDict() || depth > maxActionChain {
+	if !act.IsDict() {
 		return
 	}
 	// self is the place of the action itself.
@@ -1297,8 +1312,13 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 	case syntax.Dict:
 		scanAction(f, next, out, at, depth+1)
 	case syntax.Array:
-		for i, n := range f.Resolve(next).List {
+		if !out.firstAction(next) {
+			return
+		}
+		list := f.Resolve(next).List
+		for i, n := range list {
 			if i >= maxActionChain {
+				cutDoc(f, boundActions, int64(len(list)-i), 0)
 				break
 			}
 			scanAction(f, n, out, at, depth+1)
@@ -1306,22 +1326,36 @@ func scanAction(f *file.File, raw syntax.Value, out *pageOut, at *actionHost, de
 	}
 }
 
+// firstAction says whether raw, an action or a list of next actions, is
+// met for the first time by the actions looked at for out. One written
+// in the object that names it has no number of its own, and is reached
+// only through that object: it is always new.
+func (out *pageOut) firstAction(raw syntax.Value) bool {
+	obj := file.RefNumber(raw)
+	if obj == 0 {
+		return true
+	}
+	if out.actions[obj] {
+		return false
+	}
+	if out.actions == nil {
+		out.actions = map[int64]bool{}
+	}
+	out.actions[obj] = true
+	return true
+}
+
 // scanFields looks at the actions of the document's form fields.
 func scanFields(f *file.File, fields syntax.Value, out *pageOut) {
-	seen := map[int64]bool{}
+	var w fieldWalk
 	// A stack of its own: the elements of a parsed array belong to the
 	// file's cache of objects, and pushing onto them would change the
 	// array for everything that reads it later.
-	stack := append([]syntax.Value(nil), f.Resolve(fields).Elems()...)
+	var stack []syntax.Value
+	w.kids(f, fields, func(v syntax.Value) { stack = append(stack, v) })
 	for n := 0; len(stack) > 0 && n < maxFields; n++ {
 		ref := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if num := file.RefNumber(ref); num != 0 {
-			if seen[num] {
-				continue
-			}
-			seen[num] = true
-		}
 		field := f.Resolve(ref)
 		if !field.IsDict() {
 			continue
@@ -1334,9 +1368,70 @@ func scanFields(f *file.File, fields syntax.Value, out *pageOut) {
 			scanAction(f, act, out, at, 0)
 		}
 		scanActions(f, field.Get("AA"), out, at)
-		stack = append(stack, f.Resolve(field.Get("Kids")).Elems()...)
+		w.kids(f, field.Get("Kids"), func(v syntax.Value) { stack = append(stack, v) })
 	}
 	if len(stack) > 0 {
 		cutOnce(f, boundFields, "the form", 1, 0) // read twice: here and for the stored part
 	}
+}
+
+// fieldWalk is the walk down the fields of a form, which meets each
+// field once: a field is put on the walk's stack the first time a list
+// of kids names it, and a list of kids that is an object of its own is
+// read the first time a field names it. A field named again, or a list
+// named again, is passed over before it is put on the stack, so that
+// the stack holds no more than the fields of the file, however often
+// they are named. (Passed over when taken off the stack, a list of many
+// kids that every one of them names was put on it again for each.)
+//
+// A list named again is not read again either to tell whether it is
+// empty: what it held is kept (lists). A file can name one long list
+// from every field, and the cache of parsed objects need not hold it
+// from one field to the next.
+type fieldWalk struct {
+	seen map[int64]bool
+	// lists says, of each list of kids that is an object of its own,
+	// whether it holds anything.
+	lists map[int64]bool
+}
+
+// first says whether v, a field or a list of kids, is met for the
+// first time. One written in the object that names it has no number of
+// its own and is met only through that object: it is always new.
+func (w *fieldWalk) first(v syntax.Value) bool {
+	obj := file.RefNumber(v)
+	if obj == 0 {
+		return true
+	}
+	if w.seen[obj] {
+		return false
+	}
+	if w.seen == nil {
+		w.seen = map[int64]bool{}
+	}
+	w.seen[obj] = true
+	return true
+}
+
+// kids calls push for each field of the list of kids list (or of the
+// form's /Fields) that is met for the first time, in the list's order,
+// and says whether the list holds anything, met before or not.
+func (w *fieldWalk) kids(f *file.File, list syntax.Value, push func(syntax.Value)) bool {
+	obj := file.RefNumber(list)
+	if !w.first(list) {
+		return w.lists[obj]
+	}
+	elems := f.Resolve(list).Elems()
+	if obj != 0 {
+		if w.lists == nil {
+			w.lists = map[int64]bool{}
+		}
+		w.lists[obj] = len(elems) > 0
+	}
+	for _, v := range elems {
+		if w.first(v) {
+			push(v)
+		}
+	}
+	return len(elems) > 0
 }

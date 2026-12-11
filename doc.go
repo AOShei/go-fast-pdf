@@ -144,8 +144,9 @@
 // each entry with the page it points at, by number or by a name the
 // document lists as addressable; the place on the page is not given. A
 // title longer than 64 KiB is cut there, with limit.exceeded, and a level
-// that is not a whole number from 1 to 64 is read as the nearest that is
-// (a fraction as the whole number below it), with input.repaired.
+// that is not a whole number from 1 to 64 is read as 64 when it is above,
+// as the whole number below it when it is a fraction between 1 and 64,
+// and as 1 otherwise, with input.repaired.
 // With Options.Spans, an element that names an address (NavigateUri, on
 // text, on a path or on the Canvas around them) makes the words it
 // covers a link, to the address as written or, for a place of the

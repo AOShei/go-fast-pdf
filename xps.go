@@ -262,8 +262,8 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		if n > 1 {
 			what = fmt.Sprintf("%d outline entries state a level", n)
 		}
-		ws = repaired(ws, fmt.Sprintf("%s that is not a whole number from 1 to %d (OutlineLevel): a level above %d is read as %d, a fraction as the whole number below it, anything else as 1",
-			what, xps.MaxOutlineLevel, xps.MaxOutlineLevel, xps.MaxOutlineLevel))
+		ws = repaired(ws, fmt.Sprintf("%s that is not a whole number from 1 to %d (OutlineLevel): a level above %d is read as %d, a fraction between 1 and %d as the whole number below it, anything else as 1",
+			what, xps.MaxOutlineLevel, xps.MaxOutlineLevel, xps.MaxOutlineLevel, xps.MaxOutlineLevel))
 	}
 	// The relationships of the fixed documents, which name their outline
 	// and their signature definitions: what they name before a cut or

@@ -350,11 +350,13 @@ command take one as they take a PDF file. What a file is, is told by its content
   structure tree of a tagged PDF is: paragraphs, list items, tables, header and footer; what a
   signature definition says its signature is to mean, as a `note` at the point where the signature goes;
   the core properties as metadata. An outline title or a core property longer than 64 KiB is cut there
-  (`limit.exceeded`); an outline level that is not a whole number from 1 to 64 is read as the nearest
-  that is (`input.repaired`)
+  (`limit.exceeded`); an outline level that is not a whole number from 1 to 64 is read as 64 when it
+  is above, as the whole number below it when it is a fraction between 1 and 64, and as 1 otherwise
+  (`input.repaired`)
 - **What the file declares of display** - text with no fill, a fully transparent fill (an alpha of 0, in
   `ContextColor` too) or an opacity of 0 is `no_ink`, the opacity of the canvases around it and of the
-  path whose visual brush holds it counted; a fill that names a resource not defined where it is used is
+  path whose visual brush holds it counted (a brush named in a resource dictionary is read where the
+  dictionary stands); a fill that names a resource not defined where it is used is
   a fill, not `no_ink`, and the page says so (`input.repaired`); nothing else is looked at
 - **Nesting** - Canvas elements and the visuals of brushes are read as such to 255 inside one another,
   alternate content to 256; an element nested deeper is read, with all it holds, as the text of its

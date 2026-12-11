@@ -61,8 +61,8 @@ type OutlineInfo struct {
 	// TitlesCut is the number of titles longer than MaxTitle, each cut
 	// there, and Levels the number of entries whose OutlineLevel is not
 	// a whole number from 1 to MaxOutlineLevel: one above it is read as
-	// MaxOutlineLevel, a fraction as the whole number below it, and
-	// anything else as 1.
+	// MaxOutlineLevel, a fraction between 1 and it as the whole number
+	// below it, and anything else as 1.
 	TitlesCut, Levels int
 }
 

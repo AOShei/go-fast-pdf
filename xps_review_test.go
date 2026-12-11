@@ -405,7 +405,7 @@ func TestXPSOutlineBounds(t *testing.T) {
 	wantWarning(t, doc.Warnings, gofastcore.WarnLimitExceeded,
 		"1 outline title is longer than 65536 bytes and is cut there", gofastcore.SeverityError)
 	wantWarning(t, doc.Warnings, gofastcore.WarnInputRepaired,
-		"2 outline entries state a level that is not a whole number from 1 to 64 (OutlineLevel): a level above 64 is read as 64, a fraction as the whole number below it, anything else as 1", gofastcore.SeverityWarning)
+		"2 outline entries state a level that is not a whole number from 1 to 64 (OutlineLevel): a level above 64 is read as 64, a fraction between 1 and 64 as the whole number below it, anything else as 1", gofastcore.SeverityWarning)
 }
 
 // TestXPSLongProperty: a core property longer than is kept is cut with

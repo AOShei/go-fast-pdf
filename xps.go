@@ -604,7 +604,7 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 		// used the limit up.
 		out.decoded = math.MaxInt64 / 4
 	}
-	out.lines, out.styles = lay.Lines, lay.Styles
+	out.lines, out.styles, out.marks = lay.Lines, lay.Styles, lay.Marks
 	tables.fill(lay.Blocks, lay)
 	part.Blocks = lay.Blocks
 	out.items = treeItems(lay.Styles, tags)

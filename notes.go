@@ -1,6 +1,7 @@
 package gofastpdf
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,18 +14,23 @@ import (
 // Footnotes.
 //
 // A page says nothing of which text is a note. A paragraph is taken for
-// one when three things hold together: it starts with the mark of a note,
+// one when four things hold together: it starts with the mark of a note,
 // a number of up to three digits or up to three of the signs * † ‡ §,
 // before a letter that is not small or a quote (after a sign, any
-// letter); it is set smaller than the text of the document; and in its
-// column the text of the document stands above it and none below it.
-// One of these alone is common in text that is no note: a small caption,
-// a line that starts with a number, the last paragraph of a page.
+// letter); a number is also set raised and smaller somewhere on the page,
+// as a superscript is, where the text refers to the note or at the head
+// of the note (layout.Result.Marks); it is set smaller than the text of the
+// document; and in its column the text of the document stands above it
+// and none below it. One of these alone is common in text that is no
+// note: a small caption, a line that starts with a number, as the house
+// number of an address at the foot of a letter, the last paragraph of a
+// page.
 //
 // Such a block is a KindFootnote, inferred, with its mark as its Marker
 // and out of its Text. A note without a mark, as the second paragraph of
 // a note or a note that goes on from the page before, is not found, nor
-// is a note set as large as the text.
+// is a note set as large as the text, nor a note marked with a number
+// that the page nowhere sets raised.
 //
 // Notes are found once the text of the pages around is counted, since
 // the size of the text of the document is that of most of its letters.
@@ -40,8 +46,9 @@ const noteBody = 40
 // noteSigns are the signs that mark a note without counting it.
 const noteSigns = "*†‡§"
 
-// notes marks the footnotes of a part.
-func notes(part *gofastcore.Part, styles []layout.Style, s *sizes) {
+// notes marks the footnotes of a part. marks are the raised marks of its
+// page.
+func notes(part *gofastcore.Part, styles []layout.Style, marks []string, s *sizes) {
 	body, _, ok := s.body()
 	if !ok {
 		return
@@ -74,7 +81,7 @@ func notes(part *gofastcore.Part, styles []layout.Style, s *sizes) {
 				break
 			}
 		}
-		if !above || below {
+		if !above || below || !raisedMark(marks, b.Text[:end]) {
 			continue
 		}
 		b.Kind, b.Marker = gofastcore.KindFootnote, b.Text[:end]
@@ -118,4 +125,13 @@ func noteMark(text string) (end, at int) {
 		return 0, 0
 	}
 	return end, at
+}
+
+// raisedMark reports whether mark, the mark of a note, is a sign, or a
+// number that a raised mark of the page has as its text.
+func raisedMark(marks []string, mark string) bool {
+	if mark[0] < '0' || mark[0] > '9' {
+		return true
+	}
+	return slices.Contains(marks, mark)
 }

@@ -107,3 +107,35 @@ func TestTaggedPDF(t *testing.T) {
 		mustExtract(t, d.bytes(), nil) // ends, and keeps the contract
 	})
 }
+
+// TestFigureDescriptionOnce: a figure of the structure tree that holds
+// two images has its description (/Alt) once, as the text of the first
+// image drawn under it; with no image blocks (ImagesNone), the
+// description is kept, as a paragraph where that image stands (PDF-R31).
+func TestFigureDescriptionOnce(t *testing.T) {
+	d := taggedDoc()
+	img := "q 50 0 0 50 300 500 cm BI /W 1 /H 1 /CS /G /BPC 8 ID x EI Q"
+	d.Pages[0].Content = strings.Replace(d.Pages[0].Content, img, img+" q 50 0 0 50 300 400 cm BI /W 1 /H 1 /CS /G /BPC 8 ID y EI Q", 1)
+	blocks := func(opts *gofastcore.Options) string {
+		doc := mustExtract(t, d.bytes(), opts)
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			got = append(got, fmt.Sprintf("%s %q", b.Kind, b.Text))
+		}
+		return strings.Join(got, "\n")
+	}
+	head := `heading "The Title Set Plain"` + "\n" + `paragraph "Large Text Tagged as Text"` + "\n" +
+		`paragraph "The body and some more words of the body that go on for a second line of the same paragraph and end on a third line here."` + "\n"
+	tail := "\n" + `heading "A Subsection"` + "\n" + `paragraph "Untagged text at the end."`
+	for _, c := range []struct {
+		images gofastcore.ImageMode
+		want   string
+	}{
+		{gofastcore.ImagesMeta, head + `image "A red square on white"` + "\n" + `image ""` + tail},
+		{gofastcore.ImagesNone, head + `paragraph "A red square on white"` + tail},
+	} {
+		if got := blocks(&gofastcore.Options{Images: c.images}); got != c.want {
+			t.Errorf("images %v:\n%s\nwant:\n%s", c.images, got, c.want)
+		}
+	}
+}

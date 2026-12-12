@@ -505,9 +505,12 @@ func (b *builder) placeImages(res *Result) {
 		bb     box
 		image  int32
 	}
-	images := make([]placed, m)
+	images := make([]placed, 0, m)
 	byPosition := n*m <= maxPlacing
 	for i := range c.Images {
+		if b.opts.Placed != nil && !b.opts.Placed(i) {
+			continue
+		}
 		_, bb := b.quadBox(c.Images[i].Quad)
 		at := n
 		if byPosition {
@@ -522,8 +525,9 @@ func (b *builder) placeImages(res *Result) {
 				at = place(boxes, bb)
 			}
 		}
-		images[i] = placed{at: at, cx: (bb.x0 + bb.x1) / 2, cy: (bb.y0 + bb.y1) / 2, bb: bb, image: int32(i)}
+		images = append(images, placed{at: at, cx: (bb.x0 + bb.x1) / 2, cy: (bb.y0 + bb.y1) / 2, bb: bb, image: int32(i)})
 	}
+	m = len(images)
 	slices.SortStableFunc(images, func(x, y placed) int {
 		switch {
 		case x.at != y.at:

@@ -254,8 +254,12 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 			if mirrored {
 				nextStart, nextEnd = -next.u1, -next.u0
 			}
-			if abs(nextStart-lnStart) > edgeSlack*size || min(lines[last].size, next.size) < (1-sameSize)*size ||
-				(next.v-lines[last].v)/size > b.blockLeading(lines, under, last, at, leading)+leadingSlack {
+			if abs(nextStart-lnStart) > edgeSlack*size || min(lines[last].size, next.size) < (1-sameSize)*size {
+				break
+			}
+			// Wider apart than the usual leading, the lines are held
+			// against that of their block.
+			if d := (next.v - lines[last].v) / size; d > leading+leadingSlack && d > b.blockLeading(lines, under, last, at, leading)+leadingSlack {
 				break
 			}
 			right = max(right, nextEnd)
@@ -289,7 +293,11 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 		if apart && b.opts.ParaBreaksOnly && ln.li <= 0 && up.li <= 0 {
 			apart = endsSentence(b.text[up.tlo:up.thi])
 		}
-		if !ln.item && !apart && b.continues(upC, lnC, before, lines, b.blockLeading(lines, under, p, li, leading), right) &&
+		lead := leading
+		if size := max(up.size, ln.size); size > 0 && (ln.v-up.v)/size > leading+leadingSlack {
+			lead = b.blockLeading(lines, under, p, li, leading)
+		}
+		if !ln.item && !apart && b.continues(upC, lnC, before, lines, lead, right) &&
 			(upC.tab || !EndsEntry(b.text[up.tlo:up.thi])) {
 			ln.pred, ln.start = p, false
 		}

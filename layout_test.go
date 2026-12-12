@@ -19,6 +19,12 @@ var (
 	paraC = []string{"Members who cannot attend may", "send their remarks in writing", "before the end of March."}
 	// A quotation of six lines, set narrower than the paragraphs.
 	quote = []string{"No member shall speak twice", "on one point before every", "member who wishes to speak", "has spoken once, and no one", "shall speak for more than", "five minutes at a time."}
+	// Two paragraphs of four lines, to be set double around a quotation
+	// of eight lines; and labels of a form.
+	doubleA   = []string{"The committee met on Tuesday to", "review the budget for next year", "and agreed on most of it after a", "debate on the cost of the hall."}
+	doubleB   = []string{"A second meeting will be held in", "the spring to settle the points", "that remain open, and members", "are asked to send remarks."}
+	longQuote = append(append([]string{}, quote[:5]...), "five minutes at a time, and", "no one shall speak again", "before the vote is taken.")
+	labels    = []string{"Name of the applicant", "Address of the applicant", "Date of birth of applicant", "Place of birth of applicant"}
 )
 
 func joined(lines []string) string { return strings.Join(lines, " ") }
@@ -63,6 +69,18 @@ func TestParagraphs(t *testing.T) {
 			[]string{paraA[0] + " " + paraA[1] + " " + paraC[0] + " " + paraC[1]}},
 		{"double spacing with a wider space between two paragraphs",
 			draw(10, cat(stack(72, 700, 24, paraA...), stack(72, 700-3*24-14, 24, paraB...))...), []string{a, b}},
+		// The distance between the lines of a paragraph is that of its own
+		// lines where they show one, not the most common one of the page:
+		// here the single spacing of a quotation has more pairs of lines
+		// than the double spacing of the text.
+		{"double spacing around a longer quotation in single spacing",
+			draw(10, cat(stack(72, 700, 20, doubleA...), stack(108, 625, 12, longQuote...), stack(72, 526, 20, doubleB...))...),
+			[]string{joined(doubleA), joined(longQuote), joined(doubleB)}},
+		// Lines one distance apart whose sentences do not run on show no
+		// leading of their own.
+		{"labels set double under a quotation in single spacing",
+			draw(10, cat(stack(72, 700, 12, quote...), stack(72, 620, 20, labels...))...),
+			append([]string{joined(quote)}, labels...)},
 		{"two columns under one line",
 			draw(10, cat([]textLine{{72, 700, "Minutes of the meeting of the committee on the budget of the year"}},
 				stack(72, 688, 12, paraA...), stack(300, 688, 12, paraB...))...),

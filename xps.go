@@ -245,6 +245,12 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 	if rec := pkg.Recovered(); rec != nil {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, rec.Message(pkg.Label))
 	}
+	// A package must have its table of content types; one without it is
+	// read by what leads to its parts, and says so (as go-fast-ooxml does).
+	if !pkg.Typed() {
+		ws = merged(ws, gofastcore.WarnInputRepaired, gofastcore.SeverityInfo,
+			"the package has no table of content types ([Content_Types].xml); its parts were read by the relationships and references that lead to them and by their names")
+	}
 	if n := pkg.Ambiguous(); n > 0 {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputAmbiguous,
 			fmt.Sprintf("%d members of the archive can be read in more than one way (a name written twice, or sizes that disagree); each was read as the directory of the archive says", n))
@@ -378,6 +384,15 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		damage(
 			"the part that lists the documents of the sequence cannot be read to its end; the documents it names after the damage are not read")
 	}
+	if f.x.SequenceMissing {
+		if n := len(f.x.Docs); n == 1 {
+			damage(
+				"the part that lists the documents of the sequence is missing; the 1 fixed document found in the archive is read")
+		} else {
+			damage(
+				fmt.Sprintf("the part that lists the documents of the sequence is missing; the %d fixed documents found in the archive are read in the order it stores them", n))
+		}
+	}
 	if n := f.x.DocsDamaged; n == 1 {
 		damage(
 			"the list of pages of 1 fixed document cannot be read to its end; the pages it names after the damage are not read")
@@ -385,7 +400,10 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		damage(
 			fmt.Sprintf("the lists of pages of %d fixed documents cannot be read to their end; the pages they name after the damage are not read", n))
 	}
-	if n := f.x.DocsCut; n > 0 {
+	if n := f.x.DocsCut; n > 0 && f.x.SequenceMissing {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
+			fmt.Sprintf("the archive holds %d fixed documents more than the %d that are read; their pages are not read", n, len(f.x.Docs)))
+	} else if n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document sequence names %d documents more than the %d that are read; their pages are not read", n, len(f.x.Docs)))
 	}

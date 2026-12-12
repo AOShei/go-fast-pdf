@@ -94,7 +94,12 @@ type inherited struct {
 // times in a few megabytes of an object stream.
 const PageCost = int64(unsafe.Sizeof(Page{})) + gofastcore.BlockCost
 
-// flattenPages walks the page tree once. /Count is not trusted.
+// flattenPages walks the page tree once. /Count is not trusted. A tree
+// that is not as the format has it is read as it is, and the file says
+// so (input.repaired): a node reached again, which would make a cycle, is
+// not read again; a page listed more than once is a page each time, as
+// other readers have it; a /Count of the root that is not the number of
+// its pages is not used.
 //
 // The walk holds, of each node it is in, the node's /Kids and how far it
 // has gone through them: what it holds besides the pages grows with the
@@ -110,6 +115,10 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 	}
 	var pages []Page
 	seen := map[int64]bool{}
+	// What is not as the format has it: nodes reached again, pages listed
+	// again (listed, by their objects), and whether the walk was cut.
+	again, twice, cut := 0, 0, false
+	listed := map[int64]bool{}
 	// Most trees are a few levels deep: their walk needs no allocation.
 	var buf [8]frame
 	stack := append(buf[:0], frame{one: root})
@@ -133,11 +142,13 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 		if len(pages) >= f.limits.MaxPages {
 			f.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 				fmt.Sprintf("the page tree has more than %d pages", f.limits.MaxPages))
+			cut = true
 			break
 		}
 		node := f.Resolve(ref)
 		if node.Kind != syntax.Dict {
 			if !f.chargePage(len(pages)) {
+				cut = true
 				break
 			}
 			pages = append(pages, Page{Number: len(pages) + 1, Obj: num, f: f,
@@ -170,6 +181,7 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 			// then a page each time, as other readers treat it.
 			if num != 0 {
 				if seen[num] {
+					again++
 					continue
 				}
 				seen[num] = true
@@ -186,7 +198,14 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 		}
 
 		if !f.chargePage(len(pages)) {
+			cut = true
 			break
+		}
+		if num != 0 {
+			if listed[num] {
+				twice++
+			}
+			listed[num] = true
 		}
 		p := Page{Number: len(pages) + 1, Obj: num, f: f, resNode: inh.resNode, res: inh.res}
 		if num == 0 {
@@ -209,6 +228,18 @@ func (f *File) flattenPages(root syntax.Value) []Page {
 			p.UserUnit = u
 		}
 		pages = append(pages, p)
+	}
+	if again > 0 {
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("the page tree leads back to a node read before (%d times); each node is read once", again))
+	}
+	if twice > 0 {
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("the page tree lists pages again that it lists before (%d times); each is a page each time it is listed", twice))
+	}
+	if count, ok := f.Resolve(f.Resolve(root).Get("Count")).Integer(); ok && !cut && count != int64(len(pages)) {
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("the page tree says it has %d pages (/Count) and has %d; the pages are read as the tree lists them", count, len(pages)))
 	}
 	return pages
 }

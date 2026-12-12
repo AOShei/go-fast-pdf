@@ -86,8 +86,16 @@ func (x *Fixed) Show(text []byte, glyphs, unmapped int, px, py, advance float64,
 	in := x.in
 	g := &in.gs
 	f := g.font
-	if in.full || len(text) == 0 || f == nil || !f.Placed() || g.size == 0 {
+	if in.full || len(text) == 0 || f == nil || !f.Placed() {
 		return
+	}
+	// In units of the font size: text of size 0, which advances by
+	// nothing, is at its origin, as that of a content stream is.
+	per := func(v float64) float64 {
+		if g.size == 0 {
+			return 0
+		}
+		return v / g.size
 	}
 	// The text position, which the interpreter takes the place of the
 	// string from, and the spaces, which it would mark from the codes.
@@ -95,10 +103,10 @@ func (x *Fixed) Show(text []byte, glyphs, unmapped int, px, py, advance float64,
 	if in.opts.Words {
 		in.marks = in.marks[:0]
 		for _, s := range spaces {
-			in.marks = append(in.marks, mark{off: s.Off, glyphs: int(s.Off), before: s.Before / g.size, after: s.After / g.size, glyphs2: int(s.Off) + 1})
+			in.marks = append(in.marks, mark{off: s.Off, glyphs: int(s.Off), before: per(s.Before), after: per(s.After), glyphs2: int(s.Off) + 1})
 		}
 	}
-	x.raw = font.PlacedString(x.raw[:0], text, advance/g.size, glyphs, unmapped)
+	x.raw = font.PlacedString(x.raw[:0], text, per(advance), glyphs, unmapped)
 	in.showCodes(f, x.raw)
 	in.sealed = false
 }

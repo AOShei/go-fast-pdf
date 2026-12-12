@@ -146,8 +146,11 @@ type brush struct {
 	// opacity is the Opacity of the brush.
 	transparent bool
 	opacity     float64
-	// image is the part of an image brush, "" when the package has none.
-	image string
+	// image is the part of an image brush, "" when the package has none;
+	// lost is set for an image brush that names one the package does not
+	// have (missing) or one outside it.
+	image         string
+	lost, missing bool
 	// The transformation of the brush, and the box of its content with
 	// the box it is drawn in.
 	m                 matrix
@@ -171,6 +174,7 @@ func (r *reader) brushValue(v []byte) brush {
 		if res := r.w.res.find(key); res != nil && res.kind == resBrush {
 			return res.brush
 		}
+		r.info.Unresolved++
 		return brush{}
 	}
 	if len(bytes.TrimSpace(v)) == 0 {
@@ -201,23 +205,24 @@ func (r *reader) brushIn(p *pathState) (b brush, ok bool) {
 			continue
 		}
 		var base matrix
-		visual := false
+		visual, opacity := false, 1.0
 		if p != nil && len(r.w.stack) > 0 {
 			top := &r.w.stack[len(r.w.stack)-1]
-			base, visual = top.m, true
+			base, visual, opacity = top.m, true, p.opacity
 			if p.transformed {
 				base = p.m.mul(top.m)
 			}
 		}
-		b, ok = r.brushElement(base, visual)
+		b, ok = r.brushElement(base, visual, opacity)
 	}
 }
 
 // brushElement reads a brush element, whose start tag is current, to
 // its end; ok is false for an element that is no brush. The visual of a
 // visual brush is read as content of the page when visual is set, in the
-// space that base takes to the page.
-func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
+// space that base takes to the page, with the opacity of the element it
+// paints (a Path's, which those of the canvases around it multiply).
+func (r *reader) brushElement(base matrix, visual bool, opacity float64) (b brush, ok bool) {
 	s := r.s
 	b.opacity = attrOpacity(s)
 	switch string(s.Local()) {
@@ -234,7 +239,7 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 	case "ImageBrush":
 		b.kind = brushImage
 		if v, has := s.Attr(xmlscan.NoSpace, "ImageSource"); has {
-			b.image = r.imagePart(v)
+			b.image, b.lost, b.missing = r.imagePart(v)
 		}
 	case "VisualBrush":
 		b.kind = brushVisual
@@ -270,7 +275,7 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 				b.m, b.transformed = m, true
 			}
 		case s.Is(spFixed, "VisualBrush.Visual") && visual && b.kind == brushVisual:
-			r.visual(&b, base)
+			r.visual(&b, base, opacity)
 		default:
 			skip(s)
 		}
@@ -280,8 +285,9 @@ func (r *reader) brushElement(base matrix, visual bool) (b brush, ok bool) {
 // visual reads the content of a visual brush, the start tag of whose
 // VisualBrush.Visual is current: what the brush is drawn with is on the
 // page where the brush paints, and its text is text of the page. It is
-// read once, however often the brush repeats it.
-func (r *reader) visual(b *brush, base matrix) {
+// read once, however often the brush repeats it. opacity is that of the
+// element it paints.
+func (r *reader) visual(b *brush, base matrix, opacity float64) {
 	s, w := r.s, r.w
 	if len(w.stack) == 0 {
 		skip(s)
@@ -301,13 +307,9 @@ func (r *reader) visual(b *brush, base matrix) {
 		sx, sy := b.viewport[2]/b.viewbox[2], b.viewport[3]/b.viewbox[3]
 		m = matrix{sx, 0, 0, sy, b.viewport[0] - b.viewbox[0]*sx, b.viewport[1] - b.viewbox[1]*sy}.mul(m)
 	}
-	for _, v := range m {
-		if v != v || v > maxCoord || v < -maxCoord {
-			skip(s)
-			return
-		}
-	}
-	w.stack = append(w.stack, canvas{m: m, opacity: top.opacity * b.opacity, mark: w.res.mark(), href: top.href, hrefCut: top.hrefCut, id: top.id})
+	// A transformation that takes the content further than a page can be
+	// is read all the same: its text is where that places it (show).
+	w.stack = append(w.stack, canvas{m: m, opacity: top.opacity * opacity * b.opacity, mark: w.res.mark(), href: top.href, hrefCut: top.hrefCut, id: top.id})
 	r.content()
 	if n := len(w.stack); n > 1 {
 		w.res.release(w.stack[n-1].mark)
@@ -317,30 +319,31 @@ func (r *reader) visual(b *brush, base matrix) {
 
 // imagePart returns the part that an ImageSource names: a part of the
 // package, written by itself or in the form that also names a colour
-// profile. It is "" for an image the package does not have; one outside
-// the package is noted and not fetched.
-func (r *reader) imagePart(v []byte) string {
+// profile. It is "" for an image the package does not have, with lost
+// and missing set, and for one outside the package, with lost set, which
+// is noted and not fetched.
+func (r *reader) imagePart(v []byte) (part string, lost, missing bool) {
 	src := strings.TrimSpace(string(v))
 	if strings.HasPrefix(src, "{") {
 		// {ColorConvertedBitmap image profile}
 		f := strings.Fields(strings.Trim(src, "{}"))
 		if len(f) < 2 {
-			return ""
+			return "", false, false
 		}
 		src = f[1]
 	}
 	if src == "" {
-		return ""
+		return "", false, false
 	}
 	if outside(src) {
 		at := r.s.Offset() // just past the start tag of the element whose attribute this is
 		r.outside(at)
-		return ""
+		return "", true, false
 	}
 	if part := opc.Resolve(r.name, src); r.d.pkg.Has(part) {
-		return part
+		return part, false, false
 	}
-	return ""
+	return "", true, true
 }
 
 // outside reports whether an address points outside the package: it has
@@ -695,6 +698,8 @@ func (r *reader) path() {
 					p.geom.polys = append(p.geom.polys, res.geom.polys...)
 					p.geom.box, p.geom.any = res.geom.box, res.geom.any
 					fromResource = true
+				} else {
+					r.info.Unresolved++
 				}
 			} else {
 				p.data = append(p.data, v...)
@@ -795,10 +800,16 @@ func (r *reader) path() {
 			}
 		}
 	}
-	if p.fill.kind == brushImage && p.fill.image != "" {
+	if p.fill.kind == brushImage && (p.fill.image != "" || p.fill.lost) {
+		// An image the package does not have, or one outside it, is a
+		// block too, with what the page says of it: where it is and what
+		// it shows.
 		alt := p.alt
 		if len(alt) == 0 {
 			alt = p.name
+		}
+		if p.fill.missing {
+			r.info.ImagesMissing++
 		}
 		r.fx.Image(m, p.geom.box, p.fill.image, string(alt))
 	}
@@ -1037,7 +1048,7 @@ func (r *reader) dictionary() {
 			if len(w.stack) > 0 {
 				base = w.stack[len(w.stack)-1].m
 			}
-			b, ok := r.brushElement(base, len(w.stack) > 0)
+			b, ok := r.brushElement(base, len(w.stack) > 0, 1)
 			if !ok {
 				continue
 			}
@@ -1061,6 +1072,7 @@ func (r *reader) remoteDictionary(target string, at int64) {
 	part := opc.Resolve(r.name, target)
 	pkg := r.d.pkg
 	if !pkg.Has(part) {
+		r.info.DictsMissing++
 		return
 	}
 	if r.remote >= maxRemote || r.open >= maxRemoteDepth {
@@ -1075,6 +1087,9 @@ func (r *reader) remoteDictionary(target string, at int64) {
 	sc := w.scans[r.open]
 	closer, err := r.d.scan(part, sc, &pageOptions, r.info)
 	if err != nil {
+		// The limit is said by the page (PageInfo.Spent); a part that
+		// cannot be opened is damaged.
+		r.damaged = r.damaged || !limitCut(err)
 		return
 	}
 	s, name := r.s, r.name

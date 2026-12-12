@@ -34,6 +34,9 @@ var (
 	boundCMap     = &file.Bound{Key: "font maps", Message: func(n, _ int64) string {
 		return fmt.Sprintf("CMaps of fonts past %d entries, or their text past %d bytes, were not read, and the rest of their codes may have the wrong text (%d CMaps)", font.MaxCMapEntries, font.MaxCMapBytes, n)
 	}}
+	boundCodespace = &file.Bound{Key: "font codespaces", Message: func(n, _ int64) string {
+		return fmt.Sprintf("codespace ranges of CMaps past %d were not read, and the codes they would give a length are read with the length of another range (%d ranges)", font.MaxCodespaceRanges, n)
+	}}
 	boundProgram = &file.Bound{Key: "font programs", Message: func(n, _ int64) string {
 		return fmt.Sprintf("font programs longer than %d bytes were cut there, and the text read from them may be wrong (%d programs)", font.MaxProgramBytes, n)
 	}}
@@ -61,6 +64,9 @@ func (in *interp) fontCuts(f *font.Font) {
 	}
 	if c.Program {
 		in.cut(boundProgram, 1, 0)
+	}
+	if c.Spaces > 0 {
+		in.cut(boundCodespace, int64(c.Spaces), 0)
 	}
 }
 

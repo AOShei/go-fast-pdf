@@ -463,8 +463,17 @@ func note(f *file.File, a syntax.Value, text func(syntax.Value) (string, bool)) 
 	if author, _ := text(a.Get("T")); author != "" {
 		b.Attrs[gofastcore.AttrAuthor] = clipName(f, author)
 	}
-	if when := parseDate(f.Resolve(a.Get("M"))); !when.IsZero() {
+	// The date of the note, written in RFC 3339; one that is not a date
+	// that can be read is given as written, and the file says so.
+	m := f.Resolve(a.Get("M"))
+	if when := parseDate(m); !when.IsZero() {
 		b.Attrs[gofastcore.AttrDate] = when.Format(time.RFC3339)
+	} else if when, ok := text(m); !ok {
+		return extra{}, false
+	} else if when = strings.TrimSpace(when); when != "" {
+		b.Attrs[gofastcore.AttrDate] = clipName(f, when)
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			"the date (/M) of an annotation is not a date that can be read; it is given as written in the date of its note")
 	}
 	return extra{block: b}, true
 }

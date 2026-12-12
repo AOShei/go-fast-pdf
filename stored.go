@@ -866,6 +866,9 @@ func (g *given) has(p *property, v string) bool {
 		return sameTime(v, md.Created) || v == md.Extra[extraXMPCreated]
 	case nsXMP + "ModifyDate":
 		return sameTime(v, md.Modified) || v == md.Extra[extraXMPModified]
+	case nsPDF + "Trapped":
+		t, ok := md.Extra[extraTrapped]
+		return ok && v == t
 	}
 	value, ok := g.own[local(p.name)]
 	return ok && value == v
@@ -938,13 +941,19 @@ type property struct {
 	ns string
 }
 
-// Properties of the packet that hold what programs keep for themselves:
-// identifiers, a history of saves, a picture of the first page.
-var packetSkipped = map[string]bool{
-	"DocumentID": true, "InstanceID": true, "OriginalDocumentID": true, "VersionID": true, "RenditionClass": true,
-	"History": true, "DerivedFrom": true, "ManagedFrom": true, "Manifest": true, "Ingredients": true, "Pantry": true,
-	"Thumbnails": true, "DocumentAncestors": true, "ICCProfile": true,
-	"format": true, "PDFVersion": true, "part": true, "conformance": true, "amd": true, "corr": true, "Trapped": true,
+// nsGImg is the namespace of the fields of a thumbnail of the packet
+// (xmpGImg): its image is a picture, in base64, and not read.
+const nsGImg = "http://ns.adobe.com/xap/1.0/g/img/"
+
+// valueAttr tells an attribute of the packet that is a value: not one
+// of the syntax of RDF or of XML (rdf:about, rdf:parseType, xml:lang)
+// and not a declaration of a namespace.
+func valueAttr(name string) bool {
+	switch prefix(name) {
+	case "rdf", "xml", "xmlns":
+		return false
+	}
+	return name != "xmlns"
 }
 
 // packetProperties reads the properties of a metadata packet (XMP): the
@@ -982,6 +991,16 @@ func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
 		}
 		return ""
 	}
+	// picture tells the image of a thumbnail (xmpGImg:image), by its
+	// namespace, or by the prefixes the packets write where that is not
+	// declared.
+	picture := func(name string) bool {
+		if local(name) != "image" {
+			return false
+		}
+		ns := space(name)
+		return ns == nsGImg || ns == "" && (prefix(name) == "xmpGImg" || prefix(name) == "xapGImg")
+	}
 	for {
 		t := x.next()
 		switch t.kind {
@@ -992,7 +1011,7 @@ func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
 			if local(t.name) == "Description" {
 				inDescription = !t.closed
 				for _, a := range t.attrs {
-					if prefix(a.name) == "rdf" || prefix(a.name) == "xmlns" || a.name == "xmlns" || prefix(a.name) == "xml" || packetSkipped[local(a.name)] {
+					if !valueAttr(a.name) || picture(a.name) {
 						continue
 					}
 					if v := strings.TrimSpace(a.value); v != "" {
@@ -1001,14 +1020,37 @@ func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
 				}
 				continue
 			}
-			if !inDescription || t.closed {
+			if !inDescription {
 				continue
 			}
 			// A property: the text in it, however it is nested, a value
 			// for each element that has text (an item of a list), text
-			// and CDATA side by side being one.
+			// and CDATA side by side being one; and the values of the
+			// attributes of it and of the elements in it (a structure
+			// written in attributes: stRef:documentID="...").
 			p := property{name: t.name, ns: space(t.name)}
-			skip := packetSkipped[local(t.name)]
+			add := func(v string) {
+				if v = strings.TrimSpace(v); v == "" {
+					return
+				}
+				switch {
+				case total >= maxXMPTotal:
+					cutf(boundXMPTotal, "", 1, 0)
+				case len(p.values) >= maxXMPValues:
+					cutf(boundXMPValues, "", 1, 0)
+				default:
+					p.values = append(p.values, v)
+					total++
+				}
+			}
+			attrs := func(as []xmlAttr) {
+				for _, a := range as {
+					if valueAttr(a.name) && !picture(a.name) {
+						add(a.value)
+					}
+				}
+			}
+			attrs(t.attrs)
 			// The text of the element, which is joined only when there
 			// is more than one piece of it.
 			var value string
@@ -1019,20 +1061,16 @@ func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
 					value = more.String()
 					more.Reset()
 				}
-				if v := strings.TrimSpace(value); v != "" && !skip {
-					switch {
-					case total >= maxXMPTotal:
-						cutf(boundXMPTotal, "", 1, 0)
-					case len(p.values) >= maxXMPValues:
-						cutf(boundXMPValues, "", 1, 0)
-					default:
-						p.values = append(p.values, v)
-						total++
-					}
-				}
+				add(value)
 				value, pieces = "", 0
 			}
-			for level := 1; level > 0; {
+			// The level of the image of a thumbnail the reading is in,
+			// whose text is not read; 0 outside one.
+			hidden := 0
+			if picture(t.name) {
+				hidden = 1
+			}
+			for level := 1; level > 0 && !t.closed; {
 				in := x.next()
 				switch in.kind {
 				case tokEnd:
@@ -1040,15 +1078,23 @@ func packetProperties(src string, cutf cutFunc, note xmlNote) (out []property) {
 				case tokOpen:
 					declare(in.attrs)
 					flush()
+					attrs(in.attrs)
 					if !in.closed {
 						level++
+						if hidden == 0 && picture(in.name) {
+							hidden = level
+						}
 					}
 				case tokClose:
 					flush()
+					if level == hidden {
+						hidden = 0
+					}
 					level--
 				case tokText:
 					switch {
-					case skip:
+					case hidden != 0:
+						continue
 					case pieces == 0:
 						value = in.text
 					case more.Len() < maxStoredBytes:

@@ -492,13 +492,15 @@
 // same time in the same zone, and so on), which is given there; a value
 // of a property that has the name and the value of an entry of the
 // document information of the file's own making (Acrobat writes each in
-// both), which is given there; the same value twice in one property; and
-// the properties that a program keeps for itself, by their names
-// (DocumentID, InstanceID, OriginalDocumentID, VersionID,
-// RenditionClass, History, DerivedFrom, ManagedFrom, Manifest,
-// Ingredients, Pantry, Thumbnails, DocumentAncestors, ICCProfile,
-// format, PDFVersion, part, conformance, amd, corr, Trapped). The
-// document information's Trapped is not read either. A value of the data
+// both), which is given there; pdf:Trapped where the document
+// information states the same; the same value twice in one property; and
+// the picture of a thumbnail (xmpGImg:image, base64), whose size and
+// format are kept. What a program keeps for itself is kept as any value:
+// identifiers, the history of saves, what the document was made from,
+// the PDF/A identification. The values of a property are the text in it
+// and the values of the attributes of it and of the elements in it (a
+// structure written in attributes, stRef:documentID="..."), in the order
+// of the packet. A value of the data
 // of an XFA form is its text as written: the pieces of text in the
 // element joined with nothing, rich text (XHTML) with its white space
 // made one space and a line for each paragraph and line break; text an
@@ -510,7 +512,10 @@
 //
 // The document information becomes Metadata: the title; the author as
 // one entry, not split; subject and keywords; the creating program as
-// Application and the producing one as Extra["producer"]; the dates;
+// Application and the producing one as Extra["producer"]; whether the
+// document was trapped for printing as Extra["trapped"], as written (a
+// value other than the names True, False and Unknown is said with
+// input.repaired, and one with no text is not kept); the dates;
 // the language of the catalog; and whether the file was encrypted
 // (input.decrypted). A date that is not a date that can be read
 // (D:YYYYMMDDHHmmSSOHH'mm', of which everything after the year may be

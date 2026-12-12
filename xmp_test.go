@@ -243,3 +243,93 @@ func TestUnreadableDatesKept(t *testing.T) {
 		}
 	}
 }
+
+// TestPacketPropertiesKept: the properties that programs keep for
+// themselves are kept as any other, once: identifiers, the history of
+// saves, what the document was made from, the PDF/A identification, the
+// name of a colour profile. Values written in attributes are values, of
+// the property and of the structures in it. Of a thumbnail, the size and
+// format are kept and the picture is not. A value the metadata holds is
+// not given again: Trapped as the document information states it.
+func TestPacketPropertiesKept(t *testing.T) {
+	doc := mustExtract(t, xmpDoc(`
+   <xmpMM:DocumentID xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">uuid:aa11</xmpMM:DocumentID>
+   <xmpMM:InstanceID xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/">uuid:bb22</xmpMM:InstanceID>
+   <xmpMM:DerivedFrom xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#" stRef:instanceID="uuid:cc33" stRef:documentID="uuid:dd44"/>
+   <xmpMM:History xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"><rdf:Seq>
+     <rdf:li rdf:parseType="Resource"><stEvt:action>converted</stEvt:action><stEvt:softwareAgent>Acrobat Distiller 9.0</stEvt:softwareAgent></rdf:li>
+     <rdf:li stEvt:action="saved" stEvt:when="2020-01-02T03:04:05+01:00"/>
+   </rdf:Seq></xmpMM:History>
+   <photoshop:ICCProfile xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">sRGB IEC61966-2.1</photoshop:ICCProfile>
+   <pdfaid:part xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">1</pdfaid:part>
+   <pdfaid:conformance xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">B</pdfaid:conformance>
+   <d:format>application/pdf</d:format>
+   <pdf:PDFVersion>1.4</pdf:PDFVersion>
+   <pdf:Trapped>False</pdf:Trapped>
+   <xmp:Thumbnails xmlns:xmpGImg="http://ns.adobe.com/xap/1.0/g/img/"><rdf:Alt><rdf:li rdf:parseType="Resource">
+     <xmpGImg:width>256</xmpGImg:width><xmpGImg:height>256</xmpGImg:height><xmpGImg:format>JPEG</xmpGImg:format>
+     <xmpGImg:image>/9j/4AAQSkZJRgABAgEASABIAAD</xmpGImg:image>
+   </rdf:li></rdf:Alt></xmp:Thumbnails>`,
+		"/Trapped /False").bytes(), nil)
+	want := []string{
+		"custom_xml xmpMM:DocumentID: uuid:aa11",
+		"custom_xml xmpMM:InstanceID: uuid:bb22",
+		"custom_xml xmpMM:DerivedFrom: uuid:cc33; uuid:dd44",
+		"custom_xml xmpMM:History: converted; Acrobat Distiller 9.0; saved; 2020-01-02T03:04:05+01:00",
+		"custom_xml photoshop:ICCProfile: sRGB IEC61966-2.1",
+		"custom_xml pdfaid:part: 1",
+		"custom_xml pdfaid:conformance: B",
+		"custom_xml d:format: application/pdf",
+		"custom_xml pdf:PDFVersion: 1.4",
+		// The same value twice in one property is given once: the
+		// width and the height here.
+		"custom_xml xmp:Thumbnails: 256; JPEG",
+	}
+	if got := storedTexts(doc); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the stored part:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := doc.Metadata.Extra["trapped"]; got != "False" {
+		t.Errorf("trapped %q", got)
+	}
+	if len(doc.Warnings) != 0 {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
+}
+
+// TestInfoTrapped: the Trapped of the document information is kept as
+// written in Metadata.Extra["trapped"]; a value that is not one of the
+// names True, False and Unknown is said (input.repaired), and one with no
+// text is not kept.
+func TestInfoTrapped(t *testing.T) {
+	for _, c := range []struct {
+		info, want string
+		said       bool
+	}{
+		{"/Trapped /True", "True", false},
+		{"/Trapped /Unknown", "Unknown", false},
+		{"/Trapped /Yes", "Yes", true},
+		{"/Trapped (False)", "False", true},
+		{"/Trapped false", "false", true},
+		{"/Trapped ()", "", true},
+		{"/Trapped null", "", false},
+		{"/Title (No trapping stated)", "", false},
+	} {
+		doc := mustExtract(t, xmpDoc("", c.info).bytes(), nil)
+		got, ok := doc.Metadata.Extra["trapped"]
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("%s: trapped %q (%v), want %q", c.info, got, ok, c.want)
+		}
+		said := 0
+		for _, w := range doc.Warnings {
+			if w.Code == gofastcore.WarnInputRepaired && strings.Contains(w.Message, "Trapped") {
+				said++
+				if w.Severity != gofastcore.SeverityInfo {
+					t.Errorf("%s: %+v", c.info, w)
+				}
+			}
+		}
+		if (said == 1) != c.said || said > 1 {
+			t.Errorf("%s: warnings %+v", c.info, doc.Warnings)
+		}
+	}
+}

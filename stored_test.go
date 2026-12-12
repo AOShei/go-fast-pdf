@@ -92,9 +92,13 @@ func TestStoredContent(t *testing.T) {
 		`custom_property paragraph "ReviewID: -778117684" name=ReviewID`,
 		// What the packet says beyond the metadata: not the title, the
 		// producer, the authors or the description, which the metadata
-		// holds; not the properties a program keeps for itself
-		// (packetSkipped). A number is kept.
+		// holds. What a program keeps for itself (whether the document
+		// was trapped, an identifier, a history of saves) is kept, and a
+		// number.
+		`custom_xml paragraph "pdf:Trapped: False"`,
 		`custom_xml paragraph "dc:rights: Rights <reserved>"`,
+		`custom_xml paragraph "xmpMM:DocumentID: uuid:0f2a"`,
+		`custom_xml paragraph "xmpMM:History: saved by a program"`,
 		`custom_xml paragraph "own:Note: A note in an attribute"`,
 		`custom_xml paragraph "own:Count: 12"`,
 		// Fields of the form that are on no page.

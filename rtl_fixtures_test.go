@@ -59,7 +59,7 @@ func TestRightToLeftFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc := mustExtract(t, data, nil)
+			doc := pagesOnly(mustExtract(t, data, nil))
 			var got []string
 			for i := range doc.Parts {
 				got = append(got, texts(&doc.Parts[i])...)
@@ -70,7 +70,7 @@ func TestRightToLeftFixtures(t *testing.T) {
 			// With spans, the words of a line are found in the text it
 			// was written again with (mustExtract holds the result to
 			// the contract).
-			spans := mustExtract(t, data, &gofastcore.Options{Spans: true})
+			spans := pagesOnly(mustExtract(t, data, &gofastcore.Options{Spans: true}))
 			var with []string
 			for i := range spans.Parts {
 				with = append(with, texts(&spans.Parts[i])...)
@@ -126,7 +126,7 @@ func TestRightToLeftColumns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc := mustExtract(t, data, nil)
+			doc := pagesOnly(mustExtract(t, data, nil))
 			var got []string
 			for i := range doc.Parts {
 				got = append(got, texts(&doc.Parts[i])...)
@@ -161,7 +161,7 @@ func TestRightToLeftNumberAtLineStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := mustExtract(t, data, nil)
+	doc := pagesOnly(mustExtract(t, data, nil))
 	if len(doc.Parts) != 1 {
 		t.Fatalf("%d parts", len(doc.Parts))
 	}
@@ -175,8 +175,8 @@ func TestRightToLeftNumberAtLineStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		plain := mustExtract(t, data, nil)
-		spans := mustExtract(t, data, &gofastcore.Options{Spans: true})
+		plain := pagesOnly(mustExtract(t, data, nil))
+		spans := pagesOnly(mustExtract(t, data, &gofastcore.Options{Spans: true}))
 		if a, b := texts(&plain.Parts[0]), texts(&spans.Parts[0]); strings.Join(a, "\n") != strings.Join(b, "\n") {
 			t.Errorf("%s: the text with spans differs:\n%s\nwithout:\n%s", name, strings.Join(b, "\n"), strings.Join(a, "\n"))
 		}
@@ -198,7 +198,7 @@ func TestRightToLeftActualText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := mustExtract(t, data, nil)
+	doc := pagesOnly(mustExtract(t, data, nil))
 	var got []string
 	for i := range doc.Parts {
 		got = append(got, texts(&doc.Parts[i])...)
@@ -237,7 +237,7 @@ func TestRightToLeftBetween(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc := mustExtract(t, data, nil)
+		doc := pagesOnly(mustExtract(t, data, nil))
 		if len(doc.Parts) != 1 {
 			t.Fatalf("%s: %d parts", c.fixture, len(doc.Parts))
 		}

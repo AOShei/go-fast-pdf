@@ -382,6 +382,7 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 
 	var lay layout.Result
 	images := 0
+	described := 0 // figures described with no image blocks
 	// Spans are made from the words of the lines, placed by their share
 	// of their run: near enough to tell which words a link covers.
 	// What fixed bounds leave out of the page, reported at its end.
@@ -455,9 +456,18 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 			if opts.Spans {
 				links = pa.linksOf()
 			}
+			// The images that give the description of their figure: of
+			// each figure, the first drawn under it. With no image blocks,
+			// only those have a block, which holds the description as text.
+			gives := figureImages(c.Images, tags)
+			var placed func(int) bool
+			noImages := opts.Images == gofastcore.ImagesNone
+			if noImages && gives != nil {
+				placed = func(i int) bool { return gives[i] }
+			}
 			// Made here, where nothing outside holds it: it stays off the heap.
 			lopts := layout.Options{
-				Worker: layWorker, Images: opts.Images != gofastcore.ImagesNone, Lines: lines,
+				Worker: layWorker, Images: !noImages || placed != nil, Placed: placed, Lines: lines,
 				Spans: opts.Spans, Links: links, Heading: headingOf, Item: itemOf, Rank: rankOf,
 				Para: paraOf, ParaBreaksOnly: true,
 				OnPage: e.NoOffPageText,
@@ -471,13 +481,27 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 			images = len(c.Images)
 			for k, i := range lay.Images {
 				if i >= 0 {
-					// The description of the figure the image is part of.
-					if mc := c.Images[i].MCID; mc >= 0 && int(mc) < len(tags) && tags[mc].alt != "" {
+					// The description of the figure the image is part of,
+					// once for the figure.
+					if gives != nil && gives[i] {
+						mc := c.Images[i].MCID
 						lay.Blocks[k].Text = tags[mc].alt
 						controls.add(int(tags[mc].altControls))
 					}
 					if tags != nil {
 						lay.Styles[k].Marked = c.Images[i].MCID + 1
+					}
+					if noImages {
+						// No image blocks: the description stands where the
+						// image would, as text the file keeps for a reader
+						// who cannot see the figure (a note of type
+						// attribute, as an annotation's /Contents is): it is
+						// not drawn on the page.
+						b := &lay.Blocks[k]
+						b.Kind, b.Image, b.Origin = gofastcore.KindNote, nil, gofastcore.OriginNative
+						b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "Alt"}
+						described++
+						continue
 					}
 					// An image that is a link (Image.Href).
 					if img := lay.Blocks[k].Image; img != nil {
@@ -575,7 +599,7 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 	switch {
 	case res.Err != nil:
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, res.Err.Error())
-	case lay.HasText || len(extras) > 0:
+	case lay.HasText || len(extras) > 0 || described > 0:
 	case res.DecodeCut:
 		// A limit left content unread (limit.exceeded): whether the page
 		// has text is not known.
@@ -610,4 +634,33 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 	}
 	out.scripts = nil
 	out.actions = nil
+}
+
+// figureImages tells, for each image of a page, whether it gives the
+// description (/Alt) of the figure of the structure tree it is part of:
+// the first image drawn under each figure that has one does, so that a
+// figure of several images is described once. nil when none does.
+func figureImages(images []extract.Image, tags []tag) []bool {
+	var gives []bool
+	var seen map[int64]bool
+	for i := range images {
+		mc := images[i].MCID
+		if mc < 0 || int(mc) >= len(tags) || tags[mc].alt == "" {
+			continue
+		}
+		// A figure that is no object of its own is told by its content.
+		key := tags[mc].figure
+		if key == 0 {
+			key = -1 - int64(mc)
+		}
+		if seen[key] {
+			continue
+		}
+		if gives == nil {
+			gives, seen = make([]bool, len(images)), map[int64]bool{}
+		}
+		seen[key] = true
+		gives[i] = true
+	}
+	return gives
 }

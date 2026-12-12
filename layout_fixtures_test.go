@@ -76,7 +76,7 @@ func measure(t testing.TB, name string, want []string, drop func(text string) bo
 		t.Fatalf("%s: %v", name, err)
 	}
 	var blocks []string
-	for _, b := range e.Doc.AllBlocks() {
+	for _, b := range pagesOnly(e.Doc).AllBlocks() {
 		if drop == nil || !drop(b.Text) {
 			blocks = append(blocks, b.Text)
 		}
@@ -154,7 +154,7 @@ func TestReadingOrderFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			n := 0
-			for _, b := range e.Doc.AllBlocks() {
+			for _, b := range pagesOnly(e.Doc).AllBlocks() {
 				if b.Text == boxText {
 					n++
 				}

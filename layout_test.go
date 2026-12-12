@@ -593,6 +593,26 @@ func TestReadingOrder(t *testing.T) {
 			t.Errorf("blocks:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	})
+	t.Run("two columns drawn row by row with a control character", func(t *testing.T) {
+		// Weighing the columns as prose counts no character of theirs:
+		// the page says as many control characters, however it draws
+		// its columns. A ToUnicode map says ~ is BEL.
+		cmap := "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0007> endbfchar"
+		c := []string{paraC[0], "send their~remarks in writing", paraC[2]}
+		right := cat(stack(320, 700, 12, c...), stack(320, 650, 12, paraA...))
+		count := func(lines []textLine) string {
+			d := synthDoc{
+				Objects: []string{pdftest.Stream("", cmap)},
+				Font:    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode 1 0 R >>",
+				Pages:   []synthPage{{Content: draw(10, lines...)}},
+			}
+			w, _ := warning(mustExtract(t, d.bytes(), nil).Parts[0].Warnings, gofastcore.WarnTextUnmappedGlyphs)
+			return w.Message
+		}
+		if got, want := count(rowByRow(left, right)), count(cat(left, right)); got != want || want == "" {
+			t.Errorf("drawn row by row: %q; column by column: %q", got, want)
+		}
+	})
 
 	// Chinese or Japanese set in the vertical writing mode: each column
 	// a line written downwards, the columns from right to left.

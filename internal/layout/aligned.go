@@ -884,6 +884,9 @@ func (b *builder) proseColumns(grid []tgrow, cols int) bool {
 	if gutter <= words {
 		return false
 	}
+	// The texts are only looked at: their control characters are
+	// counted with the paragraphs they are in.
+	defer func(n int) { b.controls = n }(b.controls)
 	for k := 0; k < cols; k++ {
 		n, w := 0, 0
 		for _, r := range grid {

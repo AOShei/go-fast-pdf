@@ -120,6 +120,7 @@ func (f *File) describe() *described {
 			}
 			md.Created = infoDate(in, md, info.Get("CreationDate"), "CreationDate", extraInfoCreated, &f.controls)
 			md.Modified = infoDate(in, md, info.Get("ModDate"), "ModDate", extraInfoModified, &f.controls)
+			infoTrapped(in, md, info.Get("Trapped"), &f.controls)
 		}
 		md.Language = text(in, catalog.Get("Lang"), &f.controls)
 		// The lists of the metadata packet, and what the information
@@ -456,6 +457,51 @@ func infoDate(f *file.File, md *gofastcore.Metadata, v syntax.Value, name, key s
 		keepDate(f, md, key, s, "the "+name+" of the document information")
 	}
 	return time.Time{}
+}
+
+// extraTrapped is the key of Metadata.Extra that holds the Trapped of
+// the document information as written: whether the document was
+// trapped for printing (ISO 32000-1, table 317: the names True, False
+// and Unknown).
+const extraTrapped = "trapped"
+
+// infoTrapped keeps the Trapped of the document information, v, as
+// written in Metadata.Extra: a name without its slash, a string, a
+// boolean as true or false, a number. Any value but the names True,
+// False and Unknown is said (input.repaired); one that has no text (an
+// empty string, an array, a dictionary) is not kept.
+func infoTrapped(f *file.File, md *gofastcore.Metadata, v syntax.Value, rm *removed) {
+	var s string
+	switch v = f.Resolve(v); v.Kind {
+	case syntax.Null:
+		return // none, or null, which is none
+	case syntax.Name:
+		s = v.NameString()
+		if s == "True" || s == "False" || s == "Unknown" {
+			break
+		}
+		fallthrough
+	default:
+		switch v.Kind {
+		case syntax.String:
+			s = strings.TrimSpace(text(f, v, rm))
+		case syntax.Bool:
+			s = strconv.FormatBool(v.N != 0)
+		case syntax.Int, syntax.Real:
+			s = strconv.FormatFloat(v.Number(), 'f', -1, 64)
+		}
+		if s == "" {
+			f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+				"the Trapped of the document information is not one of the names True, False and Unknown, and has no text; it is not kept")
+			return
+		}
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("the Trapped of the document information is not one of the names True, False and Unknown; it is kept as written in Metadata.Extra[%q]", extraTrapped))
+	}
+	if md.Extra == nil {
+		md.Extra = map[string]string{}
+	}
+	md.Extra[extraTrapped] = s
 }
 
 // keepDate keeps the text s of a date that cannot be read, what, in

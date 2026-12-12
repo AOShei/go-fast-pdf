@@ -612,7 +612,8 @@ func TestMetadata(t *testing.T) {
 		Created:     time.Date(2024, 3, 15, 14, 30, 0, 0, time.FixedZone("", 2*3600)),
 		Modified:    time.Date(2024, 3, 16, 0, 0, 0, 0, time.UTC),
 		Application: "Writer",
-		Extra:       map[string]string{"producer": "PDF Library 3"},
+		// The producer, and Trapped as the file states it.
+		Extra: map[string]string{"producer": "PDF Library 3", "trapped": "False"},
 	}
 	if !md.Created.Equal(want.Created) || !md.Modified.Equal(want.Modified) {
 		t.Errorf("created %v, modified %v", md.Created, md.Modified)

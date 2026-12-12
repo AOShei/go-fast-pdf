@@ -206,6 +206,13 @@ type Result struct {
 	// TextCut is set when the text of the page reached
 	// Options.MaxTextBytes, and the rest of it was not read.
 	TextCut bool
+	// DecodeCut is set when a limit on decoded bytes left some of the
+	// page's content unread: a content stream cut, or not read, or a
+	// font not loaded (Options.MaxDecodedBytes, or the limit on one
+	// stream). What was read before it is kept, and limit.exceeded says
+	// what was not; whether the page has text or images is then not
+	// known.
+	DecodeCut bool
 	// Fonts are the fonts the page uses whose streams decoded to
 	// anything, each once, with what they decoded to: a document counts
 	// each font once, with the first of its pages that uses it, and so
@@ -799,7 +806,9 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 	}
 	room := in.room()
 	if room <= 0 {
-		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, overLimit)
+		in.res.DecodeCut = true
+		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf(
+			"a content stream of the page is not read: the page has used the %d bytes of its limit on decoded bytes", in.opts.MaxDecodedBytes))
 		return nil
 	}
 	// What the stream may decode to is taken from the pool before it is
@@ -816,7 +825,13 @@ func (in *interp) decodeContent(bufs *[][]byte, i int, stm syntax.Value) []byte 
 	if err != nil {
 		switch {
 		case err == file.ErrTruncated:
-			in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "a content stream is larger than the limit and was cut there")
+			in.res.DecodeCut = true
+			limit := fmt.Sprintf("the %d bytes left of the page's limit on decoded bytes", room)
+			if most < room {
+				limit = fmt.Sprintf("the limit of %d bytes on one stream", most)
+			}
+			in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf(
+				"a content stream decodes to more than %s; it was cut there, its first %d bytes are read and the rest is not", limit, len(data)))
 		case len(data) > 0:
 			in.warn(gofastcore.SeverityWarning, "pdf.content_stream_damaged", "a content stream is damaged; what could be decoded before the damage was read")
 		default:
@@ -832,10 +847,6 @@ func (in *interp) room() int64 {
 	return in.opts.MaxDecodedBytes - in.res.Decoded - in.fontBytes
 }
 
-// overLimit is the warning of a page whose content is cut at
-// Options.MaxDecodedBytes.
-const overLimit = "the page's content is larger than the limit; the rest is not read"
-
 // The bits of interp.fontUsed.
 const (
 	fontLoaded = 1 << iota
@@ -846,7 +857,12 @@ const (
 // counts it to the page (Result.Fonts). A font that no page has loaded
 // yet is loaded under the page's share of the pool, which keeps what it
 // decoded to until the page is done. A font that the page has not used
-// yet is not loaded once the page has used its limit (overLimit).
+// yet, and that decodes anything, is not loaded once the page has used
+// its limit: neither is the text set in it, nor any text after it. A
+// font that decodes nothing when it is loaded (one of the standard 14
+// with no program, or one whose program is read only if its text needs
+// it) takes no room, and is loaded whatever is left: the text read up
+// to a content stream cut at the limit is kept.
 //
 // The font object last loaded is kept for the page: a page sets the same
 // font again and again, as often as for every line.
@@ -864,15 +880,15 @@ func (in *interp) loadFont(ref syntax.Value) *font.Font {
 
 // loadNewFont is loadFont for a font other than the last.
 func (in *interp) loadNewFont(ref syntax.Value) *font.Font {
+	if in.spent {
+		return nil // nothing more of the page is read
+	}
 	f, ok := font.Lookup(in.f, ref)
 	if ok && (f == nil || in.fontUsed[usedKey(f)]&fontLoaded != 0) {
 		return f
 	}
-	if in.room() <= 0 {
-		// The text that the font would show is not read, nor any after it.
-		in.spent = true
-		in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, overLimit)
-		return nil
+	if ok && f.Decoded() > 0 && in.room() <= 0 {
+		return in.overFont(f)
 	}
 	if !ok {
 		most := in.f.Limits().MaxStreamBytes
@@ -887,12 +903,26 @@ func (in *interp) loadNewFont(ref syntax.Value) *font.Font {
 			in.opts.Ticket.take(f.Decoded(), nil)
 		}
 	}
+	if f != nil && f.Decoded() > 0 && in.room() <= 0 && in.fontUsed[usedKey(f)]&fontLoaded == 0 {
+		return in.overFont(f)
+	}
 	if f == nil || !in.useFont(f, fontLoaded) || f.Decoded() == 0 {
 		return f
 	}
 	in.fontBytes += f.Decoded()
 	in.res.Fonts = append(in.res.Fonts, FontUse{Obj: f.Obj, Bytes: f.Decoded()})
 	return f
+}
+
+// overFont refuses font f, which decodes to more than is left of the
+// page's limit: the text that it would show is not read, nor any after
+// it.
+func (in *interp) overFont(f *font.Font) *font.Font {
+	in.spent = true
+	in.res.DecodeCut = true
+	in.warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf(
+		"a font that decodes to %d bytes is not loaded: the page has used the %d bytes of its limit on decoded bytes; the text set in it, and all text after it, is not read", f.Decoded(), in.opts.MaxDecodedBytes))
+	return nil
 }
 
 // fontKey names a font the page uses: by its object number, which is the

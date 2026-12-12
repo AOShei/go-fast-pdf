@@ -382,6 +382,7 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 
 	var lay layout.Result
 	images := 0
+	described := 0 // figures described with no image blocks
 	// Spans are made from the words of the lines, placed by their share
 	// of their run: near enough to tell which words a link covers.
 	// What fixed bounds leave out of the page, reported at its end.
@@ -492,11 +493,14 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 					}
 					if noImages {
 						// No image blocks: the description stands where the
-						// image would, as a paragraph of the page (inferred,
-						// as the page's paragraphs are: the tree declares a
-						// figure, not a paragraph).
+						// image would, as text the file keeps for a reader
+						// who cannot see the figure (a note of type
+						// attribute, as an annotation's /Contents is): it is
+						// not drawn on the page.
 						b := &lay.Blocks[k]
-						b.Kind, b.Image, b.Attrs, b.Origin = gofastcore.KindParagraph, nil, nil, gofastcore.OriginInferred
+						b.Kind, b.Image, b.Origin = gofastcore.KindNote, nil, gofastcore.OriginNative
+						b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: "Alt"}
+						described++
 						continue
 					}
 					// An image that is a link (Image.Href).
@@ -595,7 +599,7 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 	switch {
 	case res.Err != nil:
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, res.Err.Error())
-	case lay.HasText || len(extras) > 0:
+	case lay.HasText || len(extras) > 0 || described > 0:
 	case images > 0:
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, fmt.Sprintf("the page has %d images and no text", images))
 	default:

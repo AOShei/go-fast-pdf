@@ -535,7 +535,11 @@
 //     are no image blocks. In a tagged PDF the first image drawn as part
 //     of a figure that the structure tree describes (/Alt) has that
 //     description as its text, once for the figure; with ImagesNone the
-//     description is kept, as a paragraph where that image stands. A block for every image costs under one percent of the time
+//     description is kept where that image stands, as a block of kind
+//     note, of type attribute, with "Alt" in Attrs["attribute"] (text the
+//     file keeps for a reader who cannot see the figure, as it is for an
+//     annotation's /Contents), and a page with nothing else has no
+//     part.image_only. A block for every image costs under one percent of the time
 //     on most documents, and up to as much again on a page that is
 //     nearly all images.
 //

@@ -253,8 +253,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).
   Looking for ruled tables costs about 5 percent; `Extractor.NoRuledTables` turns it off
 - **Descriptions of figures** - in a tagged PDF, the first image of a figure has the alternative text the
-  figure gives, once for the figure; with no image blocks (`--images none`, `ImagesNone`) the text is kept,
-  as a paragraph where that image stands
+  figure gives, once for the figure; with no image blocks (`--images none`, `ImagesNone`) the text is kept
+  where that image stands, as a `note` of type `attribute` (`Alt`)
 - **List items** - bulleted and numbered, with their markers and how deep they are nested; in a tagged
   PDF, the items of the lists of its structure tree, with their labels as markers, also where the bullet
   is drawn and not written

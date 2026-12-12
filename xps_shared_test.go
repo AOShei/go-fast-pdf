@@ -17,7 +17,8 @@ import (
 // four fonts, each page beginning with another of them, so that workers
 // that begin pages at once read different fonts at once. Each font is
 // fontBytes long. The core properties, which belong to no page, take
-// propsBytes.
+// propsBytes, in three properties, each shorter than the 64 KiB past
+// which one is cut.
 func sharedFontsXPS(fontBytes, propsBytes int) []byte {
 	const fonts = 4
 	var pages []string
@@ -40,7 +41,9 @@ func sharedFontsXPS(fontBytes, propsBytes int) []byte {
 	}
 	pkg.Add("docProps/core.xml", []byte(`<?xml version="1.0" encoding="UTF-8"?>`+
 		`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">`+
-		`<dc:title>Shared fonts</dc:title><dc:description>`+strings.Repeat("A description. ", propsBytes/15)+`</dc:description>`+
+		`<dc:title>Shared fonts</dc:title><dc:description>`+strings.Repeat("A description. ", propsBytes/45)+`</dc:description>`+
+		`<dc:subject>`+strings.Repeat("A description. ", propsBytes/45)+`</dc:subject>`+
+		`<cp:keywords>`+strings.Repeat("A description. ", propsBytes/45)+`</cp:keywords>`+
 		`</cp:coreProperties>`))
 	return pkg.Bytes()
 }

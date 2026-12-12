@@ -3,6 +3,7 @@ package font
 import (
 	_ "embed"
 	"encoding/binary"
+	"strings"
 	"sync"
 
 	"github.com/go-fast-docs/go-fast-core/inflate"
@@ -30,8 +31,11 @@ var cjkData []byte
 type cjkEntry struct {
 	off, n     uint32
 	collection string
-	once       sync.Once
-	m          *cmap
+	// utf16 names the CMap of cjk.bin that a CMap whose codes are UTF-8
+	// is read by, for one that is not in cjk.bin itself.
+	utf16 string
+	once  sync.Once
+	m     *cmap
 }
 
 // maxCMapBytes bounds a CMap of cjk.bin decompressed. The largest is
@@ -77,6 +81,17 @@ var cjkIndex = func() map[string]*cjkEntry {
 		e.off += uint32(p)
 		out[names[i]] = e
 	}
+	// Adobe's CMaps whose codes are UTF-8 (UniJIS-UTF8-H and the others)
+	// give each character the CID that their twins whose codes are
+	// UTF-16 give it: a code is read as the character it is, and looked
+	// up as UTF-16 (cmap.utf8). This was checked against Adobe's
+	// cmap-resources for the eight of Adobe-GB1, -CNS1, -Japan1 and
+	// -Korea1.
+	for i, name := range names {
+		if strings.HasPrefix(name, "Uni") && strings.Contains(name, "-UTF16-") {
+			out[strings.Replace(name, "-UTF16-", "-UTF8-", 1)] = &cjkEntry{collection: entries[i].collection, utf16: name}
+		}
+	}
 	return out
 }()
 
@@ -92,6 +107,12 @@ func predefinedAt(name string, depth int) *cmap {
 		return nil
 	}
 	e.once.Do(func() {
+		if e.utf16 != "" {
+			if m16 := predefinedAt(e.utf16, depth+1); m16 != nil {
+				e.m = &cmap{space: utf8Space(), utf8: true, parent: e.utf16, parentMap: m16, collection: e.collection}
+			}
+			return
+		}
 		data, err := inflate.Raw(nil, cjkData[e.off:e.off+e.n], maxCMapBytes)
 		if err != nil {
 			return
@@ -127,6 +148,12 @@ func collectionUnicode(registry, ordering string) *cmap {
 // false when none of them maps it.
 func (c *cmap) cidOf(code uint32, n int) (cid uint32, ok bool) {
 	for m, depth := c, 0; m != nil && depth <= maxCMapDepth; m, depth = m.parentMap, depth+1 {
+		if m.utf8 {
+			// The CMaps from here on have UTF-16 codes.
+			if code, n = utf16Code(code, n); n == 0 {
+				return 0, false
+			}
+		}
 		if e := m.find(code, n); e != nil && e.kind == kindCID {
 			return e.val + (code - e.lo), true
 		}

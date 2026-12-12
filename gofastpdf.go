@@ -600,6 +600,9 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 	case res.Err != nil:
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, res.Err.Error())
 	case lay.HasText || len(extras) > 0 || described > 0:
+	case res.DecodeCut:
+		// A limit left content unread (limit.exceeded): whether the page
+		// has text is not known.
 	case images > 0:
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnPartImageOnly, fmt.Sprintf("the page has %d images and no text", images))
 	default:

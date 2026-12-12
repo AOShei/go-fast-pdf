@@ -382,7 +382,9 @@ func (b *builder) cut(idx []int32, depth int) {
 		part[k] = parts - 1
 	}
 	// Parts side by side are read from right to left where most of
-	// their text is: the columns of a page in Arabic or Hebrew.
+	// their text is, or is written from top to bottom: the columns of a
+	// page in Arabic or Hebrew, and those of a page in Chinese or
+	// Japanese set vertically.
 	first, last, step := int32(0), parts, int32(1)
 	if use == &ax[0] && parts > 1 && b.readsRightToLeft(idx) {
 		first, last, step = parts-1, -1, -1
@@ -401,9 +403,11 @@ func (b *builder) cut(idx []int32, depth int) {
 }
 
 // readsRightToLeft reports whether most of the characters of the
-// blocks idx are in lines that read from right to left.
+// blocks idx are in lines that read from right to left, or in lines in
+// the vertical writing mode, whose columns follow each other from right
+// to left.
 func (b *builder) readsRightToLeft(idx []int32) bool {
-	if b.rtlLines == 0 {
+	if b.rtlLines == 0 && !b.vertical {
 		return false
 	}
 	lines := b.dirLines[:0]
@@ -415,7 +419,7 @@ func (b *builder) readsRightToLeft(idx []int32) bool {
 	for _, li := range lines {
 		ln := &b.lines[li]
 		n := utf8.RuneCount(b.text[ln.tlo:ln.thi])
-		if ln.rtl {
+		if ln.rtl || b.c.Runs[b.pieces[b.lidx[ln.lo]].run].Vertical() {
 			rtl += n
 		} else {
 			ltr += n

@@ -272,9 +272,11 @@ type builder struct {
 	segs       []segment
 	mirrorLine bool
 	// rtlLines counts the lines of the page that read from right to
-	// left, and dirLines is where the ordering step lists the lines of a
-	// part of the page to weigh their directions (order.go).
+	// left, vertical is set when the page has text in the vertical
+	// writing mode, and dirLines is where the ordering step lists the
+	// lines of a part of the page to weigh their directions (order.go).
 	rtlLines int
+	vertical bool
 	dirLines []int32
 	// What sortKeyed sorts with (order.go).
 	keyA, keyT []keyed
@@ -580,7 +582,7 @@ func (b *builder) reset(page Page, c *extract.Content, opts Options) {
 	b.pieces, b.order, b.lines, b.lidx = b.pieces[:0], b.order[:0], b.lines[:0], b.lidx[:0]
 	b.text, b.cands, b.frags, b.blocks, b.bidx = b.text[:0], b.cands[:0], b.frags[:0], b.blocks[:0], b.bidx[:0]
 	b.stats = Stats{Runs: len(c.Runs)}
-	b.controls, b.rtlLines = 0, 0
+	b.controls, b.rtlLines, b.vertical = 0, 0, false
 }
 
 // trim drops what one unusually large page grew.

@@ -20,6 +20,10 @@ const (
 	// paragraph, as a multiple of the font size, on a page that has too
 	// few lines to show its own.
 	leadingDefault = 1.2
+	// leadingVertical is that distance for columns of text in the
+	// vertical writing mode: Chinese and Japanese set vertically leave
+	// half an em to an em between two columns.
+	leadingVertical = 1.75
 	// leadingSlack is how much wider than the usual distance of their
 	// lines two baselines may be apart within a paragraph. The space
 	// between two paragraphs is more.
@@ -511,8 +515,12 @@ func under(ln, up *line) bool {
 
 // usualLeading returns the most common distance between the baselines
 // of two lines that stand one under the other, as a multiple of their
-// font size.
+// font size. The lines are written in one direction.
 func (b *builder) usualLeading(lines []line) float64 {
+	fallback := leadingDefault
+	if len(lines) > 0 && b.c.Runs[b.pieces[b.lidx[lines[0].lo]].run].Vertical() {
+		fallback = leadingVertical
+	}
 	const step = 0.05
 	b.hist = append(b.hist[:0], make([]int32, int(leadingMax/step)+2)...)
 	pairs := 0
@@ -532,7 +540,7 @@ func (b *builder) usualLeading(lines []line) float64 {
 		}
 	}
 	if pairs < 3 {
-		return leadingDefault
+		return fallback
 	}
 	// The most common value, counting the two neighbouring steps with
 	// each step so that a value on a boundary is not split.
@@ -543,7 +551,7 @@ func (b *builder) usualLeading(lines []line) float64 {
 		}
 	}
 	if best < 2 {
-		return leadingDefault
+		return fallback
 	}
 	return (float64(at) + 0.5) * step
 }

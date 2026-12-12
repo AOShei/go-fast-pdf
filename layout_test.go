@@ -594,6 +594,50 @@ func TestReadingOrder(t *testing.T) {
 		}
 	})
 
+	// Chinese or Japanese set in the vertical writing mode: each column
+	// a line written downwards, the columns from right to left.
+	t.Run("vertical writing", func(t *testing.T) {
+		vertical := []string{
+			"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /V /DW 1000 >>",
+			pdftest.Stream("", "begincodespacerange <0000> <FFFF> endcodespacerange beginbfrange <0000> <FFFF> <0000> endbfrange"),
+			"<< /Type /Font /Subtype /Type0 /BaseFont /V /Encoding /Identity-V /DescendantFonts [1 0 R] /ToUnicode 2 0 R >>",
+		}
+		// column draws n times the character c, from (x, y) down.
+		column := func(size, x, y float64, c string, n int) string {
+			return fmt.Sprintf("BT /V %g Tf %g %g Td <%s> Tj ET\n", size, x, y, strings.Repeat(c, n))
+		}
+		blocks := func(content string) []string {
+			d := synthDoc{Objects: vertical, Pages: []synthPage{{Fonts: "/V 3 0 R", Content: content}}}
+			return texts(&mustExtract(t, d.bytes(), nil).Parts[0])
+		}
+		// Two paragraphs side by side, of four columns each, the first
+		// column of each set in by one character; the left one drawn
+		// first.
+		chars := []rune("一二三四五六七八")
+		var content string
+		want := []string{"", ""}
+		for i := 7; i >= 0; i-- {
+			y, n := 700.0, 20
+			switch i % 4 {
+			case 0:
+				y, n = 688, 19
+			case 3:
+				n = 8
+			}
+			content += column(12, 500-21*float64(i)-30*float64(i/4), y, fmt.Sprintf("%04X", chars[i]), n)
+			want[i/4] = strings.TrimSpace(strings.Repeat(string(chars[i]), n) + " " + want[i/4])
+		}
+		if got := blocks(content); !reflect.DeepEqual(got, want) {
+			t.Errorf("two paragraphs:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+		// Three short columns one and a half font sizes apart, with no
+		// other text on the page to show how far apart columns are.
+		got := blocks(column(20, 500, 700, "4E00", 5) + column(20, 470, 700, "4E8C", 5) + column(20, 440, 700, "4E09", 5))
+		if want := []string{"一一一一一 二二二二二 三三三三三"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("three columns: %q, want %q", got, want)
+		}
+	})
+
 	t.Run("three columns", func(t *testing.T) {
 		cols := cat(stack(400, 700, 12, paraC...), stack(72, 700, 12, paraA...), stack(236, 700, 12, paraB...))
 		if got := blockTexts(t, draw(8, cols...)); !reflect.DeepEqual(got, []string{a, b, c}) {

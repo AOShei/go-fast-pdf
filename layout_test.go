@@ -17,6 +17,8 @@ var (
 	paraA = []string{"The committee met on Tuesday to", "review the budget for next year", "and agreed on most of it."}
 	paraB = []string{"A second meeting will be held in", "the spring to settle the points", "that remain open."}
 	paraC = []string{"Members who cannot attend may", "send their remarks in writing", "before the end of March."}
+	// A quotation of six lines, set narrower than the paragraphs.
+	quote = []string{"No member shall speak twice", "on one point before every", "member who wishes to speak", "has spoken once, and no one", "shall speak for more than", "five minutes at a time."}
 )
 
 func joined(lines []string) string { return strings.Join(lines, " ") }
@@ -111,6 +113,27 @@ func TestParagraphs(t *testing.T) {
 			draw(10, []textLine{{72, 700, "Arsenic"}, {180, 700, "An element that is often set free in the"},
 				{72, 688, "mining of gold, in quantities that do harm"}}...),
 			[]string{"Arsenic\tAn element that is often set free in the", "mining of gold, in quantities that do harm"}},
+		// The room at the end of a line is measured to the right edge of
+		// the column, which the lines set from the same left edge show,
+		// not to the edge of the line under it alone: a short line after a
+		// list starts a paragraph of its own.
+		{"a short line after the last item of a list",
+			draw(10, stack(72, 700, 12, "The kit holds these parts, in the order of use:", "1. two steel brackets, each with a hole,", "2. eight screws and their washers,",
+				"3. a short guide to assembly.", "Contact us if one is missing.")...),
+			[]string{"The kit holds these parts, in the order of use:", "1. two steel brackets, each with a hole,", "2. eight screws and their washers,",
+				"3. a short guide to assembly.", "Contact us if one is missing."}},
+		{"a short line after lines of dialogue",
+			draw(10, stack(72, 700, 12, "Il entra dans la piece et regarda autour de lui sans rien dire.", "\xb1 Bonjour, dit-il enfin. Vous etiez la ?", "\xb1 Je suis desole, le train avait du retard.",
+				"Elle ferma le livre et se leva.")...),
+			[]string{"Il entra dans la piece et regarda autour de lui sans rien dire.", "\u2013 Bonjour, dit-il enfin. Vous etiez la ?", "\u2013 Je suis desole, le train avait du retard.",
+				"Elle ferma le livre et se leva."}},
+		// And the lines of a quotation set in from both sides reach as far
+		// as the quotation does.
+		{"a quotation set in from both sides",
+			draw(10, cat(stack(72, 700, 12, "The committee met on Tuesday to review the budget", "for next year and read out the rule that says:"),
+				stack(102, 676, 12, quote...), stack(72, 604, 12, "It agreed on most of the budget after that.", "The rest is for the spring."))...),
+			[]string{"The committee met on Tuesday to review the budget for next year and read out the rule that says:", joined(quote),
+				"It agreed on most of the budget after that. The rest is for the spring."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := blockTexts(t, tc.content); !reflect.DeepEqual(got, tc.want) {
@@ -530,6 +553,103 @@ func TestReadingOrder(t *testing.T) {
 			}
 		})
 	}
+
+	// A line of the one column, then the line on its baseline in the
+	// other: two columns all the same, the gutter wide or narrow (one
+	// and a half font sizes), and under a table as well. Drawn band by
+	// band, they are read band by band, as above.
+	rowByRow := func(left, right []textLine) []textLine {
+		var out []textLine
+		for i := range left {
+			out = append(out, left[i], right[i])
+		}
+		return out
+	}
+	for _, gutter := range []float64{56, 15} {
+		x := 72 + 32*6 + gutter
+		right := cat(stack(x, 700, 12, paraC...), stack(x, 650, 12, paraA...))
+		t.Run(fmt.Sprintf("two columns drawn row by row/gutter %g", gutter), func(t *testing.T) {
+			got := blockTexts(t, draw(10, cat(title, rowByRow(left, right), footer)...))
+			if want := []string{title[0].s, a, c, b, a, "Page 7"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("blocks:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+			}
+		})
+	}
+	t.Run("two columns drawn row by row under a table", func(t *testing.T) {
+		var table []textLine
+		for i, row := range [][2]string{{"Apples", "12"}, {"Pears", "7"}, {"Plums", "30"}} {
+			table = append(table, textLine{72, 770 - 12*float64(i), row[0]}, textLine{180, 770 - 12*float64(i), row[1]})
+		}
+		right := cat(stack(320, 700, 12, paraC...), stack(320, 650, 12, paraA...))
+		got := blockTexts(t, draw(10, cat(table, rowByRow(left, right))...))
+		if want := []string{"", a, c, b, a}; !reflect.DeepEqual(got, want) {
+			t.Errorf("blocks:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	})
+	t.Run("two columns drawn row by row with a control character", func(t *testing.T) {
+		// Weighing the columns as prose counts no character of theirs:
+		// the page says as many control characters, however it draws
+		// its columns. A ToUnicode map says ~ is BEL.
+		cmap := "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0007> endbfchar"
+		c := []string{paraC[0], "send their~remarks in writing", paraC[2]}
+		right := cat(stack(320, 700, 12, c...), stack(320, 650, 12, paraA...))
+		count := func(lines []textLine) string {
+			d := synthDoc{
+				Objects: []string{pdftest.Stream("", cmap)},
+				Font:    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /ToUnicode 1 0 R >>",
+				Pages:   []synthPage{{Content: draw(10, lines...)}},
+			}
+			w, _ := warning(mustExtract(t, d.bytes(), nil).Parts[0].Warnings, gofastcore.WarnTextUnmappedGlyphs)
+			return w.Message
+		}
+		if got, want := count(rowByRow(left, right)), count(cat(left, right)); got != want || want == "" {
+			t.Errorf("drawn row by row: %q; column by column: %q", got, want)
+		}
+	})
+
+	// Chinese or Japanese set in the vertical writing mode: each column
+	// a line written downwards, the columns from right to left.
+	t.Run("vertical writing", func(t *testing.T) {
+		vertical := []string{
+			"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /V /DW 1000 >>",
+			pdftest.Stream("", "begincodespacerange <0000> <FFFF> endcodespacerange beginbfrange <0000> <FFFF> <0000> endbfrange"),
+			"<< /Type /Font /Subtype /Type0 /BaseFont /V /Encoding /Identity-V /DescendantFonts [1 0 R] /ToUnicode 2 0 R >>",
+		}
+		// column draws n times the character c, from (x, y) down.
+		column := func(size, x, y float64, c string, n int) string {
+			return fmt.Sprintf("BT /V %g Tf %g %g Td <%s> Tj ET\n", size, x, y, strings.Repeat(c, n))
+		}
+		blocks := func(content string) []string {
+			d := synthDoc{Objects: vertical, Pages: []synthPage{{Fonts: "/V 3 0 R", Content: content}}}
+			return texts(&mustExtract(t, d.bytes(), nil).Parts[0])
+		}
+		// Two paragraphs side by side, of four columns each, the first
+		// column of each set in by one character; the left one drawn
+		// first.
+		chars := []rune("一二三四五六七八")
+		var content string
+		want := []string{"", ""}
+		for i := 7; i >= 0; i-- {
+			y, n := 700.0, 20
+			switch i % 4 {
+			case 0:
+				y, n = 688, 19
+			case 3:
+				n = 8
+			}
+			content += column(12, 500-21*float64(i)-30*float64(i/4), y, fmt.Sprintf("%04X", chars[i]), n)
+			want[i/4] = strings.TrimSpace(strings.Repeat(string(chars[i]), n) + " " + want[i/4])
+		}
+		if got := blocks(content); !reflect.DeepEqual(got, want) {
+			t.Errorf("two paragraphs:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+		// Three short columns one and a half font sizes apart, with no
+		// other text on the page to show how far apart columns are.
+		got := blocks(column(20, 500, 700, "4E00", 5) + column(20, 470, 700, "4E8C", 5) + column(20, 440, 700, "4E09", 5))
+		if want := []string{"一一一一一 二二二二二 三三三三三"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("three columns: %q, want %q", got, want)
+		}
+	})
 
 	t.Run("three columns", func(t *testing.T) {
 		cols := cat(stack(400, 700, 12, paraC...), stack(72, 700, 12, paraA...), stack(236, 700, 12, paraB...))

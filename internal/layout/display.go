@@ -101,6 +101,7 @@ func (b *builder) prepare() {
 		up, down := glyphAscent*p.size, glyphDescent*p.size
 		if r.Vertical() {
 			up, down = p.size/2, p.size/2
+			b.vertical = true
 		}
 		rise := r.Rise * b.scale
 		p.up, p.down = rise+up, rise-down

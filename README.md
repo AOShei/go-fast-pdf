@@ -228,18 +228,22 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Text** - fonts with and without ToUnicode maps, composite fonts, the standard encodings, the Adobe
   Glyph List; ligatures and Arabic presentation forms are written as their letters
 - **Paragraphs and reading order** - lines are joined into paragraphs, and an entry of a table of contents
-  that has a leader is one of its own; in a tagged PDF a paragraph (P) of the structure tree ends one where
-  its last line ends a sentence; a word broken at the end of a line is whole again where the document
-  has it whole elsewhere, and keeps its hyphen where nothing says; columns, tables drawn by rows, and pages drawn out of order are put
+  that has a leader is one of its own; in a tagged PDF a paragraph (P) of the structure tree ends one
+  where its last line ends a sentence; a word broken at the end of a line is whole again where the
+  document has it whole elsewhere, and keeps its hyphen where nothing says; columns (where the page draws
+  a line of each in turn on one baseline too), tables drawn by rows, and pages drawn out of order are put
   in reading order; in a tagged PDF the order of the structure tree decides where the white space of the
   page leaves it open; text written from right to left (Hebrew, Arabic) reads in the order it is written,
-  with numbers and Latin words in it from left to right, and its columns from right to left
+  with numbers and Latin words in it from left to right, and its columns from right to left; text in the
+  vertical writing mode (Chinese, Japanese) reads down each column, and its columns, and the blocks of the
+  page set side by side, from right to left
 - **Running headers and footers** - titles, dates and page numbers that the pages repeat in their margins
   are tagged, and the renderers leave them out; those the file declares (Pagination artifacts in the margins)
   are taken as declared, on every page, a single page read by itself too; a paragraph split by a page break is joined again
 - **Footnotes** - a small paragraph under the text of a page that starts with the mark of a note is a
-  footnote block, with its mark as its marker; a paragraph that goes on to the next page is continued
-  past the notes under it
+  footnote block, with its mark as its marker; a number is taken for a mark only where the page also
+  sets it raised, as a superscript, so the house number of an address at the foot of a letter is not;
+  a paragraph that goes on to the next page is continued past the notes under it
 - **Headings** - from the structure tree of a tagged PDF or the outline where they name them, otherwise by
   size and weight, with levels
 - **Tables of tagged PDFs** - table blocks with the grid the structure tree gives: header rows, merged
@@ -247,7 +251,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Tables in files without tags** - found by the rules they are drawn with, a grid or only rules
   across the table, by the shaded boxes of their cells where each cell is drawn as one, or by how their
   text lines up in columns: cells of several lines, cells over several columns and header rows set in bold; columns
-  of prose, boxes around paragraphs, lists, tables of contents and code are not taken for tables.
+  of prose, boxes around paragraphs, lists, tables of contents set with dot leaders and code are not taken
+  for tables; a table of contents without leaders is taken for a table of its titles and page numbers.
   A table found by how its text lines up is one block however many rows it has: the work of finding it
   grows with the rows in proportion, and what bounds it is what bounds the page: the text budget
   (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).
@@ -519,13 +524,18 @@ file can be read from many goroutines, and the result is the same for any number
 
 ## Limitations
 
+- **Columns drawn row by row** - where a page draws a line of one column, then the line on its baseline in
+  the other, the two are read apart only when both are columns of prose whose sentences run on from line
+  to line, set apart wider than the spaces between their words, over more than three lines. A gutter
+  narrower than the font size leaves the two strings one string as the page draws them, and the two lines
+  are read as one
 - **Structure** - a table without tags is found only where its columns stand apart with white space,
   rules or the shaded boxes of its cells; one whose columns are set close together with none of these is
   paragraphs, a row a line with its cells apart by tabs. Headings are found by the outline and by type; a
   heading set like the text around it is not found. In a file without tags, list items are found by their
   markers; a list set without markers is paragraphs. A footnote is found by its mark, its smaller type
-  and its place under the text of the page; one without a mark, or set as large as the text, is a
-  paragraph
+  and its place under the text of the page; one without a mark, or set as large as the text, or marked
+  with a number that the page nowhere sets raised, is a paragraph
 - **Scripts written from right to left** - a line's direction is that of the letters at its ends or of
   most of its words, and in a paragraph that of most of the paragraph's text, so a paragraph of Hebrew or
   Arabic that is mostly Latin words can be read from left to right. Columns are read from right to left

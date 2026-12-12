@@ -20,6 +20,10 @@ const (
 	// paragraph, as a multiple of the font size, on a page that has too
 	// few lines to show its own.
 	leadingDefault = 1.2
+	// leadingVertical is that distance for columns of text in the
+	// vertical writing mode: Chinese and Japanese set vertically leave
+	// half an em to an em between two columns.
+	leadingVertical = 1.75
 	// leadingSlack is how much wider than the page's usual distance two
 	// baselines may be apart within a paragraph. The space between two
 	// paragraphs is more.
@@ -213,8 +217,13 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 			upEnd, lnStart, lnEnd = -up.u0, -ln.u1, -ln.u0
 		}
 		// How far to the right the lines of this column reach: the two
-		// lines, the lines of the paragraph over them, and the lines
-		// that follow under them from the same left edge.
+		// lines, the lines over them, and the lines that follow under
+		// them from the same left edge. The lines over them are those of
+		// the paragraph of the upper line. When that is the first line of
+		// a list item, the item is no wider than its text: they are those
+		// of the column over it, each the one line under the next, that
+		// start where the lower line starts, the lines of the list and
+		// what is over it.
 		right := max(upEnd, lnEnd)
 		for k, at := 0, up.pred; k < 2 && at >= 0; k, at = k+1, lines[at].pred {
 			e := lines[at].u1
@@ -222,6 +231,17 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 				e = -lines[at].u0
 			}
 			right = max(right, e)
+		}
+		for k, at := 0, b.pred[p]; up.item && before == nil && k < lookBack && at >= 0 && b.claims[at] == 1; k, at = k+1, b.pred[at] {
+			over := &lines[at]
+			overStart, overEnd := over.u0, over.u1
+			if mirrored {
+				overStart, overEnd = -over.u1, -over.u0
+			}
+			if abs(overStart-lnStart) > edgeSlack*max(over.size, ln.size) {
+				break
+			}
+			right = max(right, overEnd)
 		}
 		last := ln
 		for k, at := 0, under[li]; k < 2 && at >= 0; k, at = k+1, under[at] {
@@ -491,8 +511,12 @@ func under(ln, up *line) bool {
 
 // usualLeading returns the most common distance between the baselines
 // of two lines that stand one under the other, as a multiple of their
-// font size.
+// font size. The lines are written in one direction.
 func (b *builder) usualLeading(lines []line) float64 {
+	fallback := leadingDefault
+	if len(lines) > 0 && b.c.Runs[b.pieces[b.lidx[lines[0].lo]].run].Vertical() {
+		fallback = leadingVertical
+	}
 	const step = 0.05
 	b.hist = append(b.hist[:0], make([]int32, int(leadingMax/step)+2)...)
 	pairs := 0
@@ -512,7 +536,7 @@ func (b *builder) usualLeading(lines []line) float64 {
 		}
 	}
 	if pairs < 3 {
-		return leadingDefault
+		return fallback
 	}
 	// The most common value, counting the two neighbouring steps with
 	// each step so that a value on a boundary is not split.
@@ -523,7 +547,7 @@ func (b *builder) usualLeading(lines []line) float64 {
 		}
 	}
 	if best < 2 {
-		return leadingDefault
+		return fallback
 	}
 	return (float64(at) + 0.5) * step
 }

@@ -22,8 +22,10 @@ import (
 // declare count there as well. A block is a header
 // (at the top of the page) or a footer (at the bottom) when it is short,
 // stands in the tenth of the page at that edge, and its text stands at
-// about the same height on at least two of the neighbouring pages, with
-// its numbers left out of the comparison so that page numbers match. The
+// about the same height on two of the pages read around it, up to
+// furnitureReach on each side, or on the one other page where only one
+// is read (a document of two pages), with its numbers left out of the
+// comparison so that page numbers match. The
 // renderers of the shared model leave headers and footers out unless
 // asked for them; they stay in the document. A page whose text is all in
 // its margins has no headers or footers: its text is not running over
@@ -325,7 +327,7 @@ func (w *furnitureWindow) next(emit func(*pageOut) bool) bool {
 	w.words.join(part, out.styles)
 
 	// Footnotes, before the list items: a note is not an item.
-	notes(part, out.styles, &w.sizes)
+	notes(part, out.styles, out.marks, &w.sizes)
 
 	// List items, from the page alone, after its headers and footers.
 	lists(part, out.styles, out.items)

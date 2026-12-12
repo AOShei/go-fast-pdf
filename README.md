@@ -230,8 +230,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Paragraphs and reading order** - lines are joined into paragraphs, and an entry of a table of contents
   that has a leader is one of its own; in a tagged PDF a paragraph (P) of the structure tree ends one where
   its last line ends a sentence; a word broken at the end of a line is whole again where the document
-  has it whole elsewhere, and keeps its hyphen where nothing says; columns, tables drawn by rows, and pages drawn out of order are put
-  in reading order; in a tagged PDF the order of the structure tree decides where the white space of the
+  has it whole elsewhere, and keeps its hyphen where nothing says; columns (where the page draws a line of each in turn on one
+  baseline too), tables drawn by rows, and pages drawn out of order are put in reading order; in a tagged PDF the order of the structure tree decides where the white space of the
   page leaves it open; text written from right to left (Hebrew, Arabic) reads in the order it is written,
   with numbers and Latin words in it from left to right, and its columns from right to left
 - **Running headers and footers** - titles, dates and page numbers that the pages repeat in their margins
@@ -483,6 +483,11 @@ file can be read from many goroutines, and the result is the same for any number
 
 ## Limitations
 
+- **Columns drawn row by row** - where a page draws a line of one column, then the line on its baseline in
+  the other, the two are read apart only when both are columns of prose whose sentences run on from line
+  to line, set apart wider than the spaces between their words, over more than three lines. A gutter
+  narrower than the font size leaves the two strings one string as the page draws them, and the two lines
+  are read as one
 - **Structure** - a table without tags is found only where its columns stand apart with white space,
   rules or the shaded boxes of its cells; one whose columns are set close together with none of these is
   paragraphs, a row a line with its cells apart by tabs. Headings are found by the outline and by type; a

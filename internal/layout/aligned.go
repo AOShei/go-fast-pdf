@@ -36,7 +36,9 @@ import (
 //   - two columns or more, and at least tableMinRows rows;
 //   - most rows have text in two columns or more;
 //   - the cells are short: a column of prose beside another, as on a
-//     page set in two columns, is not a table;
+//     page set in two columns, is not a table; where the page draws a
+//     line of each in turn on one baseline, the lines are cut at the
+//     gutter (proseColumns);
 //   - its cells are lined up in their columns, at the left, the right
 //     or the middle, and at least two in five of them have text: the
 //     labels of a figure are scattered, and it does not lie on a
@@ -217,6 +219,8 @@ func (b *builder) findTables(first int) (taken []line, blocks []int32) {
 	if len(blocks) == 0 {
 		return nil, nil
 	}
+	// Lines cut after the last table was made are in none (cutAcross).
+	used = append(used, make([]bool, len(lines)-len(used))...)
 	return b.takeLines(first, lines, used, blocks), blocks
 }
 
@@ -477,7 +481,8 @@ func crosses(r trow, g []gutter) bool {
 // the text is written only for a region that passes.
 //
 // With split, a region that is tables set side by side is none, and the
-// number of columns of each is returned (sideBySide).
+// number of columns of each is returned (sideBySide); so is one that is
+// columns of prose side by side, with 1 (proseColumns).
 func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, int, bool) {
 	minRows := tableMinRows
 	if banded {
@@ -609,6 +614,12 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 	slices.Sort(words)
 	switch {
 	case len(words) == 0 || words[len(words)/2] > cellWordsMax || 5*long > len(words):
+		if split && b.proseColumns(grid, cols) {
+			// Columns of prose side by side, a line of each drawn on one
+			// baseline: cut apart as tables side by side are, each
+			// column by itself.
+			return blk{}, 1, false
+		}
 		return blk{}, 0, false // columns of prose
 	case 2*multi < len(grid):
 		return blk{}, 0, false // rows of one cell
@@ -736,6 +747,9 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 	case 3*bullets >= filled:
 		return blk{}, 0, false // items of lists side by side
 	case pairs > 0 && 3*running >= pairs:
+		if split && b.proseColumns(grid, cols) {
+			return blk{}, 1, false // columns of prose side by side
+		}
 		return blk{}, 0, false // sentences that run on from row to row
 	case lettered > 0 && 4*lower >= lettered:
 		return blk{}, 0, false // pieces of sentences
@@ -827,6 +841,74 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 	})
 	tableCellLinks(t, hrefs, func(k int) (int, int) { return k / cols, k % cols })
 	return bl, 0, true
+}
+
+// proseColumns reports whether each of the cols columns of grid is a
+// column of prose: most of its cells have three words or more, and its
+// text runs on from row to row as the lines of a paragraph do, a third of
+// the time or more. The space between two columns is wider, in every
+// row, than any space between the segments of a cell, and runs down more
+// rows than a table has at the fewest: white space lined up by chance
+// down a few lines of a paragraph is a space between words. A
+// line in two of them is written from left to right, as for tables side
+// by side (sideBySide).
+func (b *builder) proseColumns(grid []tgrow, cols int) bool {
+	if len(grid) <= tableMinRows {
+		return false
+	}
+	set := func(c *tcell) bool { return len(c.segs) > 0 }
+	gutter, words := math.Inf(1), 0.0
+	for _, r := range grid {
+		for k := range r.cells {
+			c := &r.cells[k]
+			for x := 1; x < len(c.segs); x++ {
+				words = max(words, c.segs[x].u0-c.segs[x-1].u1)
+			}
+			if k == 0 || !set(c) {
+				continue
+			}
+			for _, s := range c.segs {
+				if b.lines[s.line].class != 0 {
+					return false
+				}
+			}
+			if up := &r.cells[k-1]; set(up) {
+				gutter = min(gutter, c.segs[0].u0-up.segs[len(up.segs)-1].u1)
+			}
+		}
+	}
+	if gutter <= words {
+		return false
+	}
+	for k := 0; k < cols; k++ {
+		n, w := 0, 0
+		for _, r := range grid {
+			if c := &r.cells[k]; set(c) {
+				n++
+				if c.words >= 3 {
+					w++
+				}
+			}
+		}
+		if 2*w <= n {
+			return false
+		}
+		pairs, running := 0, 0
+		for i := 1; i < len(grid); i++ {
+			up, c := &grid[i-1].cells[k], &grid[i].cells[k]
+			if !set(up) || !set(c) {
+				continue
+			}
+			pairs++
+			if runsOn(b.segText(up.segs[len(up.segs)-1]), b.segText(c.segs[0])) {
+				running++
+			}
+		}
+		if pairs == 0 || 3*running < pairs {
+			return false
+		}
+	}
+	return true
 }
 
 // sideBySide returns the number of columns of each of the tables that a

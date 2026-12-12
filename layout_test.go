@@ -561,6 +561,39 @@ func TestReadingOrder(t *testing.T) {
 		})
 	}
 
+	// A line of the one column, then the line on its baseline in the
+	// other: two columns all the same, the gutter wide or narrow (one
+	// and a half font sizes), and under a table as well. Drawn band by
+	// band, they are read band by band, as above.
+	rowByRow := func(left, right []textLine) []textLine {
+		var out []textLine
+		for i := range left {
+			out = append(out, left[i], right[i])
+		}
+		return out
+	}
+	for _, gutter := range []float64{56, 15} {
+		x := 72 + 32*6 + gutter
+		right := cat(stack(x, 700, 12, paraC...), stack(x, 650, 12, paraA...))
+		t.Run(fmt.Sprintf("two columns drawn row by row/gutter %g", gutter), func(t *testing.T) {
+			got := blockTexts(t, draw(10, cat(title, rowByRow(left, right), footer)...))
+			if want := []string{title[0].s, a, c, b, a, "Page 7"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("blocks:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+			}
+		})
+	}
+	t.Run("two columns drawn row by row under a table", func(t *testing.T) {
+		var table []textLine
+		for i, row := range [][2]string{{"Apples", "12"}, {"Pears", "7"}, {"Plums", "30"}} {
+			table = append(table, textLine{72, 770 - 12*float64(i), row[0]}, textLine{180, 770 - 12*float64(i), row[1]})
+		}
+		right := cat(stack(320, 700, 12, paraC...), stack(320, 650, 12, paraA...))
+		got := blockTexts(t, draw(10, cat(table, rowByRow(left, right))...))
+		if want := []string{"", a, c, b, a}; !reflect.DeepEqual(got, want) {
+			t.Errorf("blocks:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	})
+
 	t.Run("three columns", func(t *testing.T) {
 		cols := cat(stack(400, 700, 12, paraC...), stack(72, 700, 12, paraA...), stack(236, 700, 12, paraB...))
 		if got := blockTexts(t, draw(8, cols...)); !reflect.DeepEqual(got, []string{a, b, c}) {

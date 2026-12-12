@@ -457,7 +457,7 @@ const (
 
 // lineText writes the text of a line to b.text.
 func (b *builder) lineText(ln *line) {
-	ln.bidi, ln.rtl, ln.numberFirst, ln.before, ln.dir = false, false, false, 0, 0
+	ln.tab, ln.bidi, ln.rtl, ln.numberFirst, ln.before, ln.dir = false, false, false, false, 0, 0
 	if b.rightToLeftLine(ln) {
 		b.bidiText(ln, 0, false)
 		return

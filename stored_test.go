@@ -85,15 +85,18 @@ func TestStoredContent(t *testing.T) {
 		// same script twice is given once.
 		`macro code "this.print();" name=init`,
 		`macro code "app.alert('opened')" name=again`,
-		// Entries of the document information that are its own: words,
-		// and not numbers, dates or what the standard entries say.
+		// Entries of the document information that are its own, every
+		// one of them: words, a date, a number.
 		`custom_property paragraph "Company: A Company" name=Company`,
-		// What the packet says beyond the document information: not the
-		// title, the producer, the authors or the description, which are
-		// in the information now, not identifiers, not a program's
-		// history, not a yes or a number.
+		`custom_property paragraph "SourceModified: D:20080925194132" name=SourceModified`,
+		`custom_property paragraph "ReviewID: -778117684" name=ReviewID`,
+		// What the packet says beyond the metadata: not the title, the
+		// producer, the authors or the description, which the metadata
+		// holds; not the properties a program keeps for itself
+		// (packetSkipped). A number is kept.
 		`custom_xml paragraph "dc:rights: Rights <reserved>"`,
 		`custom_xml paragraph "own:Note: A note in an attribute"`,
+		`custom_xml paragraph "own:Count: 12"`,
 		// Fields of the form that are on no page.
 		`form_field paragraph "A value on no page" field=group.unseen`,
 		`form_field paragraph "12" field=group.another`,

@@ -62,6 +62,32 @@ var displayCases = []displayCase{
 		resources: "/Properties << /Members 2 0 R >>",
 		catalog:   "/OCProperties << /OCGs [1 0 R] /D << /OFF [1 0 R] >> >>",
 		want:      gofastcore.DisplayHidden},
+	// A membership dictionary's visibility expression (/VE) decides, and
+	// its /OCGs and /P are not used (PDF-R9). Layer 1 is off, 2 is on.
+	{name: "a visibility expression: And of a layer that is off",
+		after:     "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC",
+		objects:   []string{"<< /Type /OCG /Name (Off) >>", "<< /Type /OCG /Name (On) >>", "<< /Type /OCMD /VE [/And 1 0 R 2 0 R] >>"},
+		resources: "/Properties << /Members 3 0 R >>",
+		catalog:   "/OCProperties << /OCGs [1 0 R 2 0 R] /D << /OFF [1 0 R] >> >>",
+		want:      gofastcore.DisplayHidden},
+	{name: "a visibility expression nested: Or of Not of the layer that is on",
+		after:     "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC",
+		objects:   []string{"<< /Type /OCG /Name (Off) >>", "<< /Type /OCG /Name (On) >>", "<< /Type /OCMD /VE [/Or 1 0 R [/Not 2 0 R]] >>"},
+		resources: "/Properties << /Members 3 0 R >>",
+		catalog:   "/OCProperties << /OCGs [1 0 R 2 0 R] /D << /OFF [1 0 R] >> >>",
+		want:      gofastcore.DisplayHidden},
+	{name: "a membership dictionary off by its policy, no layer off",
+		after:     "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC",
+		objects:   []string{"<< /Type /OCG /Name (On) >>", "<< /Type /OCMD /OCGs [1 0 R] /P /AllOff >>"},
+		resources: "/Properties << /Members 2 0 R >>",
+		catalog:   "/OCProperties << /OCGs [1 0 R] /D << /ON [1 0 R] >> >>",
+		want:      gofastcore.DisplayHidden},
+	{name: "a visibility expression off, no layer off: Not of a layer that is on",
+		after:     "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC",
+		objects:   []string{"<< /Type /OCG /Name (On) >>", "<< /Type /OCMD /VE [/Not 1 0 R] >>"},
+		resources: "/Properties << /Members 2 0 R >>",
+		catalog:   "/OCProperties << /OCGs [1 0 R] >>",
+		want:      gofastcore.DisplayHidden},
 	{name: "a form in optional content that is off",
 		after:     "/Box Do",
 		objects:   []string{"<< /Type /OCG /Name (Hidden layer) >>", pdftest.Stream("/Type /XObject /Subtype /Form /BBox [0 0 612 792] /OC 1 0 R /Resources << /Font << /F1 5 0 R >> >>", "BT /F1 12 Tf 72 500 Td "+secret+" ET")},
@@ -156,6 +182,11 @@ var displayCases = []displayCase{
 		objects:   []string{"<< /Type /OCG /Name (Shown layer) >>"},
 		resources: "/Properties << /Layer 1 0 R >>",
 		catalog:   "/OCProperties << /OCGs [1 0 R] /D << /ON [1 0 R] >> >>"},
+	{name: "a visibility expression shows what its groups and policy would hide",
+		after:     "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC",
+		objects:   []string{"<< /Type /OCG /Name (Off) >>", "<< /Type /OCMD /OCGs [1 0 R] /P /AnyOn /VE [/Not 1 0 R] >>"},
+		resources: "/Properties << /Members 2 0 R >>",
+		catalog:   "/OCProperties << /OCGs [1 0 R] /D << /OFF [1 0 R] >> >>"},
 	{name: "half transparent text",
 		after:     "q /Half gs BT /F1 12 Tf 72 500 Td " + secret + " ET Q",
 		resources: "/ExtGState << /Half << /ca 0.5 >> >>"},
@@ -441,6 +472,44 @@ func TestCharactersKept(t *testing.T) {
 	for _, render := range []string{doc.Text(), doc.Markdown()} {
 		if !strings.Contains(render, kept) {
 			t.Errorf("rendered without the characters: %+q", render)
+		}
+	}
+}
+
+// TestVisibilityExpressionUnread: a visibility expression (/VE) that
+// cannot be read is said (input.repaired), and the membership
+// dictionary's groups and policy decide: one that is no expression, and
+// one whose arrays, each the next twice, would take two to the power of
+// their depth to read (PDF-R9).
+func TestVisibilityExpressionUnread(t *testing.T) {
+	deep := []string{"<< /Type /OCG /Name (Off) >>", "<< /Type /OCMD /OCGs [1 0 R] /P /AnyOn /VE 3 0 R >>"}
+	for i := 3; i < 60; i++ {
+		deep = append(deep, fmt.Sprintf("[/And %d 0 R %d 0 R]", i+1, i+1))
+	}
+	deep = append(deep, "[/Not 1 0 R]")
+	for _, c := range []struct {
+		name    string
+		objects []string
+	}{
+		{"no expression", []string{"<< /Type /OCG /Name (Off) >>", "<< /Type /OCMD /OCGs [1 0 R] /P /AnyOn /VE [/Xor 1 0 R] >>"}},
+		{"arrays shared to a depth of 57", deep},
+	} {
+		doc := mustExtract(t, synthDoc{
+			Objects: c.objects, Catalog: "/OCProperties << /OCGs [1 0 R] /D << /OFF [1 0 R] >> >>",
+			Pages: []synthPage{{Content: visibleLines + "/OC /Members BDC BT /F1 12 Tf 72 500 Td " + secret + " ET EMC", Resources: "/Properties << /Members 2 0 R >>"}},
+		}.bytes(), nil)
+		hidden := false
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Text == "secret words" {
+				hidden = b.Display == gofastcore.DisplayHidden
+			}
+		}
+		said := false
+		for _, w := range append(doc.Warnings, doc.Parts[0].Warnings...) {
+			said = said || w.Code == gofastcore.WarnInputRepaired && strings.Contains(w.Message, "visibility expression (/VE)")
+		}
+		if !hidden || !said {
+			t.Errorf("%s: hidden %v, said %v; %v %v", c.name, hidden, said, doc.Warnings, doc.Parts[0].Warnings)
 		}
 	}
 }

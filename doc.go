@@ -376,7 +376,9 @@
 //   - What is written in a markup annotation (a sticky note, a
 //     highlight, a stamp: ISO 32000-1, 12.5.6.2), which a viewer shows in
 //     a window beside the page or in a list: a block of kind note, of
-//     type comment, with its author and date where the file has them.
+//     type comment, with its author and date where the file has them:
+//     the date in RFC 3339, or as written, with input.repaired, where it
+//     is not a PDF date that can be read.
 //     The note of one that marks text (a highlight, an underline, a
 //     strikeout, a squiggly line) goes after the block it marks: in a
 //     tagged PDF, after the content that comes before its Annot element
@@ -482,9 +484,26 @@
 // RenderOptions.StoredKinds for some kinds ("macro" for the scripts
 // alone); a script then stands in its place on its page.
 //
-// A value is given once, and values that say nothing in words (a yes or
-// no, a number, a date, an identifier) are left out; anything with
-// words in it is kept, whatever property it is under. The stored part is
+// Every entry of the document information of the file's own making is
+// kept, whatever its value (words, a number, a date, an identifier, a
+// yes or a no), and so is every value of the metadata packet, but these:
+// a value that the metadata holds in the field its property fills
+// (dc:title and the title, dc:creator and the authors, a date and the
+// same time in the same zone, and so on), which is given there; a value
+// of a property that has the name and the value of an entry of the
+// document information of the file's own making (Acrobat writes each in
+// both), which is given there; the same value twice in one property; and
+// the properties that a program keeps for itself, by their names
+// (DocumentID, InstanceID, OriginalDocumentID, VersionID,
+// RenditionClass, History, DerivedFrom, ManagedFrom, Manifest,
+// Ingredients, Pantry, Thumbnails, DocumentAncestors, ICCProfile,
+// format, PDFVersion, part, conformance, amd, corr, Trapped). The
+// document information's Trapped is not read either. A value of the data
+// of an XFA form is its text as written: the pieces of text in the
+// element joined with nothing, rich text (XHTML) with its white space
+// made one space and a line for each paragraph and line break; text an
+// element has beside the elements in it is a value of its own, where it
+// stands. The stored part is
 // there only when the whole document is read: Options.Parts and
 // Limits.MaxParts leave it out, and File.Parts gives it last. Its text
 // is bounded (16 MiB) and counted against the limit on text.
@@ -493,7 +512,14 @@
 // one entry, not split; subject and keywords; the creating program as
 // Application and the producing one as Extra["producer"]; the dates;
 // the language of the catalog; and whether the file was encrypted
-// (input.decrypted). The
+// (input.decrypted). A date that is not a date that can be read
+// (D:YYYYMMDDHHmmSSOHH'mm', of which everything after the year may be
+// missing, and nothing more) is kept as written in Extra under the name
+// of its entry in lower case ("creationdate", "moddate"), and the
+// document says so (input.repaired, info); so is a date of the packet
+// (xmp:CreateDate, xmp:ModifyDate, as "createdate", "modifydate"), and
+// one of the core properties of an XPS document (dcterms:created,
+// dcterms:modified, as "created", "modified"). The
 // metadata packet (XMP) adds to it. Its lists of authors (dc:creator)
 // and of keywords (dc:subject) are the authors and the keywords, an
 // entry for each item as the file declares it, unless the information
@@ -542,9 +568,14 @@
 //     components and no alternate, inks whose function cannot be read
 //     or would take too long), damaged data. Their page gets
 //     image.unsupported_encoding, which says why. With ImagesNone there
-//     are no image blocks. In a tagged PDF an image drawn as part of a figure that
-//     the structure tree describes (/Alt) has that description as its
-//     text. A block for every image costs under one percent of the time
+//     are no image blocks. In a tagged PDF the first image drawn as part
+//     of a figure that the structure tree describes (/Alt) has that
+//     description as its text, once for the figure; with ImagesNone the
+//     description is kept where that image stands, as a block of kind
+//     note, of type attribute, with "Alt" in Attrs["attribute"] (text the
+//     file keeps for a reader who cannot see the figure, as it is for an
+//     annotation's /Contents), and a page with nothing else has no
+//     part.image_only. A block for every image costs under one percent of the time
 //     on most documents, and up to as much again on a page that is
 //     nearly all images.
 //
@@ -764,8 +795,8 @@
 //
 //	hidden   content in optional content (a layer) that is off in the
 //	         document's default configuration (/OFF, /BaseState /OFF,
-//	         or a membership dictionary whose policy its layers make
-//	         off); the text of an annotation whose flags are Hidden or
+//	         or a membership dictionary whose visibility expression,
+//	         /VE, or else whose policy, /P, its layers make off); the text of an annotation whose flags are Hidden or
 //	         NoView, and the value of such a form field
 //	no_ink   text in render mode 3, neither filled nor stroked, or 7,
 //	         clip only, when nothing is painted through it; text whose

@@ -252,7 +252,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   grows with the rows in proportion, and what bounds it is what bounds the page: the text budget
   (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).
   Looking for ruled tables costs about 5 percent; `Extractor.NoRuledTables` turns it off
-- **Descriptions of figures** - an image of a tagged PDF has the alternative text its figure gives
+- **Descriptions of figures** - in a tagged PDF, the first image of a figure has the alternative text the
+  figure gives, once for the figure; with no image blocks (`--images none`, `ImagesNone`) the text is kept
+  where that image stands, as a `note` of type `attribute` (`Alt`)
 - **List items** - bulleted and numbered, with their markers and how deep they are nested; in a tagged
   PDF, the items of the lists of its structure tree, with their labels as markers, also where the bullet
   is drawn and not written
@@ -300,7 +302,20 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   in the document information, form fields on no page, the filled-in data of an XFA form, text after the
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are
   on the page; the rest is in a last part of kind `stored`. The renderers leave both out unless asked
-  (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`)
+  (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`). Every
+  value is kept, a number, a date or an identifier too, once: a value of the packet that the metadata
+  holds in the field its property fills, or that an entry of the document information of the same name
+  gives, is not given again; 21 properties that programs keep for themselves, by their names, are not
+  read (identifiers, the history of saves, thumbnails, the PDF/A identification, `Trapped` and others; the
+  package documentation lists them), nor is the document information's `Trapped`
+- **Dates** - a date of the document information, the metadata packet or an XPS document's core properties
+  that is not a date that can be read is kept as written in `Metadata.Extra`, under the name of its entry
+  in lower case (`creationdate`, `moddate`; `createdate`, `modifydate`; `created`, `modified`), with
+  `input.repaired`
+- **Trees repaired are said** - page labels out of the order of the pages are read for the pages they
+  name; a page tree that leads back to itself, lists a page again or has a `/Count` that is not its
+  pages, and an outline that leads back to an entry, are read as written: each says so with
+  `input.repaired`
 - **What is not read is counted** - the document's warning `input.unread_content`, worded by go-fast-core's
   `UnreadContentMessage` ("2 audio or video clips, 1 3D model"), counts what it holds of kinds that are not
   read: a sound or movie annotation, a screen annotation that plays a rendition, a sound that an action
@@ -435,7 +450,7 @@ groups, membership dictionaries) is reading the declaration.
 
 | Reason | What PDF declares |
 |---|---|
-| `hidden` | Optional content (a layer) that is off in the default configuration: `/OFF`, `/BaseState /OFF`, or a membership dictionary whose policy its layers make off |
+| `hidden` | Optional content (a layer) that is off in the default configuration: `/OFF`, `/BaseState /OFF`, or a membership dictionary whose visibility expression (`/VE`), or else whose policy (`/P`), its layers make off |
 | `hidden` | An annotation with the Hidden or NoView flag: its text, and the value of such a form field |
 | `no_ink` | Text in render mode 3 (neither filled nor stroked), or 7 (clip only) when nothing is painted through the clip |
 | `no_ink` | Text whose opacity is 0 for what its mode paints: `/ca 0` for the fill, `/CA 0` for the stroke, by its graphics state or its transparency group |

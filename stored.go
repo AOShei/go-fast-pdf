@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
@@ -303,17 +304,11 @@ var standardInfo = map[string]bool{
 func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts []script, pk packet, rm *removed, unread *[]notRead) (blocks []gofastcore.Block, cut bool) {
 	var code []gofastcore.Block
 	r := &reader{f: f, room: maxStoredBytes, rm: rm}
-	// What the document information says, and what has been said here
-	// already: a value is given once. Programs write the same title in
-	// the information and in three properties of the packet, and the
-	// entries of their own making in both.
-	said := []string{md.Title, md.Subject, md.Application, md.Extra["producer"]}
-	said = append(append(said, md.Authors...), md.Keywords...)
-	// idx, once it is made for the packet, knows which of its values
-	// occur in what has been said (substrings.go); saidBytes is the
-	// length of what has been said.
-	var idx *substrings
-	saidBytes := 0
+	// The entries of the document information that are the file's own,
+	// by name: a property of the packet with the name and the value of
+	// one is that entry again (programs write each in both), and is
+	// given once.
+	own := map[string]string{}
 	// controls is the number of control characters removed from value.
 	variable := func(kind, name, value string, controls int64) {
 		// The name is the file's too: a property of the packet can be
@@ -326,11 +321,6 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 			attrs[gofastcore.AttrName] = name // core: a custom property names itself
 		}
 		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative, Attrs: attrs})
-		said = append(said, value)
-		saidBytes += len(value)
-		if idx != nil {
-			idx.show(value)
-		}
 	}
 
 	// --- scripts: those the document names, then those of its actions ---
@@ -372,14 +362,15 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 				return blocks, true
 			}
 			name, n := cleanCounted(strings.ToValidUTF8(string(key), "\uFFFD"))
-			if name = strings.TrimSpace(name); value != "" && name != "" && !mechanical(value) && !within(value, said) {
+			if name = strings.TrimSpace(name); value != "" && name != "" {
 				variable(gofastcore.StoredCustomProperty, name, value, controls+n)
+				own[name] = value
 			}
 		}
 	}
 
-	// --- the metadata packet: what it says that the document
-	// information does not ---
+	// --- the metadata packet: every value of it, but those the
+	// metadata holds and those an entry above gives (given) ---
 	// A packet too large to be read is left out, which the document says
 	// (readPacket), and what follows it is read.
 	if pk.read && pk.whole {
@@ -389,42 +380,17 @@ func stored(f *file.File, catalog syntax.Value, md *gofastcore.Metadata, scripts
 			return blocks, true
 		}
 		r.room -= pk.size
-		// Whether a value is within what has been said, as within tells
-		// it: looked up in what has been said, until that has cost more
-		// than an index of the packet's values would (substrings.go),
-		// which then answers, each text it is shown read once and not
-		// once for each value. 64,000 values in four bags took 19
-		// seconds looked up; a small packet costs less without an index.
-		saidBytes = 0
-		for _, k := range said {
-			saidBytes += len(k)
-		}
-		size := 0
-		for _, p := range pk.props {
-			for _, v := range p.values {
-				size += len(v)
-			}
-		}
-		work := 0
-		inSaid := func(v string) bool {
-			if idx == nil {
-				if work += saidBytes; work <= 16*(size+saidBytes) {
-					return within(v, said)
-				}
-				idx = indexPacket(pk.props, size)
-				for _, k := range said {
-					idx.show(k)
-				}
-			}
-			return idx.within(v)
-		}
-		for _, p := range pk.props {
+		// A value that the metadata holds, in the field its property
+		// fills, is given there (given).
+		g := given{md: md, own: own}
+		for i := range pk.props {
+			p := &pk.props[i]
 			var values []string
 			var controls int64
 			has := map[string]bool{}
 			for _, v := range p.values {
 				v, n := cleanCounted(v)
-				if v = strings.TrimSpace(v); v != "" && !has[v] && !mechanical(v) && !inSaid(v) {
+				if v = strings.TrimSpace(v); v != "" && !has[v] && !g.has(p, v) {
 					values = append(values, v)
 					controls += n
 					has[v] = true
@@ -642,25 +608,76 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		}
 	}
 
-	// The elements under xfa:data. An element with elements in it is a
-	// group; one without is a field, whose text is its value. A field
-	// whose value is a list has an element "value" for each item, and
-	// one whose value is rich text has XHTML in it.
+	// The elements under xfa:data. The text of an element is its value:
+	// the pieces of text in it as they are, joined with nothing, and
+	// trimmed at its ends. An element with elements in it is a group,
+	// whose fields are those elements; text of its own beside them (mixed
+	// content) is a value of its own, given where it stands, before the
+	// element that follows it. A field whose value is a list has an
+	// element "value" for each item, one to a line; one whose value is
+	// rich text has XHTML in it (body), read as XHTML is: white space is
+	// one space, and its paragraphs and line breaks end lines.
 	type frame struct {
 		name     string
-		text     []string
-		controls int64 // removed from text
-		group    bool  // it has elements other than "value"
-		values   bool  // it has "value" elements
+		text     []byte   // the text of its own not yet given
+		pieces   int      // of text with more than white space, in all
+		controls int64    // removed from items
+		items    []string // what was given of it, in order
+		rich     bool     // it has XHTML in it
+		values   bool     // it has "value" elements
 	}
 	var stack []frame
 	rich := 0 // depth inside XHTML
 	path := func() string {
 		names := make([]string, len(stack))
-		for i, fr := range stack {
-			names[i] = fr.name
+		for i := range stack {
+			names[i] = stack[i].name
 		}
 		return strings.Join(names, ".")
+	}
+	// own is the text of its own that fr has not given, as a value, and
+	// the number of control characters removed from it.
+	own := func(fr *frame) (string, int64) {
+		s, n := cleanCounted(string(fr.text))
+		fr.text = fr.text[:0]
+		if !fr.rich {
+			return strings.TrimSpace(s), n
+		}
+		var lines []string
+		for line := range strings.SplitSeq(s, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		return strings.Join(lines, "\n"), n
+	}
+	// give makes a block of the value text of the field at path.
+	give := func(field, text string, controls int64) {
+		if text = charset.Letters(text); text == "" || named[field] {
+			return
+		}
+		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
+			Attrs: map[string]string{
+				gofastcore.AttrStored: gofastcore.StoredFormField, gofastcore.AttrField: x.name(cleanText(field, rm))}})
+		rm.add(int(controls))
+	}
+	// child is called when an element opens inside the top frame: the
+	// text the frame has before it is given now, as an item of the list
+	// when the element is an item, and otherwise as a value of its own.
+	child := func(name string) {
+		top := &stack[len(stack)-1]
+		s, n := own(top)
+		switch {
+		case s == "":
+		case name == "value":
+			top.items = append(top.items, s)
+			top.controls += n
+		default:
+			give(path(), s, n)
+		}
+		if name == "value" {
+			top.values = true
+		}
 	}
 	for len(blocks) < maxFields {
 		t := x.next()
@@ -668,39 +685,46 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		case tokEnd:
 			return blocks, false
 		case tokText:
-			if len(stack) > 0 {
-				s, n := cleanCounted(t.text)
-				if s = strings.TrimSpace(s); s != "" {
-					if top := &stack[len(stack)-1]; len(top.text) < maxXFAPieces {
-						top.text = append(top.text, s)
-						top.controls += n
-					} else {
-						cutf(boundXFAPieces, "", 1, 0)
-					}
-				}
+			if len(stack) == 0 {
+				continue
 			}
+			top := &stack[len(stack)-1]
+			text := t.text
+			if rich > 0 {
+				text = collapseSpace(text)
+			}
+			if strings.TrimSpace(text) != "" {
+				if top.pieces >= maxXFAPieces {
+					cutf(boundXFAPieces, "", 1, 0)
+					continue
+				}
+				top.pieces++
+			}
+			top.text = append(top.text, text...)
 		case tokOpen:
 			name := local(t.name)
 			switch {
 			case rich > 0:
+				if xhtmlBreak(name) && len(stack) > 0 {
+					stack[len(stack)-1].text = append(stack[len(stack)-1].text, '\n')
+				}
 				if !t.closed {
 					rich++
 				}
 			case name == "body" && xhtml(t.attrs):
+				if len(stack) > 0 {
+					stack[len(stack)-1].rich = true
+				}
 				if !t.closed {
 					rich = 1
 				}
 			case t.closed:
-				if len(stack) > 0 && name != "value" {
-					stack[len(stack)-1].group = true
+				if len(stack) > 0 {
+					child(name)
 				}
 			default:
 				if len(stack) > 0 {
-					if name == "value" {
-						stack[len(stack)-1].values = true
-					} else {
-						stack[len(stack)-1].group = true
-					}
+					child(name)
 				}
 				if len(stack) >= maxXFADepth {
 					// Nested beyond what a form has.
@@ -712,40 +736,70 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		case tokClose:
 			if rich > 0 {
 				rich--
+				if rich > 0 && xhtmlBreak(local(t.name)) && len(stack) > 0 {
+					stack[len(stack)-1].text = append(stack[len(stack)-1].text, '\n')
+				}
 				continue
 			}
 			if len(stack) == 0 {
 				return blocks, false // the end of xfa:data
 			}
-			top := stack[len(stack)-1]
-			if top.name == "value" && len(stack) > 1 {
-				// An item of a list: the value of the field above it.
-				stack = stack[:len(stack)-1]
-				parent := &stack[len(stack)-1]
-				parent.text = append(parent.text, strings.Join(top.text, " "))
-				parent.controls += top.controls
-				continue
+			top := &stack[len(stack)-1]
+			s, n := own(top)
+			if s != "" {
+				top.items = append(top.items, s)
+				top.controls += n
 			}
 			field := path()
+			name, values, items, controls := top.name, top.values, top.items, top.controls
 			stack = stack[:len(stack)-1]
-			if top.group || len(top.text) == 0 || named[field] {
+			if name == "value" && len(stack) > 0 {
+				// An item of a list: the value of the field above it.
+				parent := &stack[len(stack)-1]
+				parent.items = append(parent.items, strings.Join(items, " "))
+				parent.controls += controls
 				continue
 			}
 			sep := " "
-			if top.values {
+			if values {
 				sep = "\n"
 			}
-			text := charset.Letters(strings.Join(top.text, sep))
-			if text == "" {
-				continue
-			}
-			blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
-				Attrs: map[string]string{
-					gofastcore.AttrStored: gofastcore.StoredFormField, gofastcore.AttrField: x.name(cleanText(field, rm))}})
-			rm.add(int(top.controls))
+			give(field, strings.Join(items, sep), controls)
 		}
 	}
 	return blocks, true
+}
+
+// xhtmlBreak reports whether an element of XHTML, as rich text in XFA
+// has it, ends a line where it opens and where it closes.
+func xhtmlBreak(name string) bool {
+	switch name {
+	case "p", "br", "div", "li", "ol", "ul":
+		return true
+	}
+	return false
+}
+
+// collapseSpace makes each run of white space of a text one space, as
+// XHTML reads it.
+func collapseSpace(s string) string {
+	if !strings.ContainsAny(s, " \t\r\n\f") {
+		return s
+	}
+	var sb strings.Builder
+	space := false
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f' {
+			if !space {
+				sb.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		space = false
+		sb.WriteRune(r)
+	}
+	return sb.String()
 }
 
 // xhtml reports whether attributes name the namespace of XHTML.
@@ -758,118 +812,121 @@ func xhtml(attrs []xmlAttr) bool {
 	return false
 }
 
-// mechanical reports whether a value is one that programs write for
-// themselves and that says nothing in words: a yes or no, a number, a
-// version, a point in time, an identifier. Anything with words in it is
-// kept, whatever property it is under: that is where text would be put
-// for a model to read.
-func mechanical(v string) bool {
-	switch strings.ToLower(v) {
-	case "true", "false", "yes", "no":
-		return true
-	}
-	if strings.HasPrefix(v, "D:") && len(v) >= 6 && strings.Trim(v[2:6], "0123456789") == "" {
-		return true // a date as PDF writes it
-	}
-	digits := false
-	for _, c := range v {
-		switch {
-		case c >= '0' && c <= '9':
-			digits = true
-		case strings.ContainsRune(".,:+-/ ", c):
-		default:
-			return identifier(v)
-		}
-	}
-	return digits
+// given tells which values of the metadata packet are given already,
+// for a value is given once: a value that the metadata holds in the
+// field that its property fills (fromPacket), and a value of a property
+// that has the name and the value of an entry of the document
+// information that is the file's own (own), which programs write in
+// both. Every other value of the packet is kept, whatever it is: words,
+// a number, a date, an identifier, a yes or a no.
+type given struct {
+	md  *gofastcore.Metadata
+	own map[string]string
+	// The fields of the metadata of one string, as the values of the
+	// packet are compared with them, and the authors and the keywords
+	// with the items of each; made when first asked for.
+	fields            *[5]string
+	authors, keywords map[string]bool
 }
 
-// identifier reports whether a value is a number that a program gave
-// the file, or a point in time.
-func identifier(v string) bool {
-	for _, prefix := range []string{"uuid:", "urn:uuid:", "xmp.iid:", "xmp.did:", "xmp.id:", "adobe:docid:"} {
-		if strings.HasPrefix(v, prefix) {
-			return true
-		}
-	}
-	// A date: 2026-11-19, with or without a time after it.
-	if len(v) >= 10 && len(v) <= 35 && v[4] == '-' && v[7] == '-' && !strings.ContainsAny(v, " \n") {
-		digits := 0
-		for _, c := range v[:10] {
-			if c >= '0' && c <= '9' {
-				digits++
+// has reports whether the value v of the property p is given already.
+func (g *given) has(p *property, v string) bool {
+	md := g.md
+	field := func(i int) bool {
+		if g.fields == nil {
+			g.fields = &[5]string{}
+			for i, s := range []string{md.Title, md.Subject, md.Language, md.Application, md.Extra["producer"]} {
+				g.fields[i] = metaText(s)
 			}
 		}
-		return digits == 8
+		return metaText(v) == g.fields[i]
 	}
-	return false
+	switch p.ns + local(p.name) {
+	case nsDC + "title":
+		return field(0)
+	case nsDC + "description":
+		return field(1)
+	case nsDC + "language":
+		return field(2)
+	case nsXMP + "CreatorTool":
+		return field(3)
+	case nsPDF + "Producer":
+		return field(4)
+	case nsDC + "creator":
+		if g.authors == nil {
+			g.authors = listItems(md.Authors)
+		}
+		return inList(metaText(v), g.authors)
+	case nsDC + "subject", nsPDF + "Keywords":
+		if g.keywords == nil {
+			g.keywords = listItems(md.Keywords)
+		}
+		return inList(metaText(v), g.keywords)
+	case nsXMP + "CreateDate":
+		return sameTime(v, md.Created) || v == md.Extra[extraXMPCreated]
+	case nsXMP + "ModifyDate":
+		return sameTime(v, md.Modified) || v == md.Extra[extraXMPModified]
+	}
+	value, ok := g.own[local(p.name)]
+	return ok && value == v
 }
 
-// within reports whether a value says nothing that the document
-// information does not: it is found in one of its strings, or it is a
-// list, by commas or semicolons, whose every item is (the keywords of a
-// packet as one string, beside the list of them).
-func within(v string, known []string) bool {
-	in := func(v string) bool {
-		for _, k := range known {
-			if k != "" && strings.Contains(k, v) {
-				return true
+// listItems is the set of the entries of a list of the metadata, the
+// authors or the keywords, and of the items of each, by commas or
+// semicolons: the document information has them as one string.
+func listItems(entries []string) map[string]bool {
+	set := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		e = metaText(e)
+		set[e] = true
+		for item := range strings.FieldsFuncSeq(e, listSep) {
+			if item = strings.TrimSpace(item); item != "" {
+				set[item] = true
 			}
 		}
-		return false
 	}
-	if in(v) {
+	return set
+}
+
+// inList reports whether a value is in a set of listItems: itself, or,
+// as a list by commas or semicolons (the keywords of a packet as one
+// string, beside the list of them), every item of it.
+func inList(v string, set map[string]bool) bool {
+	if set[v] {
 		return true
 	}
 	if !strings.ContainsAny(v, ",;") {
 		return false
 	}
+	items := 0
 	for item := range strings.FieldsFuncSeq(v, listSep) {
-		if item = strings.TrimSpace(item); item != "" && !in(item) {
-			return false
-		}
-	}
-	return true
-}
-
-// indexPacket is the index whose patterns are the values of the
-// packet's properties, of size bytes in all, and the items of their
-// lists.
-func indexPacket(props []property, size int) *substrings {
-	idx := newSubstrings(size)
-	for _, p := range props {
-		for _, v := range p.values {
-			v, _ := cleanCounted(v)
-			v = strings.TrimSpace(v)
-			idx.add(v)
-			if strings.ContainsAny(v, ",;") {
-				for item := range strings.FieldsFuncSeq(v, listSep) {
-					idx.add(strings.TrimSpace(item))
-				}
+		if item = strings.TrimSpace(item); item != "" {
+			if !set[item] {
+				return false
 			}
+			items++
 		}
 	}
-	return idx
+	return items > 0
 }
 
-// listSep tells the items of a list apart, for within.
+// metaText is a string as a value of the packet is compared with the
+// metadata: trimmed, with ligatures written as their letters.
+func metaText(s string) string { return charset.Letters(strings.TrimSpace(s)) }
+
+// listSep tells the items of a list apart, for inList.
 func listSep(r rune) bool { return r == ',' || r == ';' }
 
-// within is within(v, said), by an index that has v and the items of its
-// list among its patterns and has been shown what was said.
-func (s *substrings) within(v string) bool {
-	if s.in(v) {
-		return true
-	}
-	if !strings.ContainsAny(v, ",;") {
+// sameTime reports whether a date of the packet is the time t of the
+// metadata, in the same zone.
+func sameTime(v string, t time.Time) bool {
+	at := xmpDate(v)
+	if at.IsZero() || !at.Equal(t) {
 		return false
 	}
-	for item := range strings.FieldsFuncSeq(v, listSep) {
-		if item = strings.TrimSpace(item); item != "" && !s.in(item) {
-			return false
-		}
-	}
-	return true
+	_, a := at.Zone()
+	_, b := t.Zone()
+	return a == b
 }
 
 // property is one property of the metadata packet with its values.

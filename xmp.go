@@ -92,8 +92,10 @@ func packetMost(f *file.File) (int64, string) {
 
 // fromPacket fills in the document information from the metadata
 // packet. The control characters removed from what it fills in are
-// counted in rm.
-func fromPacket(md *gofastcore.Metadata, pk packet, rm *removed) {
+// counted in rm. A date of the packet that is not a date that can be
+// read is kept as written (keepDate), in the document of f, which may
+// be nil.
+func fromPacket(f *file.File, md *gofastcore.Metadata, pk packet, rm *removed) {
 	var authors, subjects []string
 	var keywords []value
 	var title, description, language, tool, producer value
@@ -182,12 +184,21 @@ func fromPacket(md *gofastcore.Metadata, pk packet, rm *removed) {
 		md.Extra["producer"] = producer.s
 		rm.add(int(producer.controls))
 	}
-	if md.Created.IsZero() && created.s != "" {
-		md.Created = xmpDate(created.s)
+	date := func(t *time.Time, v value, name, key string) {
+		if v.s == "" {
+			return
+		}
+		at := xmpDate(v.s)
+		switch {
+		case at.IsZero():
+			keepDate(f, md, key, v.s, "the "+name+" of the metadata packet")
+			rm.add(int(v.controls))
+		case t.IsZero():
+			*t = at
+		}
 	}
-	if md.Modified.IsZero() && modified.s != "" {
-		md.Modified = xmpDate(modified.s)
-	}
+	date(&md.Created, created, "xmp:CreateDate", extraXMPCreated)
+	date(&md.Modified, modified, "xmp:ModifyDate", extraXMPModified)
 }
 
 // value is a value of the packet, cleaned, with the number of control

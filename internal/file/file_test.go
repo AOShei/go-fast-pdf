@@ -221,7 +221,12 @@ func TestPageTree(t *testing.T) {
 		if err != nil || len(f.Pages()) != 100 {
 			t.Fatalf("%d pages, %v; want 100", len(f.Pages()), err)
 		}
-		if w := f.Warnings(); len(w) != 1 || w[0].Code != gofastcore.WarnLimitExceeded {
+		// The page listed 5,000 times is said to be listed again, as far
+		// as the tree was read; its /Count is not compared, the tree
+		// being cut.
+		w := f.Warnings()
+		if len(w) != 2 || w[0].Code != gofastcore.WarnInputRepaired || w[1].Code != gofastcore.WarnLimitExceeded ||
+			w[0].Message != "the page tree lists pages again that it lists before (99 times); each is a page each time it is listed" {
 			t.Errorf("warnings %v", w)
 		}
 	})
@@ -230,6 +235,36 @@ func TestPageTree(t *testing.T) {
 			f := pageTree(t, func(b *pdftest.Builder) { b.Set(2, "<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count "+count+" >>") })
 			if len(f.Pages()) != 3 {
 				t.Errorf("/Count %s: %d pages, want 3", count, len(f.Pages()))
+			}
+		}
+	})
+	t.Run("what is repaired is said", func(t *testing.T) {
+		// PDF-R30: each repair of the tree is said (input.repaired), the
+		// pages read as the tree lists them; a tree as the format has it
+		// says nothing.
+		for _, c := range []struct {
+			name, root string
+			pages      int
+			want       []string
+		}{
+			{"as the format has it", "<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>", 3, nil},
+			{"a cycle", "<< /Type /Pages /Kids [5 0 R 2 0 R 7 0 R] /Count 2 >>", 2,
+				[]string{"the page tree leads back to a node read before (1 times); each node is read once"}},
+			{"a page listed twice", "<< /Type /Pages /Kids [5 0 R 5 0 R 7 0 R] /Count 3 >>", 3,
+				[]string{"the page tree lists pages again that it lists before (1 times); each is a page each time it is listed"}},
+			{"a /Count that is not the pages", "<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 50 >>", 3,
+				[]string{"the page tree says it has 50 pages (/Count) and has 3; the pages are read as the tree lists them"}},
+		} {
+			f := pageTree(t, func(b *pdftest.Builder) { b.Set(2, c.root) })
+			var got []string
+			for _, w := range f.Warnings() {
+				if w.Code != gofastcore.WarnInputRepaired || w.Severity != gofastcore.SeverityInfo {
+					t.Errorf("%s: %+v", c.name, w)
+				}
+				got = append(got, w.Message)
+			}
+			if len(f.Pages()) != c.pages || strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("%s: %d pages, warnings %q", c.name, len(f.Pages()), got)
 			}
 		}
 	})

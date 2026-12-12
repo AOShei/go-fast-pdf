@@ -357,8 +357,13 @@ func parseDate(v syntax.Value) time.Time {
 	if v.Kind != syntax.String {
 		return time.Time{}
 	}
-	// Zero bytes at the end are what a C program leaves there.
-	s := strings.Trim(charset.TextString(v.Data), " \t\r\n\f\x00")
+	// Zero bytes at the end are what a C program leaves there; in UTF-16
+	// they are found after decoding.
+	data := v.Data
+	if !(len(data) >= 2 && (data[0] == 0xFE && data[1] == 0xFF || data[0] == 0xFF && data[1] == 0xFE)) {
+		data = bytes.TrimRight(data, "\x00")
+	}
+	s := strings.Trim(charset.TextString(data), " \t\r\n\f\x00")
 	s = strings.TrimPrefix(s, "D:")
 	num := func(n int) (int, bool) {
 		if len(s) < n {
@@ -452,18 +457,23 @@ func infoDate(f *file.File, md *gofastcore.Metadata, v syntax.Value, name, key s
 }
 
 // keepDate keeps the text s of a date that cannot be read, what, in
-// Metadata.Extra under key, and says so in a warning of the document:
-// the date is read as written, and its field of the metadata is not
-// filled from it.
+// Metadata.Extra under key, and says so in a warning of the document of
+// f, when f is not nil: the date is read as written, and its field of
+// the metadata is not filled from it.
 func keepDate(f *file.File, md *gofastcore.Metadata, key, s, what string) {
 	if md.Extra == nil {
 		md.Extra = map[string]string{}
 	}
 	md.Extra[key] = s
 	if f != nil {
-		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
-			fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", what, key))
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, dateMessage(what, key))
 	}
+}
+
+// dateMessage is the message of input.repaired for a date, what, that
+// is kept as written under key.
+func dateMessage(what, key string) string {
+	return fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", what, key)
 }
 
 // walkTree calls fn for every entry of a name tree (leaf is "Names") or

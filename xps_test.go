@@ -631,6 +631,37 @@ func TestXPSMetadata(t *testing.T) {
 	}
 }
 
+// TestXPSUnreadableDates: a date of the core properties that is not a
+// date of their profile of ISO 8601 is kept as written in
+// Metadata.Extra, under the name of its element, and the document says
+// so (input.repaired), as a PDF's date is (PDF-R29).
+func TestXPSUnreadableDates(t *testing.T) {
+	pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "Text.", "")))
+	pkg.Add("docProps/core.xml", []byte(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">`+
+		`<dc:title>T</dc:title><dcterms:created>18/10/2006 18:20</dcterms:created><dcterms:modified>2006-10-18 18:20:00Z</dcterms:modified></cp:coreProperties>`))
+	doc := xpsExtract(t, nil, pkg.Bytes())
+	md := doc.Metadata
+	if md.Extra["created"] != "18/10/2006 18:20" || md.Extra["modified"] != "2006-10-18 18:20:00Z" || !md.Created.IsZero() || !md.Modified.IsZero() {
+		t.Errorf("metadata %+v", md)
+	}
+	var got []string
+	for _, w := range doc.Warnings {
+		if w.Code == gofastcore.WarnInputRepaired {
+			if w.Severity != gofastcore.SeverityInfo {
+				t.Errorf("%+v", w)
+			}
+			got = append(got, w.Message)
+		}
+	}
+	want := []string{
+		`the dcterms:created of the core properties is not a date that can be read; it is kept as written in Metadata.Extra["created"]`,
+		`the dcterms:modified of the core properties is not a date that can be read; it is kept as written in Metadata.Extra["modified"]`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("warnings:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 // TestXPSEncrypted: the envelope of an encrypted package is refused,
 // with what it is; a compound file that is no such envelope is not an
 // XPS document, and is refused as any file that is not a PDF.

@@ -73,6 +73,9 @@ type File struct {
 	// its outline, and of its core properties.
 	fixedOutlineMany, fixedStructureDamaged, fixedStructureSpent bool
 	fixedPropsDamaged, fixedPropsSpent                           bool
+	// fixedBadDates are the dates of the core properties that cannot be
+	// read, by their keys of Metadata.Extra, where they are as written.
+	fixedBadDates []string
 
 	// What the pages read through this handle have shown so far: their
 	// places that hold things meant to run, those that point outside the

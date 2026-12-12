@@ -146,7 +146,7 @@ func (f *File) describeFixed() {
 	if k := val(p.Keywords); k != "" {
 		md.Keywords = []string{k}
 	}
-	md.Created, md.Modified = packageTime(p.Created), packageTime(p.Modified)
+	md.Created, md.Modified = f.fixedDate(md, p.Created, "created"), f.fixedDate(md, p.Modified, "modified")
 	for _, e := range [][2]string{{"description", p.Description}, {"last_modified_by", p.LastModifiedBy}, {"revision", p.Revision},
 		{"category", p.Category}, {"content_status", p.ContentStatus}} {
 		if v := val(e[1]); v != "" {
@@ -212,6 +212,21 @@ func packageTime(s string) time.Time {
 	return time.Time{}
 }
 
+// fixedDate reads the date s of the core properties, dcterms:created or
+// dcterms:modified as key names it. A date that cannot be read is kept
+// as written in Metadata.Extra under key, as a PDF's is (keepDate), and
+// the document says so (fixedWarnings).
+func (f *File) fixedDate(md *gofastcore.Metadata, s, key string) time.Time {
+	if t := packageTime(s); !t.IsZero() {
+		return t
+	}
+	if v := strings.TrimSpace(fixedText(s, &f.controls)); v != "" {
+		keepDate(nil, md, key, v, "")
+		f.fixedBadDates = append(f.fixedBadDates, key)
+	}
+	return time.Time{}
+}
+
 // fixedWarnings returns the warnings of an XPS document as a whole.
 // doctypes are the document type declarations passed over in the parts
 // read for its pages.
@@ -264,6 +279,9 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 	if f.fixedPropsSpent {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			gofastcore.DecodeLimitMessage("the core properties of the document are read as far as the limit goes; the properties after that are not read"))
+	}
+	for _, key := range f.fixedBadDates {
+		add(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, dateMessage("the dcterms:"+key+" of the core properties", key))
 	}
 	if _, cut, damaged, spent := f.x.Intents(0); cut || damaged || spent {
 		if damaged {

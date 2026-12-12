@@ -713,7 +713,9 @@
 // built in, from Adobe's published resources: they give a code's CID,
 // and with it its width, and the CID's character in its collection
 // (Adobe-GB1, -CNS1, -Japan1, -Korea1, -KR) gives the text where the
-// file does not. A CIDFont of type 2 whose CIDs are of no collection
+// file does not. Adobe's CMaps whose codes are UTF-8 (UniJIS-UTF8-H and
+// the others) are read as UTF-8, with the CIDs that their twins with
+// UTF-16 codes give the characters. A CIDFont of type 2 whose CIDs are of no collection
 // takes the characters of its glyphs from the cmap of its TrueType
 // program, or their names in its 'post' table, read the first time a
 // code has no text otherwise; a glyph neither gives a character has the
@@ -817,7 +819,19 @@
 //	                          of the rules of XML, and the document type
 //	                          declarations with an internal subset passed
 //	                          over in them, nothing they declare read; of
-//	                          an XPS document, the same of its parts
+//	                          an XPS document, the same of its parts.
+//	                          And, at severity warning, naming the font
+//	                          by its object number where it has one: the
+//	                          entries of a font's
+//	                          ToUnicode or encoding CMap that break the
+//	                          rules of CMaps, counted, a range whose two
+//	                          codes differ in length read by their
+//	                          values, a text that is not well-formed
+//	                          UTF-16 read as far as it goes, an entry
+//	                          that cannot be read left out; a composite
+//	                          font whose encoding is a CMap this package
+//	                          does not have, or none, and how its codes
+//	                          were read
 //	input.stream_damaged      the stream of the metadata packet (XMP) or
 //	                          of a packet of an XFA form could not be
 //	                          decoded to its end, or its XML could not

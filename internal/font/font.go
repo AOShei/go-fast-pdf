@@ -9,8 +9,8 @@
 //     specification names, changed by /Differences, whose glyph names
 //     are read by the rules of the Adobe Glyph List;
 //   - for a composite font whose character codes are Unicode already
-//     (the predefined CMaps with UCS2, UTF16 or UTF32 in their name),
-//     the codes themselves.
+//     (the predefined CMaps with UCS2, UTF16 or UTF32 in their name, and
+//     Adobe's with UTF8), the codes themselves.
 //
 // A simple font can leave a glyph without any of these: its name is one
 // some program made up ("g23", "a192"), or it has none. Such a glyph is
@@ -31,12 +31,15 @@ package font
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-pdf/internal/charset"
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 	"github.com/go-fast-docs/go-fast-pdf/internal/syntax"
@@ -260,6 +263,13 @@ func appendUnicode(dst []byte, code uint32, n int, form unicodeCodes) ([]byte, b
 		}
 		return dst, false
 	}
+	if form == unicodeUTF8 {
+		r, ok := utf8Rune(code, n)
+		if !ok || r == 0 {
+			return dst, false
+		}
+		return utf8.AppendRune(dst, r), true
+	}
 	r := rune(code)
 	if form == unicodeUTF16 && n == 4 {
 		r = utf16.DecodeRune(rune(code>>16), rune(code&0xFFFF))
@@ -271,11 +281,11 @@ func appendUnicode(dst []byte, code uint32, n int, form unicodeCodes) ([]byte, b
 }
 
 func (f *Font) cidWidth(cid uint32) float32 {
+	// The ranges do not overlap (parseW): the one that starts last at or
+	// before the CID is the only one that can hold it.
 	ws := f.w
 	i := sort.Search(len(ws), func(i int) bool { return ws[i].first > cid }) - 1
-	// Ranges are few and seldom overlap; look a little way back for one
-	// that reaches the CID.
-	for k := 0; i >= 0 && k < 4; i, k = i-1, k+1 {
+	if i >= 0 {
 		if e := &ws[i]; cid <= e.last {
 			if e.arr >= 0 {
 				return f.wArr[e.arr+int32(cid-e.first)]
@@ -306,7 +316,7 @@ type cacheKey struct{ obj int64 }
 // font is made from (Cuts).
 func (f *Font) Cut() bool {
 	c := f.Cuts()
-	return c.Texts > 0 || c.Map || c.Program
+	return c.Texts > 0 || c.Map || c.Program || c.Spaces > 0
 }
 
 // Cuts are what bounds left out of the tables that the text of a font is
@@ -323,6 +333,11 @@ type Cuts struct {
 	// Program is set when its program is longer than MaxProgramBytes
 	// and its text is read from it.
 	Program bool
+	// Spaces counts the codespace ranges of its ToUnicode map and of the
+	// CMap of its codes past MaxCodespaceRanges, which are not read: a
+	// code they would give a length is read with the length of another
+	// range, or of the shortest.
+	Spaces int
 }
 
 // MaxCodeText and MaxProgramBytes are bounds of Cuts.
@@ -331,6 +346,8 @@ const (
 	MaxProgramBytes = maxProgramBytes
 	MaxCMapEntries  = maxEntries
 	MaxCMapBytes    = maxCMapText
+	// MaxCodespaceRanges is the most codespace ranges a CMap keeps.
+	MaxCodespaceRanges = maxCodespaceRanges
 )
 
 // Cuts reports what bounds left out of the tables that the font's text
@@ -420,8 +437,7 @@ func LoadParsed(f *file.File, ref syntax.Value) (_ *Font, parsed bool) {
 	e.once.Do(func() {
 		e.rec = f.Record(func(f *file.File) {
 			if dict := f.Resolve(ref); dict.Kind == syntax.Dict {
-				parseInto(&e.font, f, dict)
-				e.font.Obj = num
+				parseInto(&e.font, f, dict, num)
 				e.ok = true
 			}
 		})
@@ -566,13 +582,14 @@ func advance(v float64) float32 {
 
 func parse(f *file.File, dict syntax.Value) *Font {
 	font := new(Font)
-	parseInto(font, f, dict)
+	parseInto(font, f, dict, 0)
 	return font
 }
 
-// parseInto parses a font dictionary into font.
-func parseInto(font *Font, f *file.File, dict syntax.Value) {
-	*font = Font{SpaceWidth: 0.25}
+// parseInto parses a font dictionary into font; obj is its object
+// number, 0 for a font that is no object of its own.
+func parseInto(font *Font, f *file.File, dict syntax.Value, obj int64) {
+	*font = Font{SpaceWidth: 0.25, Obj: obj}
 	font.BaseFont = f.Resolve(dict.Get("BaseFont")).NameString()
 
 	var toUni *cmap
@@ -586,7 +603,10 @@ func parseInto(font *Font, f *file.File, dict syntax.Value) {
 		data, err := f.Decode(tu, nil, 0)
 		font.decoded += int64(len(data))
 		if err == nil || len(data) > 0 {
-			if c := parseCMap(data); len(c.entries) > 0 {
+			c := parseCMap(data)
+			font.repaired(f, c.damage.Message("the ToUnicode CMap of "+font.name()))
+			font.cuts.Spaces += c.spacesCut
+			if len(c.entries) > 0 {
 				toUni = c
 				font.Truncated = c.truncated
 				font.cuts.Texts, font.cuts.TextBytes, font.cuts.Map = c.cutTexts, c.cutBytes, c.truncated
@@ -601,6 +621,34 @@ func parseInto(font *Font, f *file.File, dict syntax.Value) {
 	} else {
 		font.parseSimple(f, dict, toUni)
 		font.index()
+	}
+}
+
+// name names the font in a warning.
+func (font *Font) name() string {
+	if font.Obj == 0 {
+		return "a font that is no object of its own"
+	}
+	return "the font of object " + strconv.FormatInt(font.Obj, 10)
+}
+
+// quoteName writes a name of the file for a warning, as a name is
+// written in PDF, what is not a printable character of it as U+FFFD.
+func quoteName(name string) string {
+	return "/" + strings.Map(func(r rune) rune {
+		if unicode.IsGraphic(r) {
+			return r
+		}
+		return utf8.RuneError
+	}, strings.ToValidUTF8(name, string(utf8.RuneError)))
+}
+
+// repaired says msg, unless it is "", with input.repaired: a part of the
+// font breaks the rules of its format and was read as it is written, or
+// as other readers read it.
+func (font *Font) repaired(f *file.File, msg string) {
+	if msg != "" {
+		f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, msg)
 	}
 }
 
@@ -1008,13 +1056,17 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 
 	// /Encoding names a predefined CMap or is a CMap stream. collection
 	// is the character collection of a predefined CMap it is or uses.
-	known := false
+	known, guess := false, false
+	// unknown names the CMap that the encoding is or uses when this
+	// library does not know it, for the warning that says how its codes
+	// were read.
+	unknown := ""
 	collection := ""
 	switch enc := f.Resolve(dict.Get("Encoding")); enc.Kind {
 	case syntax.Name:
 		name := enc.NameString()
 		var codes unicodeCodes
-		font.space, codes, font.Vertical, known = predefined(name)
+		font.space, codes, font.Vertical, known, guess = predefined(name)
 		if codes != 0 {
 			font.unicode = codes
 		}
@@ -1022,7 +1074,8 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 		// codes to CIDs by tables (cjk.go).
 		identity := name == "Identity-H" || name == "Identity-V"
 		font.noCIDs, font.cidsOK = !identity, identity
-		if m := predefinedCMap(name); m != nil && !identity {
+		m := predefinedCMap(name)
+		if m != nil && !identity {
 			font.cids, font.noCIDs, font.cidsOK = m, false, true
 			if len(m.space.ranges) > 0 {
 				font.space, known = m.space, true
@@ -1033,11 +1086,16 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 			}
 			collection = m.collection
 		}
+		if m == nil && (guess || !known) {
+			unknown = "names " + quoteName(name) + " as its encoding, a CMap this library does not have"
+		}
 	case syntax.Stream:
 		data, err := f.Decode(enc, nil, 0)
 		font.decoded += int64(len(data))
 		if err == nil || len(data) > 0 {
 			c := parseCMap(data)
+			font.repaired(f, c.damage.Message("the encoding CMap of "+font.name()))
+			font.cuts.Spaces += c.spacesCut
 			font.Truncated = font.Truncated || c.truncated
 			font.cuts.Map = font.cuts.Map || c.truncated
 			font.Vertical = c.vertical
@@ -1052,15 +1110,22 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 			}
 			if !known && parent != "" {
 				var codes unicodeCodes
-				font.space, codes, _, known = predefined(parent)
+				font.space, codes, _, known, guess = predefined(parent)
 				if codes != 0 {
 					font.unicode = codes
 				}
 			}
-			if pm := predefinedCMap(parent); pm != nil && parent != "Identity-H" && parent != "Identity-V" {
+			pm := predefinedCMap(parent)
+			if pm != nil && parent != "Identity-H" && parent != "Identity-V" {
 				c.parentMap, collection = pm, pm.collection
-				if !known && len(pm.space.ranges) > 0 {
-					font.space, known = pm.space, true
+				if (!known || guess) && len(pm.space.ranges) > 0 {
+					font.space, known, guess = pm.space, true, false
+				}
+			}
+			if !known || guess {
+				unknown = "has an encoding CMap without codespace ranges"
+				if parent != "" {
+					unknown += " that uses " + quoteName(parent) + ", a CMap this library does not have"
 				}
 			}
 			switch {
@@ -1072,18 +1137,25 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 				font.cidsOK = true
 			}
 		}
+	default:
+		unknown = "has no encoding: its /Encoding is neither a name nor a CMap stream"
 	}
+	how := "as two bytes each"
 	if !known {
 		// The lengths of the codes are not known from the encoding. The
 		// ToUnicode CMap states them too; failing that, two bytes is by
 		// far the most common.
 		if toUni != nil && len(toUni.space.ranges) > 0 {
 			font.space = toUni.space
+			how = "by the codespace ranges of its ToUnicode CMap"
 		} else {
 			font.space = fixed(2)
 		}
 		font.noCIDs = font.cids == nil
 		font.cidsOK = font.cids != nil
+	}
+	if unknown != "" {
+		font.repaired(f, font.name()+" "+unknown+"; its codes were read "+how)
 	}
 
 	// Advances are in the descendant CIDFont.
@@ -1132,7 +1204,7 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 		if code, n, ok := toUni.codeFor(" "); ok {
 			cid := code
 			if font.cids != nil {
-				cid = font.cids.cid(code, n)
+				cid, _ = font.cids.cidOf(code, n)
 			}
 			if w := font.cidWidth(cid); !font.noCIDs && w > 0 {
 				font.SpaceWidth = float64(w)
@@ -1178,4 +1250,100 @@ func (font *Font) parseW(f *file.File, items []syntax.Value) {
 		i += 3
 	}
 	sort.SliceStable(font.w, func(i, j int) bool { return font.w[i].first < font.w[j].first })
+	font.w = disjoint(font.w)
+}
+
+// disjoint returns the ranges of widths w, sorted by their first CIDs,
+// as ranges that do not overlap. The specification does not say which
+// of two entries of /W that give a CID a width is meant; here it is the
+// one that starts at the greater CID, the narrower range inside a wider
+// one whatever their order, and of two that start at the same CID the
+// later in /W. A CID that no range holds keeps none.
+func disjoint(w []cidWidth) []cidWidth {
+	overlap := false
+	for i := 1; i < len(w) && !overlap; i++ {
+		overlap = w[i].first <= w[i-1].last
+	}
+	if !overlap {
+		// Ranges sorted by their first CIDs that do not overlap their
+		// neighbours overlap none.
+		return w
+	}
+	// A sweep over the CIDs, from range to range. The ranges that hold
+	// the CID x are among those started at or before it (open); of
+	// them, the one that comes last in w gives its width, up to where it
+	// ends or the next range starts.
+	out := make([]cidWidth, 0, len(w)+len(w)/2)
+	var open indexHeap
+	next := 0
+	x := w[0].first
+	for {
+		for next < len(w) && w[next].first <= x {
+			open.push(int32(next))
+			next++
+		}
+		for len(open) > 0 && w[open[0]].last < x {
+			open.pop()
+		}
+		if len(open) == 0 {
+			if next == len(w) {
+				return out
+			}
+			x = w[next].first
+			continue
+		}
+		e := w[open[0]]
+		end := e.last
+		if next < len(w) && w[next].first-1 < end {
+			end = w[next].first - 1
+		}
+		seg := cidWidth{first: x, last: end, w: e.w, arr: -1}
+		if e.arr >= 0 {
+			seg.arr = e.arr + int32(x-e.first)
+		}
+		if n := len(out); n > 0 && out[n-1].last+1 == x && out[n-1].arr < 0 && seg.arr < 0 && out[n-1].w == seg.w {
+			out[n-1].last = end
+		} else {
+			out = append(out, seg)
+		}
+		x = end + 1 // CIDs are at most FFFFFF: no overflow
+	}
+}
+
+// indexHeap is a heap of indexes, the greatest first.
+type indexHeap []int32
+
+func (h *indexHeap) push(i int32) {
+	*h = append(*h, i)
+	s := *h
+	for k := len(s) - 1; k > 0; {
+		p := (k - 1) / 2
+		if s[p] >= s[k] {
+			break
+		}
+		s[p], s[k] = s[k], s[p]
+		k = p
+	}
+}
+
+func (h *indexHeap) pop() {
+	s := *h
+	n := len(s) - 1
+	s[0] = s[n]
+	s = s[:n]
+	for k := 0; ; {
+		c := 2*k + 1
+		if c >= n {
+			break
+		}
+		if c+1 < n && s[c+1] > s[c] {
+			c++
+		}
+		if s[k] >= s[c] {
+			break
+		}
+		s[k], s[c] = s[c], s[k]
+		k = c
+	}
+	*h = s
 }

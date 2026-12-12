@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -35,11 +36,76 @@ type cmap struct {
 	// cutBytes the bytes left out of them.
 	cutTexts int
 	cutBytes int64
+	// spacesCut counts the codespace ranges past maxCodespaceRanges,
+	// which are not read.
+	spacesCut int
 	// parentMap is the predefined CMap that parent names, and
 	// collection the character collection whose CIDs a predefined CMap
 	// gives (cjk.go).
 	parentMap  *cmap
 	collection string
+	// utf8 is set for a predefined CMap whose codes are UTF-8 (cjk.go):
+	// it has no entries of its own, and a code is looked up as UTF-16 in
+	// parentMap.
+	utf8 bool
+	// damage counts the entries that break the rules of CMaps.
+	damage damage
+}
+
+// damage counts the entries of a CMap that break its rules (Message).
+type damage struct {
+	// mixed counts the ranges whose first and last codes are written
+	// with different numbers of bytes. Each is read by the values of
+	// its codes, as codes of the longer length, as poppler reads them:
+	// <0041> <5A> is 0041 to 005A.
+	mixed int
+	// badText counts the texts that are not well-formed UTF-16: an odd
+	// number of bytes, or half a surrogate pair. Each is read as
+	// decodeUTF16BE reads it.
+	badText int
+	// unread counts the entries that could not be read at all and are
+	// left out: a code that is no string of 1 to 4 bytes, a range that
+	// ends before it starts, a text that is neither a string nor a glyph
+	// name the Adobe Glyph List has, a CID that is no number, more texts
+	// than a range has codes, an entry cut short by a keyword, a
+	// codespace range whose two ends differ in length.
+	unread int
+	// empty counts the ranges of more than one code whose text is
+	// empty: a text is counted up from code to code, and an empty one
+	// cannot be. Each code of such a range is read as having no text.
+	empty int
+}
+
+// Message says what d counts, of the CMap that what names, for
+// input.repaired; "" when it counts nothing.
+func (d damage) Message(what string) string {
+	if d == (damage{}) {
+		return ""
+	}
+	var parts []string
+	if d.mixed > 0 {
+		parts = append(parts, plural(d.mixed, "range whose two codes differ in length, read by the values of its codes",
+			"ranges whose two codes differ in length, read by the values of their codes"))
+	}
+	if d.badText > 0 {
+		parts = append(parts, plural(d.badText, "text that is not well-formed UTF-16", "texts that are not well-formed UTF-16")+
+			" (half a surrogate pair is read as U+FFFD, a text of one byte as that character, the odd last byte of a longer one is dropped)")
+	}
+	if d.unread > 0 {
+		parts = append(parts, plural(d.unread, "entry that could not be read, left out", "entries that could not be read, left out"))
+	}
+	if d.empty > 0 {
+		parts = append(parts, plural(d.empty, "range whose text is empty, read as giving each of its codes no text",
+			"ranges whose text is empty, read as giving each of their codes no text"))
+	}
+	return what + " breaks the rules of CMaps: " + strings.Join(parts, "; ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
 }
 
 // Limits on what one CMap may hold.
@@ -229,14 +295,23 @@ type codeRange struct {
 
 const mixed = 0xFF
 
-func (s *codespace) add(lo, hi []byte) {
-	if len(lo) != len(hi) || len(lo) < 1 || len(lo) > 4 || len(s.ranges) >= 256 {
-		return
+// maxCodespaceRanges is the most codespace ranges a CMap keeps.
+const maxCodespaceRanges = 256
+
+// add adds the range lo to hi, and says false when the codespace has
+// maxCodespaceRanges already and the range is not kept.
+func (s *codespace) add(lo, hi []byte) bool {
+	if len(lo) != len(hi) || len(lo) < 1 || len(lo) > 4 {
+		return true // not a range: the caller counts it
+	}
+	if len(s.ranges) >= maxCodespaceRanges {
+		return false
 	}
 	r := codeRange{n: uint8(len(lo))}
 	copy(r.lo[:], lo)
 	copy(r.hi[:], hi)
 	s.ranges = append(s.ranges, r)
+	return true
 }
 
 func (s *codespace) finish() {
@@ -322,14 +397,16 @@ func codeValue(b []byte) (uint32, bool) {
 	return v, true
 }
 
-// decodeUTF16BE appends the UTF-8 form of UTF-16BE text. Half of a
-// surrogate pair without the other half becomes U+FFFD. A single byte
-// is taken as that character, which is what the files that write one
-// mean; any other odd byte at the end is dropped.
-func decodeUTF16BE(dst, b []byte) []byte {
+// decodeUTF16BE appends the UTF-8 form of UTF-16BE text; whole is false
+// when the text is not well-formed UTF-16. Half of a surrogate pair
+// without the other half becomes U+FFFD. A single byte is taken as that
+// character, which is what the files that write one mean; any other odd
+// byte at the end is dropped.
+func decodeUTF16BE(dst, b []byte) (out []byte, whole bool) {
 	if len(b) == 1 {
-		return utf8.AppendRune(dst, rune(b[0]))
+		return utf8.AppendRune(dst, rune(b[0])), false
 	}
+	whole = len(b)%2 == 0
 	for i := 0; i+1 < len(b); i += 2 {
 		r := rune(b[i])<<8 | rune(b[i+1])
 		if utf16.IsSurrogate(r) {
@@ -341,12 +418,12 @@ func decodeUTF16BE(dst, b []byte) []byte {
 				r = pair
 				i += 2
 			} else {
-				r = utf8.RuneError
+				r, whole = utf8.RuneError, false
 			}
 		}
 		dst = utf8.AppendRune(dst, r)
 	}
-	return dst
+	return dst, whole
 }
 
 // parseCMap reads the codespace ranges and the mappings of a CMap. A
@@ -370,13 +447,36 @@ func parseCMap(data []byte) *cmap {
 		}
 	}
 	isCode := func(v syntax.Value) bool { return v.Kind == syntax.String && len(v.Data) >= 1 && len(v.Data) <= 4 }
+	// codes returns the first and last code of a range and the length
+	// they are kept with. Two codes written with different numbers of
+	// bytes are read by their values, as codes of the longer length.
+	codes := func(first, last syntax.Value) (lo, hi uint32, n int, ok bool) {
+		if !isCode(first) || !isCode(last) {
+			return 0, 0, 0, false
+		}
+		lo, _ = codeValue(first.Data)
+		hi, _ = codeValue(last.Data)
+		if hi < lo {
+			return 0, 0, 0, false
+		}
+		n = len(first.Data)
+		if len(last.Data) != n {
+			c.damage.mixed++
+			n = max(n, len(last.Data))
+		}
+		return lo, hi, n, true
+	}
 	var scratch []byte
 	// text returns the text a destination stands for: UTF-16BE in a
-	// string, or a glyph name.
+	// string, or a glyph name. A text that is not well-formed UTF-16 is
+	// counted.
 	text := func(v syntax.Value) ([]byte, bool) {
 		switch v.Kind {
 		case syntax.String:
-			scratch = decodeUTF16BE(scratch[:0], v.Data)
+			var whole bool
+			if scratch, whole = decodeUTF16BE(scratch[:0], v.Data); !whole {
+				c.damage.badText++
+			}
 			return scratch, true
 		case syntax.Name:
 			if t, ok := charset.GlyphText(string(v.Data)); ok {
@@ -398,9 +498,16 @@ func parseCMap(data []byte) *cmap {
 				}
 				if v.Kind == syntax.Keyword {
 					if v.Equal(end) {
+						if i > 0 {
+							c.damage.unread++
+						}
 						return true
 					}
-					// A stray keyword: start the item again.
+					// A stray keyword: start the item again, and what
+					// came of it before is not read.
+					if i > 0 {
+						c.damage.unread++
+					}
 					i = -1
 					continue
 				}
@@ -423,40 +530,47 @@ func parseCMap(data []byte) *cmap {
 		switch string(v.Data) {
 		case "begincodespacerange":
 			ok = section("endcodespacerange", 2, func(it []syntax.Value) {
-				if it[0].Kind == syntax.String && it[1].Kind == syntax.String {
-					c.space.add(it[0].Data, it[1].Data)
+				if !isCode(it[0]) || !isCode(it[1]) || len(it[0].Data) != len(it[1].Data) {
+					c.damage.unread++
+					return
+				}
+				if !c.space.add(it[0].Data, it[1].Data) {
+					c.spacesCut++
 				}
 			})
 		case "beginbfchar":
 			ok = section("endbfchar", 2, func(it []syntax.Value) {
 				if !isCode(it[0]) {
+					c.damage.unread++
 					return
 				}
 				code, _ := codeValue(it[0].Data)
 				if t, ok := text(it[1]); ok {
 					c.addText(code, code, len(it[0].Data), t, kindText)
+				} else {
+					c.damage.unread++
 				}
 			})
 		case "beginbfrange":
 			ok = section("endbfrange", 3, func(it []syntax.Value) {
-				if !isCode(it[0]) || !isCode(it[1]) || len(it[0].Data) != len(it[1].Data) {
+				lo, hi, n, ok := codes(it[0], it[1])
+				if !ok {
+					c.damage.unread++
 					return
 				}
-				lo, _ := codeValue(it[0].Data)
-				hi, _ := codeValue(it[1].Data)
-				if hi < lo {
-					return
-				}
-				n := len(it[0].Data)
 				if it[2].Kind == syntax.Array {
 					// One text per code, for as many as the array has.
 					for i, elem := range it[2].List {
 						code := lo + uint32(i)
 						if code > hi || code < lo {
+							// More texts than the range has codes.
+							c.damage.unread++
 							break
 						}
 						if t, ok := text(elem); ok {
 							c.addText(code, code, n, t, kindText)
+						} else {
+							c.damage.unread++
 						}
 					}
 					return
@@ -466,7 +580,12 @@ func parseCMap(data []byte) *cmap {
 					if lo == hi || len(t) == 0 {
 						kind = kindText
 					}
+					if lo < hi && len(t) == 0 {
+						c.damage.empty++
+					}
 					c.addText(lo, hi, n, t, kind)
+				} else {
+					c.damage.unread++
 				}
 			})
 		case "begincidchar":
@@ -474,19 +593,23 @@ func parseCMap(data []byte) *cmap {
 				if cid, isInt := it[1].Integer(); isCode(it[0]) && isInt && cid >= 0 && cid <= 0xFFFFFF {
 					code, _ := codeValue(it[0].Data)
 					c.add(entry{lo: code, hi: code, n: uint8(len(it[0].Data)), kind: kindCID, val: uint32(cid)})
+				} else {
+					c.damage.unread++
 				}
 			})
 		case "begincidrange":
 			ok = section("endcidrange", 3, func(it []syntax.Value) {
 				cid, isInt := it[2].Integer()
-				if !isCode(it[0]) || !isCode(it[1]) || len(it[0].Data) != len(it[1].Data) || !isInt || cid < 0 || cid > 0xFFFFFF {
+				if !isInt || cid < 0 || cid > 0xFFFFFF {
+					c.damage.unread++
 					return
 				}
-				lo, _ := codeValue(it[0].Data)
-				hi, _ := codeValue(it[1].Data)
-				if hi >= lo {
-					c.add(entry{lo: lo, hi: hi, n: uint8(len(it[0].Data)), kind: kindCID, val: uint32(cid)})
+				lo, hi, n, ok := codes(it[0], it[1])
+				if !ok {
+					c.damage.unread++
+					return
 				}
+				c.add(entry{lo: lo, hi: hi, n: uint8(n), kind: kindCID, val: uint32(cid)})
 			})
 		case "usecmap":
 			c.parent = prev.NameString()
@@ -507,15 +630,19 @@ func parseCMap(data []byte) *cmap {
 }
 
 // predefined returns what is known about a CMap the specification
-// names, without the CMap itself: the length of its codes, and whether
-// its codes are Unicode already.
+// names, from its name alone: the length of its codes, and whether its
+// codes are Unicode already. guess is set for a name it does not know
+// that ends in -H or -V, whose codes are taken to have two bytes each,
+// as most such CMaps have.
 //
-// The CMaps for the legacy encodings of Chinese, Japanese and Korean map
-// codes to CIDs by tables of some megabytes that this library does not
-// carry; their text comes from a ToUnicode CMap or not at all.
-func predefined(name string) (space codespace, unicode unicodeCodes, vertical, known bool) {
+// The tables of the predefined CMaps that map codes to CIDs, of the
+// legacy encodings of Chinese, Japanese and Korean and of Unicode, are
+// in cjk.bin (cjk.go); predefinedCMap returns them, with their
+// codespace ranges. The codespace returned here is for the names that
+// cjk.bin does not have, and for when it cannot be read.
+func predefined(name string) (space codespace, unicode unicodeCodes, vertical, known, guess bool) {
 	if name == "" {
-		return space, 0, false, false
+		return space, 0, false, false, false
 	}
 	vertical = strings.HasSuffix(name, "-V") || name == "V"
 	leadByte := func(lo byte) codespace {
@@ -527,18 +654,20 @@ func predefined(name string) (space codespace, unicode unicodeCodes, vertical, k
 	}
 	switch {
 	case name == "Identity-H" || name == "Identity-V":
-		return fixed(2), 0, vertical, true
+		return fixed(2), 0, vertical, true, false
 	case strings.Contains(name, "UCS2"):
-		return fixed(2), unicodeUCS2, vertical, true
+		return fixed(2), unicodeUCS2, vertical, true, false
+	case strings.Contains(name, "UTF8"):
+		return utf8Space(), unicodeUTF8, vertical, true, false
 	case strings.Contains(name, "UTF16"):
 		var s codespace
 		s.add([]byte{0x00, 0x00}, []byte{0xD7, 0xFF})
 		s.add([]byte{0xD8, 0x00, 0xDC, 0x00}, []byte{0xDB, 0xFF, 0xDF, 0xFF})
 		s.add([]byte{0xE0, 0x00}, []byte{0xFF, 0xFF})
 		s.finish()
-		return s, unicodeUTF16, vertical, true
+		return s, unicodeUTF16, vertical, true, false
 	case strings.Contains(name, "UTF32"):
-		return fixed(4), unicodeUTF32, vertical, true
+		return fixed(4), unicodeUTF32, vertical, true, false
 	case strings.Contains(name, "RKSJ"):
 		// Shift-JIS: 81 to 9F and E0 to FC start a two-byte code.
 		var s codespace
@@ -548,15 +677,63 @@ func predefined(name string) (space codespace, unicode unicodeCodes, vertical, k
 		s.add([]byte{0xE0, 0x40}, []byte{0xFC, 0xFC})
 		s.add([]byte{0xFD}, []byte{0xFF})
 		s.finish()
-		return s, asciiOneByte, vertical, true
+		return s, asciiOneByte, vertical, true, false
 	case strings.Contains(name, "EUC"), strings.Contains(name, "B5"), strings.Contains(name, "UHC"),
 		strings.Contains(name, "GBK"), strings.Contains(name, "Johab"), strings.Contains(name, "GBpc"):
 		// One byte up to 80, two bytes from 81.
-		return leadByte(0x81), asciiOneByte, vertical, true
-	case strings.HasSuffix(name, "-H"), strings.HasSuffix(name, "-V"), name == "H", name == "V":
-		return fixed(2), 0, vertical, true
+		return leadByte(0x81), asciiOneByte, vertical, true, false
+	case name == "H", name == "V":
+		return fixed(2), 0, vertical, true, false
+	case strings.HasSuffix(name, "-H"), strings.HasSuffix(name, "-V"):
+		return fixed(2), 0, vertical, true, true
 	}
-	return space, 0, false, false
+	return space, 0, false, false, false
+}
+
+// utf8Space is the codespace of Adobe's CMaps whose codes are UTF-8
+// (UniJIS-UTF8-H and the others): one byte up to 7F, and two, three or
+// four bytes after a byte that starts so many in UTF-8.
+func utf8Space() codespace {
+	var s codespace
+	s.add([]byte{0x00}, []byte{0x7F})
+	s.add([]byte{0xC0, 0x80}, []byte{0xDF, 0xBF})
+	s.add([]byte{0xE0, 0x80, 0x80}, []byte{0xEF, 0xBF, 0xBF})
+	s.add([]byte{0xF0, 0x80, 0x80, 0x80}, []byte{0xF7, 0xBF, 0xBF, 0xBF})
+	s.finish()
+	return s
+}
+
+// utf8Rune returns the character of a code of n bytes that is UTF-8;
+// ok is false when the code is not one well-formed UTF-8 character.
+func utf8Rune(code uint32, n int) (r rune, ok bool) {
+	if n < 1 || n > 4 {
+		return 0, false
+	}
+	var b [4]byte
+	for i := n - 1; i >= 0; i-- {
+		b[i] = byte(code)
+		code >>= 8
+	}
+	r, size := utf8.DecodeRune(b[:n])
+	if size != n || r == utf8.RuneError {
+		return 0, false
+	}
+	return r, true
+}
+
+// utf16Code returns the UTF-16 code, of 2 or 4 bytes, of a code of n
+// bytes that is UTF-8; n16 is 0 when the code is not one well-formed
+// UTF-8 character.
+func utf16Code(code uint32, n int) (code16 uint32, n16 int) {
+	r, ok := utf8Rune(code, n)
+	if !ok {
+		return 0, 0
+	}
+	if r < 0x10000 {
+		return uint32(r), 2
+	}
+	hi, lo := utf16.EncodeRune(r)
+	return uint32(hi)<<16 | uint32(lo), 4
 }
 
 // unicodeCodes says that the character codes of a font are Unicode in
@@ -569,6 +746,9 @@ const (
 	unicodeUTF32
 	// asciiOneByte: the one-byte codes from 20 to 7E are ASCII, as they
 	// are in every legacy encoding of Chinese, Japanese and Korean. The
-	// two-byte codes need tables this library does not carry.
+	// other codes need the encoding's table: cjk.bin has those of the
+	// CMaps the specification predefines, and a font whose CMap is one
+	// of them takes its text from the CIDs instead.
 	asciiOneByte
+	unicodeUTF8
 )

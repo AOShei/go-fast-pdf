@@ -162,8 +162,16 @@ func TestCMapDamage(t *testing.T) {
 <30> <31> [<0041> <0042> <0043> <0044>]
 endbfrange
 1 beginbfchar <0102030405> <0041> endbfchar`))
-		if len(c.entries) != 2 || text(c, 0x30, 1) != "A" || text(c, 0x31, 1) != "B" || text(c, 0x32, 1) != "(none)" {
+		// The range whose codes differ in length is read by their values
+		// (R21); the others cannot be read. Each is counted.
+		if len(c.entries) != 3 || text(c, 0x30, 1) != "A" || text(c, 0x31, 1) != "B" || text(c, 0x32, 1) != "(none)" {
 			t.Errorf("%d entries; %q %q %q", len(c.entries), text(c, 0x30, 1), text(c, 0x31, 1), text(c, 0x32, 1))
+		}
+		if text(c, 0x0010, 2) != "A" || text(c, 0x0020, 2) != "Q" {
+			t.Errorf("mismatched range: %q %q", text(c, 0x0010, 2), text(c, 0x0020, 2))
+		}
+		if want := (damage{mixed: 1, unread: 4}); c.damage != want {
+			t.Errorf("damage %+v, want %+v", c.damage, want)
 		}
 	})
 	t.Run("more entries than are kept", func(t *testing.T) {
@@ -237,18 +245,18 @@ func TestCodespace(t *testing.T) {
 		"UniGB-UTF32-H": "41814042 E041",
 		"GB-H":          "4181 4042 E041",
 	} {
-		s, _, _, known := predefined(name)
+		s, _, _, known, _ := predefined(name)
 		if got := split(&s, "A\x81\x40B\xE0\x41"); !known || got != want {
 			t.Errorf("%s: %s (known %v), want %s", name, got, known, want)
 		}
 	}
-	if _, _, vertical, _ := predefined("Identity-V"); !vertical {
+	if _, _, vertical, _, _ := predefined("Identity-V"); !vertical {
 		t.Error("Identity-V is not vertical")
 	}
-	if _, _, _, known := predefined("MyOwnCMap"); known {
+	if _, _, _, known, _ := predefined("MyOwnCMap"); known {
 		t.Error("an unknown name is known")
 	}
-	s, form, _, _ := predefined("UniJIS-UTF16-H")
+	s, form, _, _, _ := predefined("UniJIS-UTF16-H")
 	if got := split(&s, "\x00A\xD8\x3D\xDE\x00\xFF\xFF"); got != "0041 D83DDE00 FFFF" || form != unicodeUTF16 {
 		t.Errorf("UTF-16: %s", got)
 	}
@@ -703,6 +711,7 @@ func FuzzCMap(f *testing.F) {
 	f.Add([]byte("/CMapName /X def { pop } bind def 1 beginbfchar <01> <D800> endbfchar"), []byte("\x01"))
 	f.Add([]byte("begincodespacerange <00> <80> <8140> <FCFC> endcodespacerange begincidrange <00> <7F> 100 endcidrange /WMode 1 def /X usecmap"), []byte("A\x81\x40"))
 	f.Add([]byte("1 beginbfrange <00000000> <FFFFFFFF> <D7FE> endbfrange"), []byte("\xff\xff\xff\xff"))
+	f.Add([]byte("2 beginbfrange <0041> <5A> <0041> <20> <10> 5 endbfrange 2 begincidrange <01> <01FF> 3 <02> def endcidrange 1 beginbfchar <01> /nosuchglyph endbfchar"), []byte("\x00\x42\x01\x01"))
 	f.Fuzz(func(t *testing.T, data, shown []byte) {
 		start := time.Now()
 		c := parseCMap(data)
@@ -749,6 +758,9 @@ func FuzzFont(f *testing.F) {
 	f.Add("/Subtype /Type0 /Encoding /UniJIS-UTF16-H /DescendantFonts [1 0 R]", "", []byte("\xd8\x3d\xde\x00"))
 	f.Add("/Subtype /Type0 /Encoding /Identity-H /DescendantFonts [1 0 R] /ToUnicode 1 0 R", "beginbfrange <0000> <FFFF> <FB00> endbfrange", []byte("\x00\x01\x00\x09"))
 	f.Add("/Subtype /Type1 /ToUnicode 1 0 R", "beginbfchar <41> <FB01> endbfchar", []byte("A"))
+	f.Add("/Subtype /Type0 /Encoding /UniJIS-UTF8-V /DescendantFonts [<< /DW 1000 /W [1 200 1000 3 [278] 10 [500] 20 30 400 25 [1 2 3]] >>]", "", []byte("\xe6\x97\xa5A\xc0\x80\xf0\x9f\x98\x80"))
+	f.Add("/Subtype /Type0 /Encoding 1 0 R /DescendantFonts [<< /W [0 100 500 50 60 700] >>]", "/UniGB-UTF8-H usecmap 1 begincidrange <41> <005A> 7 endcidrange", []byte("AB\xe4\xb8\xad"))
+	f.Add("/Subtype /Type0 /Encoding /Foo-V /DescendantFonts [1 0 R]", "", []byte("\x00A"))
 	f.Fuzz(func(t *testing.T, dict, stream string, shown []byte) {
 		if strings.Contains(dict, "endobj") || strings.Contains(stream, "endstream") {
 			t.Skip()
@@ -780,6 +792,12 @@ func FuzzFont(f *testing.F) {
 		}
 		if math.IsNaN(fnt.SpaceWidth) || fnt.SpaceWidth <= 0 || fnt.SpaceWidth > maxAdvance {
 			t.Fatalf("space width %v", fnt.SpaceWidth)
+		}
+		// The ranges of widths are sorted and do not overlap.
+		for i := range fnt.w {
+			if fnt.w[i].last < fnt.w[i].first || i > 0 && fnt.w[i].first <= fnt.w[i-1].last {
+				t.Fatalf("ranges of widths %d: %+v", i, fnt.w[max(i-1, 0):i+1])
+			}
 		}
 	})
 }

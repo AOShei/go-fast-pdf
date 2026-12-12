@@ -251,7 +251,8 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
 - **Tables in files without tags** - found by the rules they are drawn with, a grid or only rules
   across the table, by the shaded boxes of their cells where each cell is drawn as one, or by how their
   text lines up in columns: cells of several lines, cells over several columns and header rows set in bold; columns
-  of prose, boxes around paragraphs, lists, tables of contents and code are not taken for tables.
+  of prose, boxes around paragraphs, lists, tables of contents set with dot leaders and code are not taken
+  for tables; a table of contents without leaders is taken for a table of its titles and page numbers.
   A table found by how its text lines up is one block however many rows it has: the work of finding it
   grows with the rows in proportion, and what bounds it is what bounds the page: the text budget
   (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).

@@ -2,8 +2,10 @@ package gofastpdf
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -612,16 +614,26 @@ func pageLabels(f *file.File, tree syntax.Value, rm *removed) func(index int) st
 		if st, ok := f.Resolve(d.Get("St")).Integer(); ok && st >= 1 && st < 1<<31 {
 			s.start = int(st)
 		}
-		// The tree is in order of page index; one that is not is taken
-		// up to where it goes wrong.
-		if n := len(spans); n > 0 && spans[n-1].from >= s.from {
-			return false
-		}
 		spans = append(spans, s)
 		return true
 	})
 	if len(spans) == 0 {
 		return nil
+	}
+	// The tree is in order of page index. One that is not is read as
+	// written, each entry for the page it names, and the document says
+	// so; of entries that name the same page, the first in the tree is
+	// used, and the document says how many are not.
+	byPage := func(a, b span) int { return cmp.Compare(a.from, b.from) }
+	if !slices.IsSortedFunc(spans, byPage) {
+		slices.SortStableFunc(spans, byPage)
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			"the page labels (/PageLabels) are not in the order of the pages; each is read for the page it names")
+	}
+	n := len(spans)
+	if spans = slices.CompactFunc(spans, func(a, b span) bool { return a.from == b.from }); n > len(spans) {
+		f.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("entries of the page labels (/PageLabels) that name a page an entry before them names are not used (%d entries)", n-len(spans)))
 	}
 	return func(index int) string {
 		lo, hi := 0, len(spans)
@@ -701,6 +713,7 @@ func outline(f *file.File, dests *destinations, outlines syntax.Value, most int6
 		level int
 	}
 	stack := []entry{{outlines.Get("First"), 1}}
+	looped := false
 	for len(stack) > 0 {
 		if len(out) >= maxOutlineItems {
 			cutDoc(f, boundOutline, 1, 0)
@@ -710,7 +723,14 @@ func outline(f *file.File, dests *destinations, outlines syntax.Value, most int6
 		stack = stack[:len(stack)-1]
 		if n := file.RefNumber(e.ref); n != 0 {
 			if seen[n] {
-				continue // the list leads back into itself
+				// The list leads back into itself, or to an entry of
+				// another: each entry is read once.
+				if !looped {
+					looped = true
+					f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+						"the outline leads back to an entry read before; each entry is read once")
+				}
+				continue
 			}
 			seen[n] = true
 		}

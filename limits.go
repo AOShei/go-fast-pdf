@@ -36,8 +36,11 @@ var (
 	boundName        = &file.Bound{Key: "names", Message: file.CutMessage("names", "names", maxNameBytes)}
 	boundAttachments = &file.Bound{Key: "attached files", Message: file.PastMessage("attached files", "files", maxAttachments)}
 	boundScripts     = &file.Bound{Key: "scripts", Message: file.PastMessage("scripts", "scripts", maxScripts)}
-	boundFields      = &file.Bound{Key: "form fields", Message: file.MoreMessage("the form", "fields", maxFields)}
-	boundFieldDepth  = &file.Bound{Key: "form field levels", Message: func(n, _ int64) string {
+	boundActions     = &file.Bound{Key: "chained actions", Message: func(n, _ int64) string {
+		return fmt.Sprintf("actions past %d levels of a chain of actions, or past the first %d of one list of next actions, were not looked at, nor the actions chained to them (%d actions)", maxActionChain, maxActionChain, n)
+	}}
+	boundFields     = &file.Bound{Key: "form fields", Message: file.MoreMessage("the form", "fields", maxFields)}
+	boundFieldDepth = &file.Bound{Key: "form field levels", Message: func(n, _ int64) string {
 		return fmt.Sprintf("the names of form fields past %d levels of fields above them were not read (%d fields)", maxFieldDepth, n)
 	}}
 	boundChoices      = &file.Bound{Key: "choice options", Message: file.PastMessage("options of choice fields", "options", maxChoices)}

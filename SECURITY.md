@@ -106,7 +106,8 @@ Bounds that are fixed:
 | Fonts kept for one file | 1,024 |
 | Outline items | 131,072, 64 levels deep |
 | Attached files | 4,096, and 4,096 associated (`/AF`) with the XObjects of one page; the name and the stated type of each are held to 1,024 bytes |
-| Annotations looked at on one page, form fields in a file | 65,536 each; a form field's name from 32 levels of fields, and 4,096 options of a choice field |
+| Annotations looked at on one page, form fields in a file | 65,536 each, each field and each list of kids that is an object of its own read once however often it is named; a form field's name from 32 levels of fields, and 4,096 options of a choice field |
+| Actions chained to an action (`/Next`) | 32 levels, and the first 32 of one list of next actions; each action object, and each list that is an object of its own, looked at once for a page, for its annotations and for the document |
 | Text written in the annotations, held as values by the fields, and in the scripts of one page | 16 MiB |
 | Text of what the file stores and shows on no page (the stored part) | 16 MiB, a string or a stream taking room for three times its bytes until it is read; the metadata packet and an XFA form's template, each read on its own, where it decodes to at most 5,592,405 bytes (a third of 16 MiB) and to no more than the limit for one stream, else left out; 4,096 scripts, 1,024 entries of the document information and properties of the metadata packet; 16,384 values of one property and 65,536 of the packet; of XFA form data, 64 levels and 4,096 pieces of text of one field; 256 attributes of an XML element |
 | Name trees and number trees | 65,536 nodes, 1,048,576 entries, 32 levels |

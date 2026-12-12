@@ -102,11 +102,20 @@
 // the documents and the pages they name before the damage are read, and
 // the document says which lists break off (input.stream_damaged); a
 // document whose list cannot be read at all has no pages, and the others
-// are read. A package whose lists name no page before their damage, or
-// that does not have the part that lists its documents (an archive cut
-// before it), is refused with ErrMalformed; one whose lists the limit on
-// decompressed bytes cuts, with ErrLimitExceeded. The table of content
-// types and the relationships of the package must be sound. A resource
+// are read. A package that does not have the part that lists its
+// documents (an archive cut before it, as writers often store it last,
+// or one that lacks it) has for its documents the FixedDocument parts of
+// the archive, those its table of content types declares so and those
+// named .fdoc, read in the order the archive stores them, and the
+// document says so (input.stream_damaged). A package whose lists name no
+// page before their damage, or without the list of its documents and
+// with no FixedDocument part that lists a page, is refused with
+// ErrMalformed; one whose lists the limit on decompressed bytes cuts,
+// with ErrLimitExceeded. The relationships of the package must be sound,
+// and so must its table of content types in a whole archive; a cut
+// archive's table is read up to the cut, and a package without one is
+// read by the relationships and references that lead to its parts and
+// by their names, and says so (input.repaired). A resource
 // dictionary of another part, or an image, that the package does not
 // have is said by the page (input.stream_damaged). A document type
 // declaration in a part is
@@ -861,7 +870,7 @@
 //	                          and where and why, and what was read
 //	                          before it is used; a warning. In an
 //	                          XPS document, also a part that is damaged
-//	                          (see above)
+//	                          or missing (see above)
 //	input.ambiguous           the file had to be read by scanning and
 //	                          defines an object more than once. The last
 //	                          definition is read, as it is the newest in

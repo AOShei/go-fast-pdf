@@ -156,3 +156,67 @@ func TestPageLabelTooLong(t *testing.T) {
 		}
 	}
 }
+
+// repairedMessages are the messages of the input.repaired warnings of a
+// document, each with its severity.
+func repairedMessages(doc *gofastcore.Document) []string {
+	var out []string
+	for _, w := range doc.Warnings {
+		if w.Code == gofastcore.WarnInputRepaired {
+			out = append(out, w.Severity.String()+": "+w.Message)
+		}
+	}
+	return out
+}
+
+// TestDocumentTreesRepairedSaid: trees of the document that are not as
+// the format has them are read as written and the document says so
+// (input.repaired): page labels out of the order of the pages, each read
+// for the page it names; two labels for one page, the first used; an
+// outline that leads back into itself, each entry read once (PDF-R30).
+func TestDocumentTreesRepairedSaid(t *testing.T) {
+	for _, c := range []struct {
+		name, nums string
+		labels     []string
+		want       []string
+	}{
+		{"in order", "0 << /S /r >> 2 << /S /A >> 4 << /S /D >>", []string{"i", "ii", "A", "B", "1", "2"}, nil},
+		{"out of order", "0 << /S /r >> 4 << /S /D >> 2 << /S /A >>", []string{"i", "ii", "A", "B", "1", "2"},
+			[]string{"info: the page labels (/PageLabels) are not in the order of the pages; each is read for the page it names"}},
+		{"two for one page", "0 << /S /r >> 2 << /S /A >> 2 << /S /D >>", []string{"i", "ii", "A", "B", "C", "D"},
+			[]string{"warning: entries of the page labels (/PageLabels) that name a page an entry before them names are not used (1 entries)"}},
+	} {
+		doc := mustExtract(t, pageLabelDoc("/PageLabels << /Nums ["+c.nums+"] >>").bytes(), nil)
+		var got []string
+		for _, p := range doc.Parts {
+			if p.Kind == gofastcore.PartPage {
+				got = append(got, p.Blocks[0].Loc.PageLabel)
+			}
+		}
+		if strings.Join(got, " ") != strings.Join(c.labels, " ") {
+			t.Errorf("%s: labels %q, want %q", c.name, got, c.labels)
+		}
+		if w := repairedMessages(doc); strings.Join(w, "\n") != strings.Join(c.want, "\n") {
+			t.Errorf("%s: warnings %q", c.name, w)
+		}
+	}
+
+	// An outline whose second entry leads back to the first.
+	doc := mustExtract(t, synthDoc{
+		Objects: []string{
+			"<< /Type /Outlines /First 2 0 R /Last 3 0 R >>",
+			"<< /Title (One) /Parent 1 0 R /Next 3 0 R >>",
+			"<< /Title (Two) /Parent 1 0 R /Prev 2 0 R /Next 2 0 R /First 2 0 R >>",
+		},
+		Catalog: "/Outlines 1 0 R",
+		Pages:   []synthPage{{Content: visibleLines}},
+	}.bytes(), nil)
+	var titles []string
+	for _, o := range doc.Outline {
+		titles = append(titles, o.Title)
+	}
+	want := []string{"info: the outline leads back to an entry read before; each entry is read once"}
+	if strings.Join(titles, " ") != "One Two" || strings.Join(repairedMessages(doc), "\n") != strings.Join(want, "\n") {
+		t.Errorf("outline %q, warnings %q", titles, repairedMessages(doc))
+	}
+}

@@ -317,16 +317,17 @@ func TestXPSDamaged(t *testing.T) {
 	}
 	wantBlocks(t, &doc.Parts[3], "paragraph: A whole page.")
 
-	// The parts of the package itself are not read past damage: a
-	// document whose list of pages is broken is no document.
+	// A list of pages that breaks off gives the pages it lists before
+	// the damage, and the document says so (TestXPSDamagedLists).
 	pkg = xpstest.Document(xpstest.XPS, good)
 	pkg.Add("Documents/1/FixedDoc.fdoc", []byte(`<FixedDocument xmlns="`+xpstest.XPS+`"><PageContent Source="Pages/1.fpage"/><PageContent`))
-	data := pkg.Bytes()
-	if _, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), nil); !errors.Is(err, gofastcore.ErrMalformed) {
-		t.Errorf("a broken list of pages: %v", err)
+	doc = xpsExtract(t, nil, pkg.Bytes())
+	if len(doc.Parts) != 1 || !xpsWarned(doc.Warnings, gofastcore.WarnInputStreamDamaged) {
+		t.Errorf("a broken list of pages: %d parts, %v", len(doc.Parts), doc.Warnings)
 	}
+	wantBlocks(t, &doc.Parts[0], "paragraph: A whole page.")
 	// A package without pages.
-	data = xpstest.Document(xpstest.XPS).Bytes()
+	data := xpstest.Document(xpstest.XPS).Bytes()
 	if _, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), nil); !errors.Is(err, gofastcore.ErrMalformed) {
 		t.Errorf("no pages: %v", err)
 	}
@@ -628,6 +629,39 @@ func TestXPSMetadata(t *testing.T) {
 	}
 	if got := md.Modified.Format("2006-01-02"); got != "2007-01-02" {
 		t.Errorf("modified: %v", got)
+	}
+}
+
+// TestXPSUnreadableDates: a date of the core properties that is not a
+// date of their profile of ISO 8601 is kept as written in
+// Metadata.Extra, under the name of its element, and the document says
+// so (input.repaired), as a PDF's date is (PDF-R29).
+func TestXPSUnreadableDates(t *testing.T) {
+	pkg := xpstest.Document(xpstest.XPS, xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "Text.", "")))
+	pkg.Add("docProps/core.xml", []byte(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">`+
+		`<dc:title>T</dc:title><dcterms:created>18/10/2006 18:20</dcterms:created><dcterms:modified>2006-10-18 18:20:00Z</dcterms:modified></cp:coreProperties>`))
+	doc := xpsExtract(t, nil, pkg.Bytes())
+	md := doc.Metadata
+	if md.Extra["created"] != "18/10/2006 18:20" || md.Extra["modified"] != "2006-10-18 18:20:00Z" || !md.Created.IsZero() || !md.Modified.IsZero() {
+		t.Errorf("metadata %+v", md)
+	}
+	var got []string
+	for _, w := range doc.Warnings {
+		if w.Code == gofastcore.WarnInputRepaired {
+			if w.Severity != gofastcore.SeverityInfo {
+				t.Errorf("%+v", w)
+			}
+			got = append(got, w.Message)
+		}
+	}
+	// One input.repaired for the document (core's rule: a shared code
+	// once per document), saying each date.
+	want := []string{
+		`the dcterms:created of the core properties is not a date that can be read; it is kept as written in Metadata.Extra["created"]; ` +
+			`the dcterms:modified of the core properties is not a date that can be read; it is kept as written in Metadata.Extra["modified"]`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("warnings:\n%s", strings.Join(got, "\n"))
 	}
 }
 

@@ -257,7 +257,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   grows with the rows in proportion, and what bounds it is what bounds the page: the text budget
   (`Limits.MaxTextBytes`) and the bound on the text of one page (16 MiB or 524,288 pieces).
   Looking for ruled tables costs about 5 percent; `Extractor.NoRuledTables` turns it off
-- **Descriptions of figures** - an image of a tagged PDF has the alternative text its figure gives
+- **Descriptions of figures** - in a tagged PDF, the first image of a figure has the alternative text the
+  figure gives, once for the figure; with no image blocks (`--images none`, `ImagesNone`) the text is kept
+  where that image stands, as a `note` of type `attribute` (`Alt`)
 - **List items** - bulleted and numbered, with their markers and how deep they are nested; in a tagged
   PDF, the items of the lists of its structure tree, with their labels as markers, also where the bullet
   is drawn and not written
@@ -305,7 +307,20 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   in the document information, form fields on no page, the filled-in data of an XFA form, text after the
   last `%%EOF`: read as text, never run, with `Attrs["stored"]` saying what each is. A page's scripts are
   on the page; the rest is in a last part of kind `stored`. The renderers leave both out unless asked
-  (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`)
+  (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`). Every
+  value is kept, a number, a date or an identifier too, once: a value of the packet that the metadata
+  holds in the field its property fills, or that an entry of the document information of the same name
+  gives, is not given again; 21 properties that programs keep for themselves, by their names, are not
+  read (identifiers, the history of saves, thumbnails, the PDF/A identification, `Trapped` and others; the
+  package documentation lists them), nor is the document information's `Trapped`
+- **Dates** - a date of the document information, the metadata packet or an XPS document's core properties
+  that is not a date that can be read is kept as written in `Metadata.Extra`, under the name of its entry
+  in lower case (`creationdate`, `moddate`; `createdate`, `modifydate`; `created`, `modified`), with
+  `input.repaired`
+- **Trees repaired are said** - page labels out of the order of the pages are read for the pages they
+  name; a page tree that leads back to itself, lists a page again or has a `/Count` that is not its
+  pages, and an outline that leads back to an entry, are read as written: each says so with
+  `input.repaired`
 - **What is not read is counted** - the document's warning `input.unread_content`, worded by go-fast-core's
   `UnreadContentMessage` ("2 audio or video clips, 1 3D model"), counts what it holds of kinds that are not
   read: a sound or movie annotation, a screen annotation that plays a rendition, a sound that an action
@@ -338,17 +353,31 @@ command take one as they take a PDF file. What a file is, is told by its content
   boxes are in points
 - **Text** - placed by the advances a page states or by the font's own, read from the font in the
   package; text written from right to left is given in reading order; glyphs without text are read by
-  the font's table of characters; ligatures and presentation forms are written as their letters
+  the font's table of characters; ligatures and presentation forms are written as their letters. Text
+  of font size 0 is read where it begins, as a PDF's is, and so is text whose size is missing or not a
+  number of 0 or more (`input.repaired`); text drawn through a transformation with numbers past 1e9 is
+  read, its boxes bounded at 1e9 points (`limit.exceeded`). A page with no valid width or height is read
+  as 816 by 1056 units (US Letter) for what it lacks (`input.repaired`). Of alternate content, the first
+  `mc:Choice` that requires only the XPS or OpenXPS namespace is read, else the `mc:Fallback`
 - **Images** - a block where a path is filled with an image, named by the image's part, with its size in
   pixels as its beginning states it (PNG, JPEG, TIFF; none for JPEG XR, and none, with a warning saying
   why, where that beginning is damaged or a bound leaves it unread); on request its bytes as the package
-  holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows
+  holds them (PNG, JPEG, TIFF, JPEG XR), and what the file says it shows. An image the package does not
+  have, or one outside it, is a block with its place and what the file says it shows, and no ID
+  (`input.stream_damaged`, `input.external_reference`)
 - **What the document declares** - its outline; with `Options.Spans` its links (to an address, or
   `#page=N`) and the names it lists as addressable (`Loc.Anchor`); its story fragments, used as the
   structure tree of a tagged PDF is: paragraphs, list items, tables, header and footer; what a
-  signature definition says its signature is to mean, as a `note`; the core properties as metadata
-- **What the file declares of display** - text with no fill, a fully transparent fill or an opacity of 0
-  is `no_ink`; nothing else is looked at
+  signature definition says its signature is to mean, as a `note` at the point where the signature goes;
+  the core properties as metadata. An outline title or a core property longer than 64 KiB is cut there
+  (`limit.exceeded`); an outline level that is not a whole number from 1 to 64 is read as 64 when it
+  is above, as the whole number below it when it is a fraction between 1 and 64, and as 1 otherwise
+  (`input.repaired`)
+- **What the file declares of display** - text with no fill, a fully transparent fill (an alpha of 0, in
+  `ContextColor` too) or an opacity of 0 is `no_ink`, the opacity of the canvases around it and of the
+  path whose visual brush holds it counted (a brush named in a resource dictionary is read where the
+  dictionary stands); a fill that names a resource not defined where it is used is
+  a fill, not `no_ink`, and the page says so (`input.repaired`); nothing else is looked at
 - **Nesting** - Canvas elements and the visuals of brushes are read as such to 255 inside one another,
   alternate content to 256; an element nested deeper is read, with all it holds, as the text of its
   Glyphs, placed as the element around it places what it holds (the transforms, clips, opacity, names
@@ -360,9 +389,13 @@ command take one as they take a PDF file. What a file is, is told by its content
   grows with the depth of the page or of the dictionary
 - **Text after the end of the archive** - kept in the stored part (`after_end`), with
   `input.trailing_data`, as go-fast-ooxml keeps it
-- **Damaged and encrypted files** - a cut archive is read as far as it goes; a page with broken markup
-  keeps what stands before the break, as do the relationships of a fixed document or a page, the
-  outline, the signature definitions and the core properties, each saying so; a document type
+- **Damaged and encrypted files** - a cut archive is read as far as it goes: the documents and pages
+  that what is left lists, and of those the parts it holds; an archive cut before the part that lists
+  its documents, which writers often store last, has none to read and is refused. A list of documents
+  or of pages that breaks off gives what it names before the break, and the sound documents are read; a
+  page with broken markup keeps what stands before the break, as do the relationships of a fixed
+  document or a page, the outline, the signature definitions and the core properties, each saying so; a
+  resource dictionary of another part that the package lacks is said (`input.stream_damaged`); a document type
   declaration in any part, the table of content types and the relationships included, is passed over,
   nothing it declares read (`input.repaired` says so); text in a font
   the package lacks is still read (`xps.font_unreadable`); an encrypted package (rights management)
@@ -422,7 +455,7 @@ groups, membership dictionaries) is reading the declaration.
 
 | Reason | What PDF declares |
 |---|---|
-| `hidden` | Optional content (a layer) that is off in the default configuration: `/OFF`, `/BaseState /OFF`, or a membership dictionary whose policy its layers make off |
+| `hidden` | Optional content (a layer) that is off in the default configuration: `/OFF`, `/BaseState /OFF`, or a membership dictionary whose visibility expression (`/VE`), or else whose policy (`/P`), its layers make off |
 | `hidden` | An annotation with the Hidden or NoView flag: its text, and the value of such a form field |
 | `no_ink` | Text in render mode 3 (neither filled nor stroked), or 7 (clip only) when nothing is painted through the clip |
 | `no_ink` | Text whose opacity is 0 for what its mode paints: `/ca 0` for the fill, `/CA 0` for the stroke, by its graphics state or its transparency group |

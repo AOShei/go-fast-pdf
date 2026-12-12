@@ -213,8 +213,13 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 			upEnd, lnStart, lnEnd = -up.u0, -ln.u1, -ln.u0
 		}
 		// How far to the right the lines of this column reach: the two
-		// lines, the lines of the paragraph over them, and the lines
-		// that follow under them from the same left edge.
+		// lines, the lines over them, and the lines that follow under
+		// them from the same left edge. The lines over them are those of
+		// the paragraph of the upper line. When that is the first line of
+		// a list item, the item is no wider than its text: they are those
+		// of the column over it, each the one line under the next, that
+		// start where the lower line starts, the lines of the list and
+		// what is over it.
 		right := max(upEnd, lnEnd)
 		for k, at := 0, up.pred; k < 2 && at >= 0; k, at = k+1, lines[at].pred {
 			e := lines[at].u1
@@ -222,6 +227,17 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 				e = -lines[at].u0
 			}
 			right = max(right, e)
+		}
+		for k, at := 0, b.pred[p]; up.item && before == nil && k < lookBack && at >= 0 && b.claims[at] == 1; k, at = k+1, b.pred[at] {
+			over := &lines[at]
+			overStart, overEnd := over.u0, over.u1
+			if mirrored {
+				overStart, overEnd = -over.u1, -over.u0
+			}
+			if abs(overStart-lnStart) > edgeSlack*max(over.size, ln.size) {
+				break
+			}
+			right = max(right, overEnd)
 		}
 		last := ln
 		for k, at := 0, under[li]; k < 2 && at >= 0; k, at = k+1, under[at] {

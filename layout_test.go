@@ -17,6 +17,8 @@ var (
 	paraA = []string{"The committee met on Tuesday to", "review the budget for next year", "and agreed on most of it."}
 	paraB = []string{"A second meeting will be held in", "the spring to settle the points", "that remain open."}
 	paraC = []string{"Members who cannot attend may", "send their remarks in writing", "before the end of March."}
+	// A quotation of six lines, set narrower than the paragraphs.
+	quote = []string{"No member shall speak twice", "on one point before every", "member who wishes to speak", "has spoken once, and no one", "shall speak for more than", "five minutes at a time."}
 )
 
 func joined(lines []string) string { return strings.Join(lines, " ") }
@@ -111,6 +113,27 @@ func TestParagraphs(t *testing.T) {
 			draw(10, []textLine{{72, 700, "Arsenic"}, {180, 700, "An element that is often set free in the"},
 				{72, 688, "mining of gold, in quantities that do harm"}}...),
 			[]string{"Arsenic\tAn element that is often set free in the", "mining of gold, in quantities that do harm"}},
+		// The room at the end of a line is measured to the right edge of
+		// the column, which the lines set from the same left edge show,
+		// not to the edge of the line under it alone: a short line after a
+		// list starts a paragraph of its own.
+		{"a short line after the last item of a list",
+			draw(10, stack(72, 700, 12, "The kit holds these parts, in the order of use:", "1. two steel brackets, each with a hole,", "2. eight screws and their washers,",
+				"3. a short guide to assembly.", "Contact us if one is missing.")...),
+			[]string{"The kit holds these parts, in the order of use:", "1. two steel brackets, each with a hole,", "2. eight screws and their washers,",
+				"3. a short guide to assembly.", "Contact us if one is missing."}},
+		{"a short line after lines of dialogue",
+			draw(10, stack(72, 700, 12, "Il entra dans la piece et regarda autour de lui sans rien dire.", "\xb1 Bonjour, dit-il enfin. Vous etiez la ?", "\xb1 Je suis desole, le train avait du retard.",
+				"Elle ferma le livre et se leva.")...),
+			[]string{"Il entra dans la piece et regarda autour de lui sans rien dire.", "\u2013 Bonjour, dit-il enfin. Vous etiez la ?", "\u2013 Je suis desole, le train avait du retard.",
+				"Elle ferma le livre et se leva."}},
+		// And the lines of a quotation set in from both sides reach as far
+		// as the quotation does.
+		{"a quotation set in from both sides",
+			draw(10, cat(stack(72, 700, 12, "The committee met on Tuesday to review the budget", "for next year and read out the rule that says:"),
+				stack(102, 676, 12, quote...), stack(72, 604, 12, "It agreed on most of the budget after that.", "The rest is for the spring."))...),
+			[]string{"The committee met on Tuesday to review the budget for next year and read out the rule that says:", joined(quote),
+				"It agreed on most of the budget after that. The rest is for the spring."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := blockTexts(t, tc.content); !reflect.DeepEqual(got, tc.want) {

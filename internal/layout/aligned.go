@@ -205,9 +205,11 @@ func (b *builder) findTables(first int) (taken []line, blocks []int32) {
 		if period := add(rows[i:j], g, true); period > 0 {
 			// Tables set side by side: each is weighed by itself, and a
 			// line with text in two of them is two lines.
+			// Columns of prose (period 1) are cut apart only: a column
+			// by itself has no gutter and is no table.
 			b.cutAcross(rows[i:j], g, period)
 			lines = b.lines[first:]
-			for m := 0; m < (len(g)+1)/period; m++ {
+			for m := 0; period > 1 && m < (len(g)+1)/period; m++ {
 				part, pg := sideBySidePart(rows[i:j], g, period, m)
 				add(part, pg, false)
 			}
@@ -844,16 +846,18 @@ func (b *builder) makeTable(rows []trow, g []gutter, split, banded bool) (blk, i
 }
 
 // proseColumns reports whether each of the cols columns of grid is a
-// column of prose: most of its cells have three words or more, and its
-// text runs on from row to row as the lines of a paragraph do, a third of
-// the time or more. The space between two columns is wider, in every
+// column of prose, and a line of the page has text in two of them: the
+// lines of the columns are drawn one of each in turn on one baseline,
+// and there is a line to cut. In a column of prose most cells have
+// three words or more, and the text runs on from row to row as the
+// lines of a paragraph do, a third of the time or more. The space between two columns is wider, in every
 // row, than any space between the segments of a cell, and runs down more
 // rows than a table has at the fewest: white space lined up by chance
 // down a few lines of a paragraph is a space between words. A
 // line in two of them is written from left to right, as for tables side
 // by side (sideBySide).
 func (b *builder) proseColumns(grid []tgrow, cols int) bool {
-	if len(grid) <= tableMinRows {
+	if len(grid) <= tableMinRows || !b.acrossCells(grid) {
 		return false
 	}
 	set := func(c *tcell) bool { return len(c.segs) > 0 }
@@ -909,6 +913,25 @@ func (b *builder) proseColumns(grid []tgrow, cols int) bool {
 		}
 	}
 	return true
+}
+
+// acrossCells reports whether a line has segments in two cells of a row
+// of grid.
+func (b *builder) acrossCells(grid []tgrow) bool {
+	for _, r := range grid {
+		for k := 1; k < len(r.cells); k++ {
+			for _, s := range r.cells[k].segs {
+				for j := range k {
+					for _, t := range r.cells[j].segs {
+						if t.line == s.line {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // sideBySide returns the number of columns of each of the tables that a

@@ -608,25 +608,76 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		}
 	}
 
-	// The elements under xfa:data. An element with elements in it is a
-	// group; one without is a field, whose text is its value. A field
-	// whose value is a list has an element "value" for each item, and
-	// one whose value is rich text has XHTML in it.
+	// The elements under xfa:data. The text of an element is its value:
+	// the pieces of text in it as they are, joined with nothing, and
+	// trimmed at its ends. An element with elements in it is a group,
+	// whose fields are those elements; text of its own beside them (mixed
+	// content) is a value of its own, given where it stands, before the
+	// element that follows it. A field whose value is a list has an
+	// element "value" for each item, one to a line; one whose value is
+	// rich text has XHTML in it (body), read as XHTML is: white space is
+	// one space, and its paragraphs and line breaks end lines.
 	type frame struct {
 		name     string
-		text     []string
-		controls int64 // removed from text
-		group    bool  // it has elements other than "value"
-		values   bool  // it has "value" elements
+		text     []byte   // the text of its own not yet given
+		pieces   int      // of text with more than white space, in all
+		controls int64    // removed from items
+		items    []string // what was given of it, in order
+		rich     bool     // it has XHTML in it
+		values   bool     // it has "value" elements
 	}
 	var stack []frame
 	rich := 0 // depth inside XHTML
 	path := func() string {
 		names := make([]string, len(stack))
-		for i, fr := range stack {
-			names[i] = fr.name
+		for i := range stack {
+			names[i] = stack[i].name
 		}
 		return strings.Join(names, ".")
+	}
+	// own is the text of its own that fr has not given, as a value, and
+	// the number of control characters removed from it.
+	own := func(fr *frame) (string, int64) {
+		s, n := cleanCounted(string(fr.text))
+		fr.text = fr.text[:0]
+		if !fr.rich {
+			return strings.TrimSpace(s), n
+		}
+		var lines []string
+		for line := range strings.SplitSeq(s, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		return strings.Join(lines, "\n"), n
+	}
+	// give makes a block of the value text of the field at path.
+	give := func(field, text string, controls int64) {
+		if text = charset.Letters(text); text == "" || named[field] {
+			return
+		}
+		blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
+			Attrs: map[string]string{
+				gofastcore.AttrStored: gofastcore.StoredFormField, gofastcore.AttrField: x.name(cleanText(field, rm))}})
+		rm.add(int(controls))
+	}
+	// child is called when an element opens inside the top frame: the
+	// text the frame has before it is given now, as an item of the list
+	// when the element is an item, and otherwise as a value of its own.
+	child := func(name string) {
+		top := &stack[len(stack)-1]
+		s, n := own(top)
+		switch {
+		case s == "":
+		case name == "value":
+			top.items = append(top.items, s)
+			top.controls += n
+		default:
+			give(path(), s, n)
+		}
+		if name == "value" {
+			top.values = true
+		}
 	}
 	for len(blocks) < maxFields {
 		t := x.next()
@@ -634,39 +685,46 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		case tokEnd:
 			return blocks, false
 		case tokText:
-			if len(stack) > 0 {
-				s, n := cleanCounted(t.text)
-				if s = strings.TrimSpace(s); s != "" {
-					if top := &stack[len(stack)-1]; len(top.text) < maxXFAPieces {
-						top.text = append(top.text, s)
-						top.controls += n
-					} else {
-						cutf(boundXFAPieces, "", 1, 0)
-					}
-				}
+			if len(stack) == 0 {
+				continue
 			}
+			top := &stack[len(stack)-1]
+			text := t.text
+			if rich > 0 {
+				text = collapseSpace(text)
+			}
+			if strings.TrimSpace(text) != "" {
+				if top.pieces >= maxXFAPieces {
+					cutf(boundXFAPieces, "", 1, 0)
+					continue
+				}
+				top.pieces++
+			}
+			top.text = append(top.text, text...)
 		case tokOpen:
 			name := local(t.name)
 			switch {
 			case rich > 0:
+				if xhtmlBreak(name) && len(stack) > 0 {
+					stack[len(stack)-1].text = append(stack[len(stack)-1].text, '\n')
+				}
 				if !t.closed {
 					rich++
 				}
 			case name == "body" && xhtml(t.attrs):
+				if len(stack) > 0 {
+					stack[len(stack)-1].rich = true
+				}
 				if !t.closed {
 					rich = 1
 				}
 			case t.closed:
-				if len(stack) > 0 && name != "value" {
-					stack[len(stack)-1].group = true
+				if len(stack) > 0 {
+					child(name)
 				}
 			default:
 				if len(stack) > 0 {
-					if name == "value" {
-						stack[len(stack)-1].values = true
-					} else {
-						stack[len(stack)-1].group = true
-					}
+					child(name)
 				}
 				if len(stack) >= maxXFADepth {
 					// Nested beyond what a form has.
@@ -678,40 +736,70 @@ func xfaValues(src string, named map[string]bool, cutf cutFunc, note xmlNote, rm
 		case tokClose:
 			if rich > 0 {
 				rich--
+				if rich > 0 && xhtmlBreak(local(t.name)) && len(stack) > 0 {
+					stack[len(stack)-1].text = append(stack[len(stack)-1].text, '\n')
+				}
 				continue
 			}
 			if len(stack) == 0 {
 				return blocks, false // the end of xfa:data
 			}
-			top := stack[len(stack)-1]
-			if top.name == "value" && len(stack) > 1 {
-				// An item of a list: the value of the field above it.
-				stack = stack[:len(stack)-1]
-				parent := &stack[len(stack)-1]
-				parent.text = append(parent.text, strings.Join(top.text, " "))
-				parent.controls += top.controls
-				continue
+			top := &stack[len(stack)-1]
+			s, n := own(top)
+			if s != "" {
+				top.items = append(top.items, s)
+				top.controls += n
 			}
 			field := path()
+			name, values, items, controls := top.name, top.values, top.items, top.controls
 			stack = stack[:len(stack)-1]
-			if top.group || len(top.text) == 0 || named[field] {
+			if name == "value" && len(stack) > 0 {
+				// An item of a list: the value of the field above it.
+				parent := &stack[len(stack)-1]
+				parent.items = append(parent.items, strings.Join(items, " "))
+				parent.controls += controls
 				continue
 			}
 			sep := " "
-			if top.values {
+			if values {
 				sep = "\n"
 			}
-			text := charset.Letters(strings.Join(top.text, sep))
-			if text == "" {
-				continue
-			}
-			blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Origin: gofastcore.OriginNative,
-				Attrs: map[string]string{
-					gofastcore.AttrStored: gofastcore.StoredFormField, gofastcore.AttrField: x.name(cleanText(field, rm))}})
-			rm.add(int(top.controls))
+			give(field, strings.Join(items, sep), controls)
 		}
 	}
 	return blocks, true
+}
+
+// xhtmlBreak reports whether an element of XHTML, as rich text in XFA
+// has it, ends a line where it opens and where it closes.
+func xhtmlBreak(name string) bool {
+	switch name {
+	case "p", "br", "div", "li", "ol", "ul":
+		return true
+	}
+	return false
+}
+
+// collapseSpace makes each run of white space of a text one space, as
+// XHTML reads it.
+func collapseSpace(s string) string {
+	if !strings.ContainsAny(s, " \t\r\n\f") {
+		return s
+	}
+	var sb strings.Builder
+	space := false
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\f' {
+			if !space {
+				sb.WriteByte(' ')
+			}
+			space = true
+			continue
+		}
+		space = false
+		sb.WriteRune(r)
+	}
+	return sb.String()
 }
 
 // xhtml reports whether attributes name the namespace of XHTML.

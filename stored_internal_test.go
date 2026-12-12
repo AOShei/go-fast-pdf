@@ -1,6 +1,7 @@
 package gofastpdf
 
 import (
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -156,5 +157,39 @@ func TestNamesAreCleaned(t *testing.T) {
 				t.Errorf("a control character in %q / %q", b.Attrs["field"], b.Text)
 			}
 		}
+	}
+}
+
+// TestXFAValuesAsWritten: the text of a value of an XFA form's data is
+// its pieces joined with nothing: rich text gets no space where an
+// inline element opens or closes, and its paragraphs and line breaks end
+// lines. Text that an element has beside elements in it (mixed content)
+// is a value of its own, where it stands (PDF-R10).
+func TestXFAValuesAsWritten(t *testing.T) {
+	src := `<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1>
+<company>Dupont&amp;Fils</company>
+<note><body xmlns="http://www.w3.org/1999/xhtml"><p>L'<b>&#233;t&#233;</b>, arrive<i>nt</i></p>
+  <p>deux   <span>mots</span><br/>et
+   une ligne</p></body></note>
+<addr>12 rue X<line2>B&#226;t B</line2>69000 Lyon</addr>
+<split>a<!-- c -->b<![CDATA[c]]></split>
+<list><value>p</value><value>q</value></list>
+</form1></xfa:data></xfa:datasets>`
+	blocks, cut := xfaValues(src, map[string]bool{}, noCut, xmlNote{}, nil)
+	var got []string
+	for _, b := range blocks {
+		got = append(got, b.Attrs[gofastcore.AttrField]+" = "+b.Text)
+	}
+	want := []string{
+		"form1.company = Dupont&Fils",
+		"form1.note = L'été, arrivent\ndeux mots\net une ligne",
+		"form1.addr = 12 rue X",
+		"form1.addr.line2 = Bât B",
+		"form1.addr = 69000 Lyon",
+		"form1.split = abc",
+		"form1.list = p\nq",
+	}
+	if cut || strings.Join(got, "\n---\n") != strings.Join(want, "\n---\n") {
+		t.Errorf("cut %v, values:\n%s\nwant:\n%s", cut, strings.Join(got, "\n---\n"), strings.Join(want, "\n---\n"))
 	}
 }

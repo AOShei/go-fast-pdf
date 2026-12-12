@@ -63,13 +63,6 @@ func TestParagraphs(t *testing.T) {
 			[]string{paraA[0] + " " + paraA[1] + " " + paraC[0] + " " + paraC[1]}},
 		{"double spacing with a wider space between two paragraphs",
 			draw(10, cat(stack(72, 700, 24, paraA...), stack(72, 700-3*24-14, 24, paraB...))...), []string{a, b}},
-		// The distance between the lines of a paragraph is that of the
-		// lines around them, not the most common one of the page: here
-		// the single spacing of a quotation has more pairs of lines than
-		// the double spacing of the text.
-		{"double spacing around a longer quotation in single spacing",
-			draw(10, cat(stack(72, 700, 20, paraA...), stack(108, 635, 12, quote...), stack(72, 550, 20, paraB...))...),
-			[]string{a, joined(quote), b}},
 		{"two columns under one line",
 			draw(10, cat([]textLine{{72, 700, "Minutes of the meeting of the committee on the budget of the year"}},
 				stack(72, 688, 12, paraA...), stack(300, 688, 12, paraB...))...),

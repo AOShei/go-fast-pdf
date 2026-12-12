@@ -326,9 +326,8 @@ func TestXPSDamaged(t *testing.T) {
 		t.Errorf("a broken list of pages: %d parts, %v", len(doc.Parts), doc.Warnings)
 	}
 	wantBlocks(t, &doc.Parts[0], "paragraph: A whole page.")
-	var data []byte
 	// A package without pages.
-	data = xpstest.Document(xpstest.XPS).Bytes()
+	data := xpstest.Document(xpstest.XPS).Bytes()
 	if _, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), nil); !errors.Is(err, gofastcore.ErrMalformed) {
 		t.Errorf("no pages: %v", err)
 	}

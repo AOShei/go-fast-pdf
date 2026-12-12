@@ -47,8 +47,11 @@ type Options struct {
 	// Worker, if set, keeps the builder for the next page of the same
 	// goroutine (Worker).
 	Worker *Worker
-	// Images puts an image block where each image is.
+	// Images puts an image block where each image is; with Placed, only
+	// where each image is for which Placed is true, by its index in
+	// Content.Images.
 	Images bool
+	Placed func(image int) bool
 	// Lines returns the lines of the text blocks with their words, in
 	// Result.Lines. The words are placed exactly when the content was
 	// read with extract.Options.Words.

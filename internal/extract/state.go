@@ -1,7 +1,10 @@
 package extract
 
 import (
+	"fmt"
 	"math"
+
+	gofastcore "github.com/go-fast-docs/go-fast-core"
 
 	"github.com/go-fast-docs/go-fast-pdf/internal/file"
 	"github.com/go-fast-docs/go-fast-pdf/internal/font"
@@ -203,15 +206,22 @@ func ContentOff(f *file.File, ref syntax.Value) bool {
 		return false
 	}
 	cfg := optionalContent(f)
-	if !cfg.baseOff && len(cfg.off) == 0 {
-		return false
-	}
 	dict := f.Resolve(ref)
 	if !dict.Get("Type").IsName("OCMD") {
 		return cfg.groupOff(file.RefNumber(ref))
 	}
-	// A membership dictionary. Its visibility expression (/VE) is not
-	// evaluated; /OCGs with the policy /P covers what files use.
+	// A membership dictionary. Its visibility expression (/VE), where it
+	// has one, says whether its content is shown, and its /OCGs and /P
+	// are then not used (ISO 32000-1, 8.11.2.2). An expression that
+	// cannot be read is said (input.repaired), and /OCGs and /P are used.
+	if ve := dict.Get("VE"); !ve.IsNull() {
+		work := maxVEWork
+		if on, ok := cfg.visible(f, ve, 0, &work); ok {
+			return !on
+		}
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, fmt.Sprintf(
+			"a visibility expression (/VE) of optional content cannot be read (it is not one, or it is deeper than %d levels or has more than %d terms); the groups (/OCGs) and the policy (/P) of its membership dictionary are used", maxVEDepth, maxVEWork))
+	}
 	groups := dict.Get("OCGs")
 	list := []syntax.Value{groups}
 	if resolved := f.Resolve(groups); resolved.Kind == syntax.Array {
@@ -240,4 +250,56 @@ func ContentOff(f *file.File, ref syntax.Value) bool {
 		return anyOn
 	}
 	return !anyOn // AnyOn, the default
+}
+
+// The bounds on a visibility expression: how deep its arrays are nested,
+// and how many terms are read of it in all. Files nest a few levels; an
+// expression whose arrays are shared could otherwise take time as two to
+// the power of its depth.
+const (
+	maxVEDepth = 32
+	maxVEWork  = 4096
+)
+
+// visible evaluates a visibility expression (/VE) in the document's
+// default configuration: a group, which is on or off, or an array of /And,
+// /Or or /Not and the expressions it combines, /Not one of them. ok is
+// false for what is none of these, and past the bounds; work is what is
+// left of maxVEWork.
+func (c *ocConfig) visible(f *file.File, v syntax.Value, depth int, work *int) (on, ok bool) {
+	if *work--; *work < 0 || depth > maxVEDepth {
+		return false, false
+	}
+	x := f.Resolve(v)
+	if x.IsDict() {
+		return !c.groupOff(file.RefNumber(v)), true // a group
+	}
+	el := x.Elems()
+	if x.Kind != syntax.Array || len(el) < 2 {
+		return false, false
+	}
+	switch op := f.Resolve(el[0]).NameString(); op {
+	case "Not":
+		if len(el) != 2 {
+			return false, false
+		}
+		on, ok := c.visible(f, el[1], depth+1, work)
+		return !on, ok
+	case "And", "Or":
+		and := op == "And"
+		on = and
+		for _, term := range el[1:] {
+			t, ok := c.visible(f, term, depth+1, work)
+			if !ok {
+				return false, false
+			}
+			if and {
+				on = on && t
+			} else {
+				on = on || t
+			}
+		}
+		return on, true
+	}
+	return false, false
 }

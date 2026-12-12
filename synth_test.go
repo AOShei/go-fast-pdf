@@ -210,3 +210,17 @@ func blockTexts(t testing.TB, content string) []string {
 	d := synthDoc{Font: fontCourier, Pages: []synthPage{{Content: content}}}
 	return texts(&mustExtract(t, d.bytes(), nil).Parts[0])
 }
+
+// pagesOnly is the document without its stored part: the values a file
+// keeps and does not show (the dates of its metadata, say) are not the
+// text of its pages, which the tests of the text of the fixtures read.
+func pagesOnly(doc *gofastcore.Document) *gofastcore.Document {
+	d := *doc
+	d.Parts = nil
+	for _, p := range doc.Parts {
+		if p.Kind != gofastcore.PartStored {
+			d.Parts = append(d.Parts, p)
+		}
+	}
+	return &d
+}

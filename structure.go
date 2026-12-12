@@ -145,8 +145,11 @@ type tag struct {
 	// heading is the level of the heading the content is part of, 0 for
 	// none.
 	heading uint8
-	// alt is the description of the figure the content is part of.
-	alt string
+	// alt is the description of the figure the content is part of, and
+	// figure the object number of that figure, 0 for one that is not an
+	// object of its own.
+	alt    string
+	figure int64
 	// id is the identifier of the innermost element that the content
 	// begins.
 	id string
@@ -198,7 +201,7 @@ func (s *structure) pageTags(p *file.Page, limits *file.Cuts) ([]tag, *treePage)
 	var out []tag
 	for mcid, ref := range elems {
 		r := w.reach(ref, 0)
-		t := tag{alt: r.alt, altControls: r.altControls}
+		t := tag{alt: r.alt, figure: r.figure, altControls: r.altControls}
 		if r.cell != 0 && r.table != 0 {
 			t.cell, t.table = r.cell, r.table
 		}
@@ -241,9 +244,11 @@ type reach struct {
 	hSections int
 	// sections is the number of sections, the element included.
 	sections int
-	// alt is the description of the nearest figure that has one, and
-	// altControls the number of control characters removed from it.
+	// alt is the description of the nearest figure that has one, figure
+	// that figure by its object number, and altControls the number of
+	// control characters removed from alt.
 	alt         string
+	figure      int64
 	altControls int64
 	// cell is the nearest cell of a table, TD or TH, inside the nearest
 	// table, and table that table, by their object numbers.
@@ -328,7 +333,7 @@ func (w *walker) reach(ref syntax.Value, depth int) reach {
 	case t == "Figure":
 		var rm removed
 		if alt := strings.TrimSpace(text(f, el.Get("Alt"), &rm)); alt != "" {
-			r.alt, r.altControls = clipText(alt, maxAltBytes), rm.count()
+			r.alt, r.figure, r.altControls = clipText(alt, maxAltBytes), n, rm.count()
 			if len(alt) > len(r.alt) {
 				w.limits.Add(boundAlt, 1, int64(len(alt)-len(r.alt)))
 			}

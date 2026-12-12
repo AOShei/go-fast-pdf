@@ -217,6 +217,8 @@ func (b *builder) findTables(first int) (taken []line, blocks []int32) {
 	if len(blocks) == 0 {
 		return nil, nil
 	}
+	// Lines cut after the last table was made are in none (cutAcross).
+	used = append(used, make([]bool, len(lines)-len(used))...)
 	return b.takeLines(first, lines, used, blocks), blocks
 }
 

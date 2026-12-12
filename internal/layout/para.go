@@ -20,10 +20,13 @@ const (
 	// paragraph, as a multiple of the font size, on a page that has too
 	// few lines to show its own.
 	leadingDefault = 1.2
-	// leadingSlack is how much wider than the page's usual distance two
-	// baselines may be apart within a paragraph. The space between two
-	// paragraphs is more.
+	// leadingSlack is how much wider than the usual distance of their
+	// lines two baselines may be apart within a paragraph. The space
+	// between two paragraphs is more.
 	leadingSlack = 0.25
+	// leadingSame is how much the distances of two pairs of lines may
+	// differ and be one leading.
+	leadingSame = 0.1
 	// leadingMax bounds the distances looked at: beyond it two lines are
 	// never one paragraph.
 	leadingMax = 2.8
@@ -239,19 +242,20 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 			}
 			right = max(right, overEnd)
 		}
-		last := ln
+		last := li
 		for k, at := 0, under[li]; k < 2 && at >= 0; k, at = k+1, under[at] {
 			next := &lines[at]
-			size := max(last.size, next.size)
+			size := max(lines[last].size, next.size)
 			nextStart, nextEnd := next.u0, next.u1
 			if mirrored {
 				nextStart, nextEnd = -next.u1, -next.u0
 			}
-			if abs(nextStart-lnStart) > edgeSlack*size || min(last.size, next.size) < (1-sameSize)*size || (next.v-last.v)/size > leading+leadingSlack {
+			if abs(nextStart-lnStart) > edgeSlack*size || min(lines[last].size, next.size) < (1-sameSize)*size ||
+				(next.v-lines[last].v)/size > b.blockLeading(lines, under, last, at, leading)+leadingSlack {
 				break
 			}
 			right = max(right, nextEnd)
-			last = next
+			last = at
 		}
 		upC, lnC := rowTab(up), rowTab(ln)
 		// The Latin words of text written from right to left are often in
@@ -281,7 +285,7 @@ func (b *builder) paragraphs(first int, display gofastcore.Display) {
 		if apart && b.opts.ParaBreaksOnly && ln.li <= 0 && up.li <= 0 {
 			apart = endsSentence(b.text[up.tlo:up.thi])
 		}
-		if !ln.item && !apart && b.continues(upC, lnC, before, lines, leading, right) &&
+		if !ln.item && !apart && b.continues(upC, lnC, before, lines, b.blockLeading(lines, under, p, li, leading), right) &&
 			(upC.tab || !EndsEntry(b.text[up.tlo:up.thi])) {
 			ln.pred, ln.start = p, false
 		}
@@ -544,17 +548,68 @@ func (b *builder) usualLeading(lines []line) float64 {
 	return (float64(at) + 0.5) * step
 }
 
+// blockLeading returns the distance between baselines, as a multiple of
+// the font size, that line li and line p over it are held against: the
+// usual one of the page, leading, or their own where it is wider and the
+// pair of lines over them or the pair under them, in the same column, is
+// as far apart, give or take leadingSame, and a sentence runs on from
+// line to line in one of the two pairs (runsOn), from a line that fills
+// most of the width of the lines (runOnFill). Running text set at one
+// distance is set at that leading, as a passage in other spacing than
+// most of the page is: text set double around a quotation, or notes in
+// single spacing under text set double. Lines spaced alike that do not
+// run on, as labels, entries or headings, say nothing of a leading.
+// under is the one line under each line.
+func (b *builder) blockLeading(lines []line, under []int32, p, li int32, leading float64) float64 {
+	d, ok := spacing(lines, p, li)
+	if !ok || d <= leading+leadingSlack {
+		return leading
+	}
+	repeats := func(a, c int32) bool {
+		e, ok := spacing(lines, a, c)
+		if !ok || abs(e-d) > leadingSame {
+			return false
+		}
+		// A sentence that runs on from a line that fills the width of the
+		// four lines, as the rule on ragged text has it (continues).
+		lo := min(lines[p].u0, lines[li].u0, lines[a].u0, lines[c].u0)
+		hi := max(lines[p].u1, lines[li].u1, lines[a].u1, lines[c].u1)
+		runsOn := func(x, y int32) bool {
+			up := &lines[x]
+			return up.u1-up.u0 >= runOnFill*(hi-lo) && b.runsOn(up, &lines[y])
+		}
+		return runsOn(a, c) || runsOn(p, li)
+	}
+	if q := b.pred[p]; q >= 0 && b.claims[q] == 1 && repeats(q, p) || under[li] >= 0 && repeats(li, under[li]) {
+		return d
+	}
+	return leading
+}
+
+// spacing returns the distance between the baselines of line up and of
+// line ln under it, as a multiple of their font size, for two lines of
+// one size.
+func spacing(lines []line, up, ln int32) (float64, bool) {
+	a, c := &lines[up], &lines[ln]
+	size := max(a.size, c.size)
+	if size <= 0 || min(a.size, c.size) < (1-sameSize)*size {
+		return 0, false
+	}
+	return (c.v - a.v) / size, true
+}
+
 // continues reports whether ln, which lies under up, continues its
 // paragraph. before is the line that up continues, or nil when up is
 // the first line of its paragraph; lines are the lines that the pred of
-// a line counts in; right is the right edge of the column the two lines
-// are in.
+// a line counts in; leading is the distance between the lines of their
+// block (blockLeading); right is the right edge of the column the two
+// lines are in.
 func (b *builder) continues(up, ln, before *line, lines []line, leading, right float64) bool {
 	size := max(up.size, ln.size)
 	if size <= 0 || min(up.size, ln.size) < (1-sameSize)*size {
 		return false
 	}
-	// No further apart than the lines of this page are.
+	// No further apart than the lines of their block are.
 	if d := (ln.v - up.v) / size; d > leading+leadingSlack {
 		return false
 	}

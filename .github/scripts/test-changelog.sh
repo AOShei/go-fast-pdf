@@ -84,6 +84,30 @@ sed -i 's/^# Changelog$/&\n\n## v1.3.0 (2026-04-04)\n\n- **By hand.**/' CHANGELO
 commit "a release that leaves a file"
 if "$here/check-changelog.sh" HEAD~1 > /dev/null 2>&1; then fail "a release that leaves a file in changelog.d is let through"; fi
 
+# --- "## [Unreleased]", with text before it, and a heading in brackets ---
+repo brackets
+printf '# Changelog\n\nHow this file is kept.\n\n## [Unreleased]\n\n- **Old entry.**\n\n## [1.0.0] - 2026-01-01\n\n- **First.**\n' > CHANGELOG.md
+printf -- '- **New entry.**\n' > changelog.d/new.md
+commit base
+"$here/release-changelog.sh" '[1.1.0] - 2026-02-02' > /dev/null
+same "brackets: CHANGELOG.md" CHANGELOG.md '# Changelog
+
+How this file is kept.
+
+## [1.1.0] - 2026-02-02
+
+- **New entry.**
+- **Old entry.**
+
+## [1.0.0] - 2026-01-01
+
+- **First.**'
+commit release
+"$here/check-changelog.sh" HEAD~1 > /dev/null || fail "brackets: a release is refused"
+sed -i 's/^How this file is kept\.$/&\n\n## [Unreleased]\n\n- **Added at the top.**/' CHANGELOG.md
+commit "an entry at the top"
+if "$here/check-changelog.sh" HEAD~1 > /dev/null 2>&1; then fail "brackets: an entry added at the top is let through"; fi
+
 # --- a long file: nothing stops reading it early ---
 repo long
 {

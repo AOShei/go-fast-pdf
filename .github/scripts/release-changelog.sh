@@ -8,7 +8,7 @@
 # the repository (default: the current directory).
 #
 # The entries are joined in the order of the names of their files. Where
-# CHANGELOG.md has a "## Unreleased" heading, that heading becomes the
+# CHANGELOG.md has a "## Unreleased" (or "## [Unreleased]") heading, that heading becomes the
 # release's and the entries under it follow those of the files; else the
 # release is put before the newest one.
 set -euo pipefail
@@ -33,7 +33,7 @@ for f in changelog.d/*.md; do
 	files+=("$f")
 done
 
-unreleased=$(grep -n -x -m1 '## Unreleased' "$log" | cut -d: -f1 || true)
+unreleased=$(grep -n -m1 -E '^## \[?Unreleased\]?$' "$log" | cut -d: -f1 || true)
 first=$(grep -n -m1 '^## ' "$log" | cut -d: -f1 || true)
 
 # The entries under "## Unreleased", if any: the lines from it to the

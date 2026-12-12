@@ -86,3 +86,38 @@ func TestCIDWidthsPastFourRanges(t *testing.T) {
 		pdftest.PageSpec{Content: "BT /F1 12 Tf 72 700 Td <00410042> Tj 24 0 Td <00430044> Tj ET"}).Bytes()
 	textCase(t, "R32", data, "ABCD", noOracle)
 }
+
+// TestCMapBoundsAndEmptyRanges: codespace ranges past the 256 a CMap
+// keeps are a cut, with limit.exceeded and their count, and a range of
+// several codes whose text is empty is counted in the CMap's
+// input.repaired warning. Both were passed over without a word.
+func TestCMapBoundsAndEmptyRanges(t *testing.T) {
+	var cs strings.Builder
+	cs.WriteString("300 begincodespacerange\n")
+	for i := range 300 {
+		fmt.Fprintf(&cs, "<%04X> <%04X>\n", i*2, i*2+1)
+	}
+	cs.WriteString("endcodespacerange\n")
+	b := pdftest.New()
+	font := type0Font(b, "/DW 500", cs.String()+"1 beginbfrange <0041> <0043> <0041> endbfrange\n1 beginbfrange <0050> <0052> <> endbfrange")
+	data := pdftest.Doc(pdftest.DocOptions{Base: b, Font: font},
+		pdftest.PageSpec{Content: "BT /F1 12 Tf 72 720 Td <004100420043> Tj ET"}).Bytes()
+	e, err := extractBytes(data, extractOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var limits []string
+	for _, p := range e.Doc.Parts {
+		for _, w := range p.Warnings {
+			if w.Code == gofastcore.WarnLimitExceeded {
+				limits = append(limits, w.Message)
+			}
+		}
+	}
+	if len(limits) != 1 || !strings.Contains(limits[0], "codespace ranges of CMaps past 256 were not read") || !strings.Contains(limits[0], "(44 ranges)") {
+		t.Errorf("limit.exceeded %q, want one on 44 codespace ranges", limits)
+	}
+	if got := repairedWith(t, data, "ToUnicode CMap", "1 range whose text is empty"); len(got) != 1 {
+		t.Errorf("input.repaired: %q", got)
+	}
+}

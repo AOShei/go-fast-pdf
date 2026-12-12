@@ -316,7 +316,7 @@ type cacheKey struct{ obj int64 }
 // font is made from (Cuts).
 func (f *Font) Cut() bool {
 	c := f.Cuts()
-	return c.Texts > 0 || c.Map || c.Program
+	return c.Texts > 0 || c.Map || c.Program || c.Spaces > 0
 }
 
 // Cuts are what bounds left out of the tables that the text of a font is
@@ -333,6 +333,11 @@ type Cuts struct {
 	// Program is set when its program is longer than MaxProgramBytes
 	// and its text is read from it.
 	Program bool
+	// Spaces counts the codespace ranges of its ToUnicode map and of the
+	// CMap of its codes past MaxCodespaceRanges, which are not read: a
+	// code they would give a length is read with the length of another
+	// range, or of the shortest.
+	Spaces int
 }
 
 // MaxCodeText and MaxProgramBytes are bounds of Cuts.
@@ -341,6 +346,8 @@ const (
 	MaxProgramBytes = maxProgramBytes
 	MaxCMapEntries  = maxEntries
 	MaxCMapBytes    = maxCMapText
+	// MaxCodespaceRanges is the most codespace ranges a CMap keeps.
+	MaxCodespaceRanges = maxCodespaceRanges
 )
 
 // Cuts reports what bounds left out of the tables that the font's text
@@ -598,6 +605,7 @@ func parseInto(font *Font, f *file.File, dict syntax.Value, obj int64) {
 		if err == nil || len(data) > 0 {
 			c := parseCMap(data)
 			font.repaired(f, c.damage.Message("the ToUnicode CMap of "+font.name()))
+			font.cuts.Spaces += c.spacesCut
 			if len(c.entries) > 0 {
 				toUni = c
 				font.Truncated = c.truncated
@@ -1087,6 +1095,7 @@ func (font *Font) parseComposite(f *file.File, dict syntax.Value, toUni *cmap) {
 		if err == nil || len(data) > 0 {
 			c := parseCMap(data)
 			font.repaired(f, c.damage.Message("the encoding CMap of "+font.name()))
+			font.cuts.Spaces += c.spacesCut
 			font.Truncated = font.Truncated || c.truncated
 			font.cuts.Map = font.cuts.Map || c.truncated
 			font.Vertical = c.vertical

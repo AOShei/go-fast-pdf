@@ -36,6 +36,9 @@ type cmap struct {
 	// cutBytes the bytes left out of them.
 	cutTexts int
 	cutBytes int64
+	// spacesCut counts the codespace ranges past maxCodespaceRanges,
+	// which are not read.
+	spacesCut int
 	// parentMap is the predefined CMap that parent names, and
 	// collection the character collection whose CIDs a predefined CMap
 	// gives (cjk.go).
@@ -67,6 +70,10 @@ type damage struct {
 	// than a range has codes, an entry cut short by a keyword, a
 	// codespace range whose two ends differ in length.
 	unread int
+	// empty counts the ranges of more than one code whose text is
+	// empty: a text is counted up from code to code, and an empty one
+	// cannot be. Each code of such a range is read as having no text.
+	empty int
 }
 
 // Message says what d counts, of the CMap that what names, for
@@ -86,6 +93,10 @@ func (d damage) Message(what string) string {
 	}
 	if d.unread > 0 {
 		parts = append(parts, plural(d.unread, "entry that could not be read, left out", "entries that could not be read, left out"))
+	}
+	if d.empty > 0 {
+		parts = append(parts, plural(d.empty, "range whose text is empty, read as giving each of its codes no text",
+			"ranges whose text is empty, read as giving each of their codes no text"))
 	}
 	return what + " breaks the rules of CMaps: " + strings.Join(parts, "; ")
 }
@@ -284,14 +295,23 @@ type codeRange struct {
 
 const mixed = 0xFF
 
-func (s *codespace) add(lo, hi []byte) {
-	if len(lo) != len(hi) || len(lo) < 1 || len(lo) > 4 || len(s.ranges) >= 256 {
-		return
+// maxCodespaceRanges is the most codespace ranges a CMap keeps.
+const maxCodespaceRanges = 256
+
+// add adds the range lo to hi, and says false when the codespace has
+// maxCodespaceRanges already and the range is not kept.
+func (s *codespace) add(lo, hi []byte) bool {
+	if len(lo) != len(hi) || len(lo) < 1 || len(lo) > 4 {
+		return true // not a range: the caller counts it
+	}
+	if len(s.ranges) >= maxCodespaceRanges {
+		return false
 	}
 	r := codeRange{n: uint8(len(lo))}
 	copy(r.lo[:], lo)
 	copy(r.hi[:], hi)
 	s.ranges = append(s.ranges, r)
+	return true
 }
 
 func (s *codespace) finish() {
@@ -514,7 +534,9 @@ func parseCMap(data []byte) *cmap {
 					c.damage.unread++
 					return
 				}
-				c.space.add(it[0].Data, it[1].Data)
+				if !c.space.add(it[0].Data, it[1].Data) {
+					c.spacesCut++
+				}
 			})
 		case "beginbfchar":
 			ok = section("endbfchar", 2, func(it []syntax.Value) {
@@ -557,6 +579,9 @@ func parseCMap(data []byte) *cmap {
 					kind := kindIncr
 					if lo == hi || len(t) == 0 {
 						kind = kindText
+					}
+					if lo < hi && len(t) == 0 {
+						c.damage.empty++
 					}
 					c.addText(lo, hi, n, t, kind)
 				} else {

@@ -115,6 +115,7 @@ Bounds that are fixed:
 | Names that are anchors (named destinations, identifiers of structure elements, an XPS document's link targets) | 512 bytes; a longer one is no anchor, and is counted |
 | Of the structure tree, on one page | 65,536 marked-content identifiers; 65,536 bytes of a figure's description |
 | The grid of a table of the structure tree (or of an XPS document's story fragments) | 262,144 cells, rows times columns; 1,024 rows or columns spanned by one cell. A larger table is its text, as paragraphs |
+| Codespace ranges of one CMap | 256; those past them are counted with `limit.exceeded` |
 | Elements of the arrays of one operator, text of one code in a ToUnicode map, an inline image's dictionary, a link's address | 1,048,576; 4,096 bytes (the text is cut there, not dropped); 65,536 bytes; 4,096 bytes |
 | Warnings of one file | 8 of each code, in the order of their messages, and one more that counts the others |
 

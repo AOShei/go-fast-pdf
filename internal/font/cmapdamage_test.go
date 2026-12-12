@@ -120,6 +120,9 @@ endcmap CMapName currentdict /CMap defineresource pop end end`, damage{}},
 		{"an entry cut short by a keyword", "2 beginbfchar <01> def <02> <0042> endbfchar 1 beginbfrange <10> endbfrange", damage{unread: 2}},
 		{"codespace ranges", "3 begincodespacerange <00> <FFFF> <00> <FF> (abcde) (abcdf) endcodespacerange", damage{unread: 2}},
 		{"mixed lengths in a CID range", "1 begincidrange <10> <0020> 5 endcidrange", damage{mixed: 1}},
+		// A range of more than one code whose text is empty: the text
+		// cannot be counted up from code to code.
+		{"an empty text for a range", "2 beginbfrange <10> <12> <> <20> <20> <> endbfrange", damage{empty: 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if c := parseCMap([]byte(tc.cmap)); c.damage != tc.want {
@@ -128,6 +131,9 @@ endcmap CMapName currentdict /CMap defineresource pop end end`, damage{}},
 		})
 	}
 	// The message names each count.
+	if msg, want := (damage{empty: 2}).Message("x"), "x breaks the rules of CMaps: 2 ranges whose text is empty, read as giving each of their codes no text"; msg != want {
+		t.Errorf("message %q, want %q", msg, want)
+	}
 	msg := damage{mixed: 2, badText: 1, unread: 3}.Message("the ToUnicode CMap of the font of object 7")
 	want := "the ToUnicode CMap of the font of object 7 breaks the rules of CMaps: 2 ranges whose two codes differ in length, read by the values of their codes; " +
 		"1 text that is not well-formed UTF-16 (half a surrogate pair is read as U+FFFD, a text of one byte as that character, the odd last byte of a longer one is dropped); " +
@@ -382,5 +388,23 @@ func TestCIDWidthsNested(t *testing.T) {
 		if got := f.cidWidth(cid); got != want {
 			t.Errorf("CID %d: %v, want %v", cid, got, want)
 		}
+	}
+}
+
+// TestCodespaceRangesPastTheCap: a CMap keeps 256 codespace ranges, and
+// counts those past them, which the font gives as a cut (Cuts.Spaces).
+func TestCodespaceRangesPastTheCap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("300 begincodespacerange\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "<%04X> <%04X>\n", i*2, i*2+1)
+	}
+	b.WriteString("endcodespacerange 1 beginbfchar <0000> <0041> endbfchar")
+	c := parseCMap([]byte(b.String()))
+	if len(c.space.ranges) != maxCodespaceRanges || c.spacesCut != 300-maxCodespaceRanges {
+		t.Errorf("%d ranges kept, %d counted as cut; want %d and %d", len(c.space.ranges), c.spacesCut, maxCodespaceRanges, 300-maxCodespaceRanges)
+	}
+	if c.damage != (damage{}) {
+		t.Errorf("damage %+v: ranges past the cap are a bound, not damage", c.damage)
 	}
 }

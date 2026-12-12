@@ -116,14 +116,14 @@ func (f *File) describe() *described {
 			if p := text(in, info.Get("Producer"), &f.controls); p != "" {
 				md.Extra = map[string]string{"producer": p}
 			}
-			md.Created = parseDate(in.Resolve(info.Get("CreationDate")))
-			md.Modified = parseDate(in.Resolve(info.Get("ModDate")))
+			md.Created = infoDate(in, md, info.Get("CreationDate"), "CreationDate", extraInfoCreated, &f.controls)
+			md.Modified = infoDate(in, md, info.Get("ModDate"), "ModDate", extraInfoModified, &f.controls)
 		}
 		md.Language = text(in, catalog.Get("Lang"), &f.controls)
 		// The lists of the metadata packet, and what the information
 		// leaves out (xmp.go).
 		pk := readPacket(in, catalog)
-		fromPacket(md, pk, &f.controls)
+		fromPacket(in, md, pk, &f.controls)
 
 		// --- page labels and outline ---
 		d.label = pageLabels(in, catalog.Get("PageLabels"), &f.controls)
@@ -350,65 +350,120 @@ func cleanText(s string, rm *removed) string {
 func cleanString(s string) string { return cleanText(s, nil) }
 
 // parseDate reads a PDF date: D:YYYYMMDDHHmmSSOHH'mm', of which
-// everything after the year may be missing. It returns the zero time
-// for anything else.
+// everything after the year may be missing (the prefix D: too), O being
+// Z, + or -, and the apostrophes. It returns the zero time for anything
+// else, a string with more after the date than this included.
 func parseDate(v syntax.Value) time.Time {
 	if v.Kind != syntax.String {
 		return time.Time{}
 	}
-	s := strings.TrimSpace(charset.TextString(v.Data))
+	// Zero bytes at the end are what a C program leaves there.
+	s := strings.Trim(charset.TextString(v.Data), " \t\r\n\f\x00")
 	s = strings.TrimPrefix(s, "D:")
-	num := func(n int, def int) (int, bool) {
+	num := func(n int) (int, bool) {
 		if len(s) < n {
-			return def, false
+			return 0, false
 		}
 		v := 0
 		for i := 0; i < n; i++ {
 			if s[i] < '0' || s[i] > '9' {
-				return def, false
+				return 0, false
 			}
 			v = v*10 + int(s[i]-'0')
 		}
 		s = s[n:]
 		return v, true
 	}
-	year, ok := num(4, 0)
+	year, ok := num(4)
 	if !ok || year < 1 {
 		return time.Time{}
 	}
+	// Each field after the year is two digits, there or not.
 	month, day, hour, minute, second := 1, 1, 0, 0, 0
-	if month, ok = num(2, 1); ok {
-		if day, ok = num(2, 1); ok {
-			if hour, ok = num(2, 0); ok {
-				if minute, ok = num(2, 0); ok {
-					second, _ = num(2, 0)
-				}
-			}
+	for _, field := range []*int{&month, &day, &hour, &minute, &second} {
+		v, ok := num(2)
+		if !ok {
+			break
 		}
+		*field = v
 	}
 	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60 {
 		return time.Time{}
 	}
 	loc := time.UTC
-	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
-		sign := 1
-		if s[0] == '-' {
+	if len(s) > 0 && (s[0] == 'Z' || s[0] == '+' || s[0] == '-') {
+		sign := 0 // Z: the time is UTC, and an offset after it is 0
+		switch s[0] {
+		case '+':
+			sign = 1
+		case '-':
 			sign = -1
 		}
 		s = s[1:]
-		if h, ok := num(2, 0); ok && h <= 23 {
+		h, mm := 0, 0
+		if v, ok := num(2); ok {
+			h = v
 			s = strings.TrimPrefix(s, "'")
-			mm, _ := num(2, 0)
-			if off := sign * (h*3600 + min(mm, 59)*60); off != 0 {
-				loc = time.FixedZone("", off)
+			if v, ok := num(2); ok {
+				mm = v
+				s = strings.TrimPrefix(s, "'")
 			}
 		}
+		if h > 23 || mm > 59 {
+			return time.Time{}
+		}
+		if off := sign * (h*3600 + mm*60); off != 0 {
+			loc = time.FixedZone("", off)
+		}
+	}
+	if s != "" {
+		return time.Time{} // more than a date
 	}
 	t := time.Date(year, time.Month(month), day, hour, minute, second, 0, loc)
 	if t.Day() != day {
 		return time.Time{} // the 31st of a month that has 30 days
 	}
 	return t
+}
+
+// The keys of Metadata.Extra that hold, as written, a date of the
+// document information or of the metadata packet that is not a date
+// that can be read: the name of its entry or property, in lower case.
+const (
+	extraInfoCreated  = "creationdate"
+	extraInfoModified = "moddate"
+	extraXMPCreated   = "createdate"
+	extraXMPModified  = "modifydate"
+)
+
+// infoDate reads the date of the entry name of the document information,
+// v. A string that is not a date that can be read is kept as written in
+// Metadata.Extra under key (keepDate). The control characters removed
+// from it are counted in rm.
+func infoDate(f *file.File, md *gofastcore.Metadata, v syntax.Value, name, key string, rm *removed) time.Time {
+	v = f.Resolve(v)
+	if t := parseDate(v); !t.IsZero() {
+		return t
+	}
+	if s := strings.TrimSpace(text(f, v, rm)); s != "" {
+		keepDate(f, md, key, s, "the "+name+" of the document information")
+	}
+	return time.Time{}
+}
+
+// keepDate keeps the text s of a date that cannot be read, what, in
+// Metadata.Extra under key, and says so in a warning of the document:
+// the date is read as written, and its field of the metadata is not
+// filled from it.
+func keepDate(f *file.File, md *gofastcore.Metadata, key, s, what string) {
+	if md.Extra == nil {
+		md.Extra = map[string]string{}
+	}
+	md.Extra[key] = s
+	if f != nil {
+		f.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+			fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", what, key))
+	}
 }
 
 // walkTree calls fn for every entry of a name tree (leaf is "Names") or

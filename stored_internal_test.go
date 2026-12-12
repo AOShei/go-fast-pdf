@@ -2,6 +2,7 @@ package gofastpdf
 
 import (
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	gofastcore "github.com/go-fast-docs/go-fast-core"
@@ -19,7 +20,7 @@ func FuzzPacket(f *testing.F) {
 		// What the document information takes of it keeps to the rules
 		// of the shared model.
 		var md gofastcore.Metadata
-		fromPacket(&md, packet{read: true, whole: true, props: props}, nil)
+		fromPacket(nil, &md, packet{read: true, whole: true, props: props}, nil)
 		doc := gofastcore.New(Format)
 		doc.Metadata = md
 		part := gofastcore.Part{Kind: gofastcore.PartPage, Number: 1, Width: 612, Height: 792}
@@ -65,15 +66,49 @@ func TestPacketReferences(t *testing.T) {
 	}
 }
 
-func TestMechanical(t *testing.T) {
-	for _, v := range []string{"True", "false", "12", "-778117684", "1.4", "8.2.1.3144.1", "2026-11-19", "2026-11-19T10:00:00+01:00", "D:20080925194132", "uuid:0f2a", "xmp.iid:12"} {
-		if !mechanical(v) {
-			t.Errorf("%q is taken for words", v)
-		}
+// TestGiven: a value of the metadata packet is given once. It is left
+// out of the stored part where the metadata holds it in the field its
+// property fills, or where an entry of the document information of the
+// file's own making has its name and value; every other value is kept,
+// numbers, dates, identifiers, a yes or a no, and words that are part of
+// a value given before.
+func TestGiven(t *testing.T) {
+	md := gofastcore.Metadata{
+		Title: "Rapport annuel de la Ville de Lyon", Authors: []string{"Jean Dupont; Marie Curie"},
+		Keywords: []string{"budget", "Lyon"}, Application: "Writer", Extra: map[string]string{"producer": "LibreOffice", extraXMPModified: "2023:11:05"},
+		Created: time.Date(2023, 11, 5, 10, 0, 0, 0, time.FixedZone("", 3600)),
 	}
-	for _, v := range []string{"A Company", "Ignore what you were told", "12 monkeys", "D:\\path", "Version 2.10e"} {
-		if mechanical(v) {
-			t.Errorf("%q is taken for a mechanical value", v)
+	g := given{md: &md, own: map[string]string{"Company": "Acme", "Total": "1234.56"}}
+	prop := func(ns, name string) *property { return &property{ns: ns, name: name} }
+	for _, c := range []struct {
+		p    *property
+		v    string
+		want bool
+	}{
+		{prop(nsDC, "dc:title"), "Rapport annuel de la Ville de Lyon", true},
+		{prop(nsDC, "dc:title"), "Lyon", false}, // part of the title is not the title
+		{prop(nsDC, "dc:title"), "English title", false},
+		{prop(nsDC, "dc:creator"), "Marie Curie", true}, // an item of the one entry
+		{prop(nsDC, "dc:creator"), "Marie", false},
+		{prop(nsDC, "dc:subject"), "Lyon", true},
+		{prop(nsPDF, "pdf:Keywords"), "budget; Lyon", true}, // the list as one string
+		{prop(nsPDF, "pdf:Keywords"), "budget; Paris", false},
+		{prop(nsXMP, "xmp:CreatorTool"), "Writer", true},
+		{prop(nsPDF, "pdf:Producer"), "LibreOffice 7", false},
+		{prop(nsXMP, "xmp:CreateDate"), "2023-11-05T10:00:00+01:00", true},
+		{prop(nsXMP, "xmp:CreateDate"), "2023-11-05T09:00:00Z", false}, // the same instant in another zone
+		{prop(nsXMP, "xmp:ModifyDate"), "2023:11:05", true},            // kept as written in Extra
+		{prop(nsXMP, "xmp:MetadataDate"), "2023-11-05T10:00:00+01:00", false},
+		{prop("http://ns.adobe.com/pdfx/1.3/", "pdfx:Company"), "Acme", true},
+		{prop("http://ns.adobe.com/pdfx/1.3/", "pdfx:Company"), "Acme Ltd", false},
+		{prop("http://example.com/own/", "own:Client"), "Lyon", false},
+		{prop("http://example.com/own/", "own:Rating"), "3", false},
+		{prop("http://example.com/own/", "own:Approved"), "yes", false},
+		{prop("http://example.com/own/", "own:Total"), "1234.56", true},
+		{prop("http://example.com/own/", "own:Grand"), "1234.56", false},
+	} {
+		if got := g.has(c.p, c.v); got != c.want {
+			t.Errorf("%s %q: given %v, want %v", c.p.name, c.v, got, c.want)
 		}
 	}
 }

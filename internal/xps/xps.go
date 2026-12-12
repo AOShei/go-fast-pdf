@@ -30,6 +30,8 @@ const (
 
 	// The content type of a font whose first 32 bytes are obfuscated.
 	typeObfuscated = "application/vnd.ms-package.obfuscated-opentype"
+	// The content type of a FixedDocument part, in XPS and OpenXPS alike.
+	typeFixedDocument = "application/vnd.ms-package.xps-fixeddocument+xml"
 )
 
 // The media types of the two formats.
@@ -117,6 +119,11 @@ type Document struct {
 	// the documents and the pages listed before the damage are read.
 	SequenceDamaged bool
 	DocsDamaged     int
+	// SequenceMissing is set when the package does not have the part
+	// that lists the documents of the sequence: the FixedDocument parts
+	// of the archive are then the documents, in the order the archive
+	// stores them (stored).
+	SequenceMissing bool
 	// RelsCut is the number of fixed documents whose relationships the
 	// limit on decompressed bytes cut, and RelsDamaged the number whose
 	// relationships break off: the relationships before the cut or the
@@ -133,7 +140,8 @@ type Document struct {
 	// properties, the signature definitions and the beginnings of images
 	// (openRest).
 	rest atomic.Int64
-	// Docs are the fixed documents of the sequence, in order.
+	// Docs are the fixed documents of the sequence, in order, or those
+	// the archive stores when it has no sequence (SequenceMissing).
 	Docs []Doc
 	// docIndex is the first document of each FixedDocument part (pageOf).
 	docIndex map[string]int
@@ -246,18 +254,28 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 	if start == "" {
 		return nil, ErrNotXPS
 	}
-	if !pkg.Has(start) {
-		return nil, fmt.Errorf("%w: the package names %q as its document and has no such part", gofastcore.ErrMalformed, pkg.Label(start))
-	}
 	var s xmlscan.Scanner
 	// What of the lists of documents and of pages stands before damage
 	// is read, the damage counted; the first damage is the error of a
-	// document of which nothing can be read.
-	docs, damage, err := d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
-	if err != nil {
-		return nil, err
+	// document of which nothing can be read. A package without the list
+	// of documents (an archive cut before it, as writers often store it
+	// last) has for its documents the FixedDocument parts it stores.
+	var docs []string
+	var damage error
+	if pkg.Has(start) {
+		docs, damage, err = d.sources(&s, start, "FixedDocumentSequence", "DocumentReference", maxDocuments, &d.DocsCut)
+		if err != nil {
+			return nil, err
+		}
+		d.SequenceDamaged = damage != nil
+	} else {
+		d.SequenceMissing = true
+		docs = d.stored()
+		if len(docs) == 0 {
+			return nil, fmt.Errorf("%w: the package names %q as the list of its documents and has no such part, and the archive holds no fixed document to read in its place",
+				gofastcore.ErrMalformed, pkg.Label(start))
+		}
 	}
-	d.SequenceDamaged = damage != nil
 	d.docIndex = make(map[string]int, len(docs))
 	for i, doc := range docs {
 		d.Docs = append(d.Docs, Doc{Part: doc})
@@ -306,6 +324,14 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Document, error) {
 		}
 	}
 	if len(d.Pages) == 0 {
+		if d.SequenceMissing {
+			found := "the fixed document found in the archive lists no page before its end or its damage"
+			if len(docs) > 1 {
+				found = fmt.Sprintf("the %d fixed documents found in the archive list no page before their end or their damage", len(docs))
+			}
+			return nil, fmt.Errorf("%w: the package names %q as the list of its documents and has no such part, and %s",
+				gofastcore.ErrMalformed, pkg.Label(start), found)
+		}
 		if damage != nil {
 			return nil, damage
 		}
@@ -376,6 +402,25 @@ func (d *Document) sources(s *xmlscan.Scanner, name, root, item string, room int
 		return out, partError(d.pkg.Label(name), err), nil
 	}
 	return out, nil, nil
+}
+
+// stored returns the FixedDocument parts of the archive, in the order it
+// stores them: those its table of content types declares FixedDocuments,
+// by name or by extension, and those named .fdoc. At most maxDocuments
+// are returned; the rest are counted in DocsCut.
+func (d *Document) stored() []string {
+	var out []string
+	for _, name := range d.pkg.Names() {
+		if d.pkg.ContentType(name) != typeFixedDocument && !strings.HasSuffix(name, ".fdoc") {
+			continue
+		}
+		if len(out) >= maxDocuments {
+			d.DocsCut++
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 // document reads the FixedDocument part of document i: its pages, and

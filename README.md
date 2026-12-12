@@ -389,7 +389,11 @@ command take one as they take a PDF file. What a file is, is told by its content
   `input.trailing_data`, as go-fast-ooxml keeps it
 - **Damaged and encrypted files** - a cut archive is read as far as it goes: the documents and pages
   that what is left lists, and of those the parts it holds; an archive cut before the part that lists
-  its documents, which writers often store last, has none to read and is refused. A list of documents
+  its documents, which writers often store last, or one without it, has for its documents the
+  FixedDocument parts it holds (by their content type, or named `.fdoc`), read in the order it stores
+  them, and says so (`input.stream_damaged`); one with none that lists a page is refused. A package without
+  a table of content types is read by what leads to its parts and by their names, and says so
+  (`input.repaired`, as go-fast-ooxml does). A list of documents
   or of pages that breaks off gives what it names before the break, and the sound documents are read; a
   page with broken markup keeps what stands before the break, as do the relationships of a fixed
   document or a page, the outline, the signature definitions and the core properties, each saying so; a

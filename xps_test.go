@@ -1816,9 +1816,134 @@ func TestXPSDocumentsCutOrMissing(t *testing.T) {
 	}
 }
 
+// TestXPSDocumentListMissing: a package that does not have the part that
+// lists its documents, an archive cut before it or one without it, has
+// for its documents the FixedDocument parts of the archive, by content
+// type or by the extension .fdoc, read in the order the archive stores
+// them, and says so (input.stream_damaged). One without any, or whose
+// documents list no page, is refused with why.
+func TestXPSDocumentListMissing(t *testing.T) {
+	page := func(text string) string {
+		return xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, text, ""))
+	}
+	// One document from Document, at Documents/1, and one stored after
+	// it at Documents/0, a name without an extension that only the table
+	// of content types declares a FixedDocument; the list of documents
+	// stored last.
+	build := func(noTypes bool) *xpstest.Package {
+		pkg := xpstest.Document(xpstest.XPS, page("The first document."))
+		pkg.Add("Documents/0/Pages/1.fpage", []byte(page("The second document.")))
+		pkg.Add("Documents/0/Main", []byte(`<FixedDocument xmlns="`+xpstest.XPS+`"><PageContent Source="Pages/1.fpage"/></FixedDocument>`))
+		pkg.Overrides["/Documents/0/Main"] = "application/vnd.ms-package.xps-fixeddocument+xml"
+		seq := pkg.Get("FixedDocSeq.fdseq")
+		pkg.Remove("FixedDocSeq.fdseq").Add("FixedDocSeq.fdseq", seq)
+		pkg.NoTypes = noTypes
+		return pkg
+	}
+	// cut cuts the archive in the header of the member that holds the
+	// list of documents, so that it and what follows are lost.
+	cut := func(data []byte) []byte {
+		i := bytes.Index(data, []byte("FixedDocSeq.fdseq"))
+		if i < 30 || string(data[i-30:i-26]) != "PK\x03\x04" {
+			t.Fatal("no member header for the list of documents")
+		}
+		return data[:i-20]
+	}
+	two := "the part that lists the documents of the sequence is missing; the 2 fixed documents found in the archive are read in the order it stores them"
+	one := "the part that lists the documents of the sequence is missing; the 1 fixed document found in the archive is read"
+	for _, c := range []struct {
+		name     string
+		data     []byte
+		repaired bool
+		want     []string
+		message  string
+	}{
+		{"cut, by content type and extension", cut(build(false).Bytes()), true, []string{"The first document.", "The second document."}, two},
+		// Without the table only the extension names a FixedDocument.
+		{"cut, by extension", cut(build(true).Bytes()), true, []string{"The first document."}, one},
+		// A sound archive without the part is read in the same way.
+		{"not in a sound archive", build(false).Remove("FixedDocSeq.fdseq").Bytes(), false, []string{"The first document.", "The second document."}, two},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			doc := xpsExtract(t, nil, c.data)
+			if len(doc.Parts) != len(c.want) {
+				t.Fatalf("%d parts, want %d", len(doc.Parts), len(c.want))
+			}
+			for i, text := range c.want {
+				wantBlocks(t, &doc.Parts[i], "paragraph: "+text)
+			}
+			if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != c.message || w.Severity != gofastcore.SeverityWarning {
+				t.Errorf("damaged: %q", w.Message)
+			}
+			if xpsWarned(doc.Warnings, gofastcore.WarnInputRepaired) != c.repaired {
+				t.Errorf("input.repaired: %v", doc.Warnings)
+			}
+		})
+	}
+	// Past the bound on documents: those stored after it are counted.
+	t.Run("past the bound", func(t *testing.T) {
+		pkg := build(false).Remove("FixedDocSeq.fdseq")
+		for i := 0; i < 1<<16; i++ {
+			pkg.Add(fmt.Sprintf("Documents/more/%d.fdoc", i), []byte(`<FixedDocument xmlns="`+xpstest.XPS+`"/>`))
+		}
+		doc := xpsExtract(t, nil, pkg.Bytes())
+		if len(doc.Parts) != 2 {
+			t.Fatalf("%d parts", len(doc.Parts))
+		}
+		if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok ||
+			w.Message != "the part that lists the documents of the sequence is missing; the 65536 fixed documents found in the archive are read in the order it stores them" {
+			t.Errorf("damaged: %q", w.Message)
+		}
+		if w, ok := warning(doc.Warnings, gofastcore.WarnLimitExceeded); !ok || w.Severity != gofastcore.SeverityError ||
+			w.Message != "the archive holds 2 fixed documents more than the 65536 that are read; their pages are not read" {
+			t.Errorf("limit: %q", w.Message)
+		}
+	})
+	// Nothing to read: no FixedDocument in the archive, or one that
+	// lists no page.
+	none := build(false).Remove("FixedDocSeq.fdseq").Remove("Documents/1/FixedDoc.fdoc").Remove("Documents/0/Main")
+	empty := xpstest.Document(xpstest.XPS).Remove("FixedDocSeq.fdseq")
+	for _, c := range []struct {
+		name string
+		data []byte
+		why  string
+	}{
+		{"no document", none.Bytes(), `the package names "fixeddocseq.fdseq" as the list of its documents and has no such part, and the archive holds no fixed document to read in its place`},
+		{"no page", empty.Bytes(), `the package names "fixeddocseq.fdseq" as the list of its documents and has no such part, and the fixed document found in the archive lists no page before its end or its damage`},
+	} {
+		_, err := gofastpdf.Extract(context.Background(), bytes.NewReader(c.data), int64(len(c.data)), nil)
+		if !errors.Is(err, gofastcore.ErrMalformed) || err == nil || !strings.HasSuffix(err.Error(), c.why) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 // TestXPSScannerCuts: what a bound of the XML scanner cuts of a page's
 // markup is said on the page, in the scanner's words: here attributes
 // past the most it keeps of one tag.
+// TestXPSNoContentTypes checks that a whole archive without a table of
+// content types ([Content_Types].xml) is read and says it lacks the table
+// (input.repaired, information), as the go-fast-ooxml reader says of
+// such a package; a package with the table says nothing of it.
+func TestXPSNoContentTypes(t *testing.T) {
+	const want = "the package has no table of content types ([Content_Types].xml); its parts were read by the relationships and references that lead to them and by their names"
+	page := xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "Read without the table.", ""))
+	pkg := xpstest.Document(xpstest.XPS, page)
+	pkg.NoTypes = true
+	doc := xpsExtract(t, nil, pkg.Bytes())
+	if len(doc.Parts) != 1 {
+		t.Fatalf("%d parts", len(doc.Parts))
+	}
+	wantBlocks(t, &doc.Parts[0], "paragraph: Read without the table.")
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputRepaired); !ok || w.Message != want || w.Severity != gofastcore.SeverityInfo {
+		t.Errorf("input.repaired: %+v", doc.Warnings)
+	}
+	typed := xpsExtract(t, nil, xpstest.Document(xpstest.XPS, page).Bytes())
+	if xpsWarned(typed.Warnings, gofastcore.WarnInputRepaired) {
+		t.Errorf("with the table: %+v", typed.Warnings)
+	}
+}
+
 func TestXPSScannerCuts(t *testing.T) {
 	var extra strings.Builder
 	for i := range 1100 {

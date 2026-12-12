@@ -305,8 +305,11 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   (`RenderOptions.Stored`, or `StoredKinds` for some kinds only; the command's `-stored[=kinds]`). Every
   value is kept, a number, a date or an identifier too, once: a value of the packet that the metadata
   holds in the field its property fills, or that an entry of the document information of the same name
-  gives, is not given again. What programs keep for themselves is kept too: identifiers, the history of
-  saves, the PDF/A identification, the size and format of a thumbnail (not its picture). The document
+  gives, is not given again, nor is the same text twice among the items of one property. What programs
+  keep for themselves is kept too: identifiers, the history of saves, the PDF/A identification, the size
+  and format of a thumbnail (not its picture); a field of a structure (an action or a program of the
+  history, the width of a thumbnail) is kept each time it is written, and an address given in
+  `rdf:resource` (a licence) is the value of its property. The document
   information's `Trapped` is `Metadata.Extra["trapped"]`, as written
 - **Dates** - a date of the document information, the metadata packet or an XPS document's core properties
   that is not a date that can be read is kept as written in `Metadata.Extra`, under the name of its entry

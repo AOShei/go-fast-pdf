@@ -258,8 +258,18 @@ func TestPacketPropertiesKept(t *testing.T) {
    <xmpMM:DerivedFrom xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#" stRef:instanceID="uuid:cc33" stRef:documentID="uuid:dd44"/>
    <xmpMM:History xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"><rdf:Seq>
      <rdf:li rdf:parseType="Resource"><stEvt:action>converted</stEvt:action><stEvt:softwareAgent>Acrobat Distiller 9.0</stEvt:softwareAgent></rdf:li>
-     <rdf:li stEvt:action="saved" stEvt:when="2020-01-02T03:04:05+01:00"/>
+     <rdf:li stEvt:action="saved" stEvt:softwareAgent="Writer 7" stEvt:when="2020-01-02T03:04:05+01:00"/>
+     <rdf:li stEvt:action="saved" stEvt:softwareAgent="Writer 7" stEvt:when="2020-02-03T04:05:06+01:00"/>
+     <rdf:li rdf:parseType="Resource"><stEvt:action>converted</stEvt:action><stEvt:softwareAgent>Acrobat Distiller 9.0</stEvt:softwareAgent></rdf:li>
    </rdf:Seq></xmpMM:History>
+   <d:rights><rdf:Alt><rdf:li xml:lang="x-default">All rights reserved</rdf:li><rdf:li xml:lang="en">All rights reserved</rdf:li><rdf:li xml:lang="fr">Tous droits réservés</rdf:li></rdf:Alt></d:rights>
+   <cc:license xmlns:cc="http://creativecommons.org/ns#" rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+   <xmpRights:WebStatement xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/" rdf:resource="https://example.org/terms"></xmpRights:WebStatement>
+   <d:relation><rdf:Bag><rdf:li rdf:resource="https://example.org/a"/><rdf:li rdf:resource="https://example.org/a"/><rdf:li rdf:resource="https://example.org/b"/></rdf:Bag></d:relation>
+   <own:Sources xmlns:own="http://example.org/own/"><rdf:Seq>
+     <rdf:li rdf:parseType="Resource"><own:from rdf:resource="https://example.org/s"/></rdf:li>
+     <rdf:li rdf:parseType="Resource"><own:from rdf:resource="https://example.org/s"/></rdf:li>
+   </rdf:Seq></own:Sources>
    <photoshop:ICCProfile xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">sRGB IEC61966-2.1</photoshop:ICCProfile>
    <pdfaid:part xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">1</pdfaid:part>
    <pdfaid:conformance xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">B</pdfaid:conformance>
@@ -275,15 +285,26 @@ func TestPacketPropertiesKept(t *testing.T) {
 		"custom_xml xmpMM:DocumentID: uuid:aa11",
 		"custom_xml xmpMM:InstanceID: uuid:bb22",
 		"custom_xml xmpMM:DerivedFrom: uuid:cc33; uuid:dd44",
-		"custom_xml xmpMM:History: converted; Acrobat Distiller 9.0; saved; 2020-01-02T03:04:05+01:00",
+		// A field of a structure is kept each time it is written: two
+		// saves by one program are two saves, and a conversion written
+		// twice is two.
+		"custom_xml xmpMM:History: converted; Acrobat Distiller 9.0; saved; Writer 7; 2020-01-02T03:04:05+01:00; saved; Writer 7; 2020-02-03T04:05:06+01:00; converted; Acrobat Distiller 9.0",
+		// The same text twice among the items of a list is given once.
+		"custom_xml d:rights: All rights reserved; Tous droits réservés",
+		// An address given in rdf:resource is the value of its element:
+		// of a property, of an item of a list (the same one twice is
+		// given once), of a field of a structure (each is kept).
+		"custom_xml cc:license: https://creativecommons.org/licenses/by/4.0/",
+		"custom_xml xmpRights:WebStatement: https://example.org/terms",
+		"custom_xml d:relation: https://example.org/a; https://example.org/b",
+		"custom_xml own:Sources: https://example.org/s; https://example.org/s",
 		"custom_xml photoshop:ICCProfile: sRGB IEC61966-2.1",
 		"custom_xml pdfaid:part: 1",
 		"custom_xml pdfaid:conformance: B",
 		"custom_xml d:format: application/pdf",
 		"custom_xml pdf:PDFVersion: 1.4",
-		// The same value twice in one property is given once: the
-		// width and the height here.
-		"custom_xml xmp:Thumbnails: 256; JPEG",
+		// The width and the height, which are the same, are two fields.
+		"custom_xml xmp:Thumbnails: 256; 256; JPEG",
 	}
 	if got := storedTexts(doc); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the stored part:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

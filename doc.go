@@ -493,14 +493,20 @@
 // of a property that has the name and the value of an entry of the
 // document information of the file's own making (Acrobat writes each in
 // both), which is given there; pdf:Trapped where the document
-// information states the same; the same value twice in one property; and
+// information states the same; the same text twice among the items of
+// one property (a field of a structure, which is the value of an
+// attribute or the text of an element that is not of the syntax of RDF,
+// is kept each time it is written: two saves of a history are two); and
 // the picture of a thumbnail (xmpGImg:image, base64), whose size and
 // format are kept. What a program keeps for itself is kept as any value:
 // identifiers, the history of saves, what the document was made from,
 // the PDF/A identification. The values of a property are the text in it
 // and the values of the attributes of it and of the elements in it (a
 // structure written in attributes, stRef:documentID="..."), in the order
-// of the packet. A value of the data
+// of the packet; an address given in rdf:resource is the value of its
+// element, as its text would be, and the other attributes of the syntax
+// of RDF and of XML (rdf:about, rdf:parseType, xml:lang) are not values.
+// A value of the data
 // of an XFA form is its text as written: the pieces of text in the
 // element joined with nothing, rich text (XHTML) with its white space
 // made one space and a line for each paragraph and line break; text an

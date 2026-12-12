@@ -114,7 +114,8 @@
 // with ErrLimitExceeded. The relationships of the package must be sound,
 // and so must its table of content types in a whole archive; a cut
 // archive's table is read up to the cut, and a package without one is
-// read without it. A resource
+// read by the relationships and references that lead to its parts and
+// by their names, and says so (input.repaired). A resource
 // dictionary of another part, or an image, that the package does not
 // have is said by the page (input.stream_damaged). A document type
 // declaration in a part is

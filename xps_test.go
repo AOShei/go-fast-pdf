@@ -1888,6 +1888,29 @@ func TestXPSDocumentListMissing(t *testing.T) {
 // TestXPSScannerCuts: what a bound of the XML scanner cuts of a page's
 // markup is said on the page, in the scanner's words: here attributes
 // past the most it keeps of one tag.
+// TestXPSNoContentTypes checks that a whole archive without a table of
+// content types ([Content_Types].xml) is read and says it lacks the table
+// (input.repaired, information), as the go-fast-ooxml reader says of
+// such a package; a package with the table says nothing of it.
+func TestXPSNoContentTypes(t *testing.T) {
+	const want = "the package has no table of content types ([Content_Types].xml); its parts were read by the relationships and references that lead to them and by their names"
+	page := xpstest.Page(xpstest.XPS, 816, 1056, xpstest.Glyphs(96, 120, 16, "Read without the table.", ""))
+	pkg := xpstest.Document(xpstest.XPS, page)
+	pkg.NoTypes = true
+	doc := xpsExtract(t, nil, pkg.Bytes())
+	if len(doc.Parts) != 1 {
+		t.Fatalf("%d parts", len(doc.Parts))
+	}
+	wantBlocks(t, &doc.Parts[0], "paragraph: Read without the table.")
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputRepaired); !ok || w.Message != want || w.Severity != gofastcore.SeverityInfo {
+		t.Errorf("input.repaired: %+v", doc.Warnings)
+	}
+	typed := xpsExtract(t, nil, xpstest.Document(xpstest.XPS, page).Bytes())
+	if xpsWarned(typed.Warnings, gofastcore.WarnInputRepaired) {
+		t.Errorf("with the table: %+v", typed.Warnings)
+	}
+}
+
 func TestXPSScannerCuts(t *testing.T) {
 	var extra strings.Builder
 	for i := range 1100 {

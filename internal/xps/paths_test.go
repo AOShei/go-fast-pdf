@@ -120,7 +120,8 @@ func TestPathGeometryElements(t *testing.T) {
 }
 
 // TestImages: a path filled with an image is where the image is, with
-// what the file says it shows.
+// what the file says it shows; so is one filled with an image that the
+// package does not have, or one outside it, without a part.
 func TestImages(t *testing.T) {
 	pkg := page(
 		`<Path Data="M 96,96 L 296,96 L 296,196 L 96,196 Z" AutomationProperties.HelpText="A chart of sales"><Path.Fill>` +
@@ -132,7 +133,7 @@ func TestImages(t *testing.T) {
 			`<Path Data="M 96,800 L 196,800 L 196,900 L 96,900 Z"><Path.Fill><ImageBrush ImageSource="http://example.com/a.png" Viewbox="0,0,1,1" Viewport="0,0,1,1"/></Path.Fill></Path>`)
 	pkg.Add("Resources/Images/a.png", []byte("\x89PNG\r\n\x1a\n"))
 	c := read(t, pkg)
-	if len(c.images) != 2 {
+	if len(c.images) != 4 {
 		t.Fatalf("%d images", len(c.images))
 	}
 	img := c.images[0]
@@ -144,6 +145,14 @@ func TestImages(t *testing.T) {
 	}
 	if c.images[1].Name != "resources/images/a.png" {
 		t.Errorf("an image with a colour profile: %q", c.images[1].Name)
+	}
+	for _, img := range c.images[2:] {
+		if img.Name != "" {
+			t.Errorf("an image the package does not have: %q", img.Name)
+		}
+	}
+	if c.info.ImagesMissing != 1 {
+		t.Errorf("%d images missing, want 1", c.info.ImagesMissing)
 	}
 	// An image is no ground of a cell; one outside the package is noted.
 	if len(c.fills) != 0 {

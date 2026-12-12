@@ -41,6 +41,13 @@ const (
 	maxCoord = 1e9
 )
 
+// The size, in units of 1/96 inch, a page is read as when it does not
+// state its own: US Letter.
+const (
+	DefaultWidth  = 816
+	DefaultHeight = 1056
+)
+
 type matrix [6]float64
 
 // mul returns the transformation that applies a and then b.
@@ -124,6 +131,26 @@ type PageInfo struct {
 	// have its mark as their identifier (extract.Run.MCID).
 	Marks *Marks
 
+	// WidthMade and HeightMade are set when the page states no width,
+	// or no height, that is a number above 0: it is read as 816 units
+	// wide (DefaultWidth) or 1056 high (DefaultHeight).
+	WidthMade, HeightMade bool
+	// Unresolved counts the references to a resource ({StaticResource
+	// name}) that name none defined where they are used: each is read as
+	// if it were not there, but text whose fill one names is read as
+	// painted. DictsMissing counts the resource dictionaries of other
+	// parts that the page draws on and the package does not have.
+	Unresolved, DictsMissing int
+	// FontSizes counts the Glyphs elements with text that state no font
+	// size, or one that is not a number of 0 or more: their text is read
+	// at size 0. Far counts those drawn through a transformation with a
+	// number past 1e9 or that is not a number: their text is read, its
+	// boxes bounded by the layout.
+	FontSizes, Far int
+	// ImagesMissing counts the images of the page in parts that the
+	// package does not have: each is an image block without a part.
+	ImagesMissing int
+
 	// limit is the most that may be decompressed for the page: the
 	// document's limit, or what ReadPage was given (extract.Options.
 	// MaxDecodedBytes).
@@ -174,12 +201,16 @@ type canvas struct {
 	// the elements in it that name none of their own was not kept.
 	hrefCut bool
 	id      int32 // the mark of the named element it is, or is in; -1 for none
+	// decls are the namespace declarations of the element itself, a
+	// Canvas or the FixedPage, looked up by alternate content in it.
+	decls []decl
 }
 
 // glyphs is a Glyphs element as it is being read.
 type glyphs struct {
 	uni, indices, fontURI []byte
 	x, y, size            float64
+	sized                 bool // the size is stated, as a number of 0 or more
 	m                     matrix
 	transformed           bool
 	opacity               float64
@@ -347,14 +378,16 @@ func (d *Document) ReadPage(i int, opts extract.Options, res *extract.Result, w 
 			return fmt.Errorf("%w: the page %q is not a FixedPage", gofastcore.ErrMalformed, d.pkg.Label(name))
 		}
 		width, height := attrNumber(s, "Width"), attrNumber(s, "Height")
-		if !(width > 0) || !(height > 0) {
-			// The size is required. A page without one is read as a
-			// page of the size most pages have, so that its text has
-			// places.
-			width, height = 816, 1056
+		// The size is required. What a page does not state is read as
+		// that of most pages, so that its text has places, and said.
+		if !(width > 0) {
+			width, info.WidthMade = DefaultWidth, true
+		}
+		if !(height > 0) {
+			height, info.HeightMade = DefaultHeight, true
 		}
 		info.Width, info.Height = width*unit, height*unit
-		w.stack = append(w.stack, canvas{m: matrix{unit, 0, 0, -unit, 0, height * unit}, opacity: 1, id: -1})
+		w.stack = append(w.stack, canvas{m: matrix{unit, 0, 0, -unit, 0, height * unit}, opacity: 1, id: -1, decls: declarations(s, nil)})
 		r.content()
 		break
 	}
@@ -413,8 +446,7 @@ func (r *reader) content() {
 		}
 		if s.Space() == spCompat {
 			// Markup of another version of the format, with what a reader
-			// that does not know it is to read in its place. This reader
-			// knows no other version: it reads the fallback.
+			// that does not know it is to read in its place.
 			switch string(s.Local()) {
 			case "AlternateContent":
 				r.alternate()
@@ -457,9 +489,13 @@ func (r *reader) content() {
 }
 
 // alternate reads an AlternateContent element, whose start tag is
-// current: the content of its Fallback, where the page goes on. Its
-// choices are for readers of a version of the format this one does not
-// know.
+// current, where the page goes on: the content of the first Choice whose
+// Requires names only namespaces this reader understands, those of XPS
+// and OpenXPS, else that of its Fallback (ECMA-376 Part 3, 10.2). Each
+// prefix is looked up in the declarations of the Choice, of the
+// AlternateContent, and of the Canvas elements and the FixedPage around
+// them (canvas.decls); one declared on no such element names nothing
+// understood.
 func (r *reader) alternate() {
 	if r.alts >= maxAltDepth {
 		r.flat()
@@ -468,6 +504,8 @@ func (r *reader) alternate() {
 	r.alts++
 	defer func() { r.alts-- }()
 	s := r.s
+	outer := declarations(s, nil)
+	done := false
 	for d := s.Depth(); ; {
 		inv := r.s.Stats.InvalidUTF8
 		k := r.s.Next()
@@ -480,12 +518,80 @@ func (r *reader) alternate() {
 		if k != xmlscan.Start {
 			continue
 		}
-		if s.Is(spCompat, "Fallback") {
+		switch {
+		case done:
+			skip(s)
+		case s.Is(spCompat, "Choice"):
+			requires, _ := s.Attr(xmlscan.NoSpace, "Requires")
+			if done = r.understood(requires, declarations(s, nil), outer); done {
+				r.content()
+			} else {
+				skip(s)
+			}
+		case s.Is(spCompat, "Fallback"):
+			done = true
 			r.content()
-		} else {
+		default:
 			skip(s)
 		}
 	}
+}
+
+// decl is a namespace declaration: whether the URI it binds its prefix
+// to is one this reader understands.
+type decl struct {
+	prefix     string
+	understood bool
+}
+
+// declarations appends the namespace declarations of the current
+// element to dst.
+func declarations(s *xmlscan.Scanner, dst []decl) []decl {
+	for i := 0; i < s.NumAttr(); i++ {
+		uri, local, v := s.AttrURIAt(i)
+		if string(uri) != xmlscan.XMLNSNamespace {
+			continue
+		}
+		prefix := string(local)
+		if string(s.AttrNameAt(i)) == "xmlns" {
+			prefix = "" // the default namespace
+		}
+		dst = append(dst, decl{prefix: prefix, understood: string(v) == nsXPS || string(v) == nsOpenXPS})
+	}
+	return dst
+}
+
+// understood reports whether every prefix of requires, a list of them
+// separated by white space, names a namespace this reader understands,
+// looked up in own, then outer, then the canvases open from the
+// innermost out. An empty list requires nothing that can be checked,
+// and is not taken.
+func (r *reader) understood(requires []byte, own, outer []decl) bool {
+	prefixes := strings.Fields(string(requires))
+	if len(prefixes) == 0 {
+		return false
+	}
+	find := func(prefix string, ds []decl) (understood, found bool) {
+		for i := len(ds) - 1; i >= 0; i-- {
+			if ds[i].prefix == prefix {
+				return ds[i].understood, true
+			}
+		}
+		return false, false
+	}
+	for _, p := range prefixes {
+		ok, found := find(p, own)
+		if !found {
+			ok, found = find(p, outer)
+		}
+		for k := len(r.w.stack) - 1; !found && k >= 0; k-- {
+			ok, found = find(p, r.w.stack[k].decls)
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // canvas reads a Canvas element, whose start tag is current.
@@ -496,6 +602,7 @@ func (r *reader) canvas() {
 		return
 	}
 	top := w.stack[len(w.stack)-1]
+	top.decls = declarations(s, nil)
 	if v, ok := s.Attr(xmlscan.NoSpace, "RenderTransform"); ok {
 		if m, ok := r.matrixValue(v); ok {
 			top.m = m.mul(top.m)
@@ -561,6 +668,7 @@ func (r *reader) matrixValue(v []byte) (matrix, bool) {
 		if res := r.w.res.find(key); res != nil && res.kind == resMatrix {
 			return res.m, true
 		}
+		r.info.Unresolved++
 		return matrix{}, false
 	}
 	return parseMatrix(v)
@@ -574,11 +682,18 @@ func (r *reader) glyphs() {
 	if g.transformKey != nil {
 		if res := w.res.find(g.transformKey); res != nil && res.kind == resMatrix {
 			g.m, g.transformed = res.m, true
+		} else {
+			r.info.Unresolved++
 		}
 	}
 	if g.fillKey != nil {
+		// The element states a fill: one whose brush is not known is
+		// not one declared to paint nothing.
+		g.fill = true
 		if res := w.res.find(g.fillKey); res != nil && res.kind == resBrush {
-			g.fill, g.clear = true, res.brush.clear()
+			g.clear = res.brush.clear()
+		} else {
+			r.info.Unresolved++
 		}
 	}
 	for d := s.Depth(); ; {
@@ -728,7 +843,9 @@ func (w *Worker) readGlyphs(s *xmlscan.Scanner) *glyphs {
 		case "OriginY":
 			g.y = number(v)
 		case "FontRenderingEmSize":
-			g.size = number(v)
+			if n, ok := parseNumber(v); ok && n >= 0 {
+				g.size, g.sized = n, true
+			}
 		case "BidiLevel":
 			g.bidi = int(number(v))
 		case "IsSideways":
@@ -771,18 +888,29 @@ func (w *Worker) readGlyphs(s *xmlscan.Scanner) *glyphs {
 func (r *reader) show() bool {
 	fx, source, w := r.fx, r.name, r.w
 	g := &w.g
-	if !(g.size > 0) || len(g.uni) == 0 && len(g.indices) == 0 || len(w.stack) == 0 {
+	if len(g.uni) == 0 && len(g.indices) == 0 || len(w.stack) == 0 {
 		return true
+	}
+	if !g.sized {
+		// Text of no stated size is read at size 0, at its origin, as
+		// text of size 0 is, and said.
+		r.info.FontSizes++
 	}
 	top := &w.stack[len(w.stack)-1]
 	m := top.m
 	if g.transformed {
 		m = g.m.mul(m)
 	}
+	// Text that a transformation places further than a page can be, or
+	// nowhere, is read where it is; the layout bounds its boxes.
+	far := false
 	for _, v := range m {
 		if v != v || v > maxCoord || v < -maxCoord {
-			return true
+			far = true
 		}
+	}
+	if far {
+		r.info.Far++
 	}
 	// The font of the element before this one is most often its font.
 	var face *font.Face
@@ -822,7 +950,7 @@ func (r *reader) show() bool {
 		fx.Mark(id)
 	}
 	w.clusters(face)
-	if w.links && (len(g.href) > 0 || len(g.name) > 0 || g.hrefCut || top.href != "" || top.hrefCut) {
+	if w.links && !far && (len(g.href) > 0 || len(g.name) > 0 || g.hrefCut || top.href != "" || top.hrefCut) {
 		// Where the element is: as far as its glyphs advance, and as high
 		// as a line of its size.
 		total := 0.0
@@ -1256,12 +1384,25 @@ func parseMatrix(v []byte) (matrix, bool) {
 }
 
 // transparent reports whether a Fill written as an attribute is a colour
-// that is fully transparent: "#00rrggbb", or "sc#a,r,g,b" with an alpha
-// of 0. Any other fill is one that draws, as far as the file declares.
+// that is fully transparent: "#00rrggbb", "sc#a,r,g,b" with an alpha
+// of 0, or "ContextColor profile a,c1,c2,..." (a colour in a colour
+// profile) with an alpha of 0. Any other fill is one that draws, as far
+// as the file declares.
 func transparent(v []byte) bool {
 	v = bytes.TrimSpace(v)
 	if len(v) == 9 && v[0] == '#' {
 		return v[1] == '0' && v[2] == '0'
+	}
+	if rest, ok := bytes.CutPrefix(v, []byte("ContextColor")); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+		// The profile, then the alpha and the channels.
+		f := bytes.Fields(rest)
+		if len(f) < 2 {
+			return false
+		}
+		values := bytes.Join(f[1:], nil)
+		alpha, _, _ := bytes.Cut(values, []byte{','})
+		a, ok := parseNumber(alpha)
+		return ok && a == 0
 	}
 	if len(v) > 3 && string(v[:3]) == "sc#" {
 		parts := bytes.Split(v[3:], []byte{','})

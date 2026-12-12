@@ -298,8 +298,14 @@ func checkContract(doc *gofastcore.Document, opts *gofastcore.Options) error {
 				if opts.Images == gofastcore.ImagesNone {
 					return fmt.Errorf("%s: an image block without the option", where)
 				}
-				if b.Origin != gofastcore.OriginNative || b.Image.ID == "" {
+				if b.Origin != gofastcore.OriginNative {
 					return fmt.Errorf("%s: image block with origin %s and ID %q", where, b.Origin, b.Image.ID)
+				}
+				// An image of an XPS page that the package does not hold,
+				// or that is outside it, has no ID: nothing but what the
+				// page says of it is known.
+				if i := b.Image; i.ID == "" && (doc.Source.Format != gofastpdf.FormatXPS && doc.Source.Format != gofastpdf.FormatOpenXPS || i.Data != nil || i.MIME != "" || i.Width != 0 || i.Height != 0) {
+					return fmt.Errorf("%s: image block without an ID: %+v", where, i)
 				}
 				if opts.Images != gofastcore.ImagesData && b.Image.Data != nil {
 					return fmt.Errorf("%s: image data without the option", where)

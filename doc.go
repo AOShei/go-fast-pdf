@@ -70,20 +70,46 @@
 // written from right to left is given by such a document in the order
 // it is read. The size of a page is in points, its units of 1/96 inch
 // converted, so that the PDF and the XPS of one document have the same
-// boxes. The metadata is the core properties of the package.
+// boxes; a page that states no width or no height that is a number above
+// 0 is read as 816 units wide or 1056 high for what it lacks, with
+// input.repaired. Text whose font size is 0 is read at that size, where
+// it begins, as a PDF's is, and so is text whose size is missing or is
+// no number of 0 or more, with input.repaired. Text drawn through a
+// transformation with numbers past 1e9, or that are not numbers, is
+// read, a coordinate of its boxes beyond 1e9 or -1e9 points given as
+// that bound, with limit.exceeded. The
+// metadata is the core properties of the package; one longer than 64 KiB
+// is cut there, with limit.exceeded.
 //
 // What the file declares of how text is drawn is as little as for PDF:
 // text of an element without a fill, which by the specification has no
 // visible effect, and text whose fill or opacity is fully transparent,
-// has the reason DisplayNoInk. Nothing else is looked at.
+// has the reason DisplayNoInk. The opacities of the Canvas elements
+// around text are counted, and that of the Path whose visual brush holds
+// it, but for a brush named in a resource dictionary, which is read
+// where the dictionary stands. A fill that names a resource ({StaticResource name}) that is
+// not defined where it is used is a fill whose brush is not known: its
+// text has no reason, and the page says the name is not defined
+// (input.repaired), as it says of any such name. Nothing else is looked
+// at.
 //
 // A page whose markup is damaged yields what stands before the damage,
 // with input.stream_damaged, and so do the relationships of a fixed
 // document or of a page, the outline, the signature definitions and the
 // core properties; one of these that the limit on decompressed bytes
-// cuts is read to the cut, with limit.exceeded. The table of content
-// types, the relationships of the package and the lists of its documents
-// and pages must be sound. A document type declaration in a part is
+// cuts is read to the cut, with limit.exceeded. So do the list of the
+// documents of the sequence and the list of the pages of each document:
+// the documents and the pages they name before the damage are read, and
+// the document says which lists break off (input.stream_damaged); a
+// document whose list cannot be read at all has no pages, and the others
+// are read. A package whose lists name no page before their damage, or
+// that does not have the part that lists its documents (an archive cut
+// before it), is refused with ErrMalformed; one whose lists the limit on
+// decompressed bytes cuts, with ErrLimitExceeded. The table of content
+// types and the relationships of the package must be sound. A resource
+// dictionary of another part, or an image, that the package does not
+// have is said by the page (input.stream_damaged). A document type
+// declaration in a part is
 // passed over and the part read on, in the table of content types and
 // the relationships too, which go-fast-core reads itself: nothing it
 // declares is read or acted on, and input.repaired says so, each
@@ -103,7 +129,9 @@
 // an image block where the path is: its ID is the name of the image's
 // part, its bytes with ImagesData are those of the part (PNG, JPEG, TIFF
 // or JPEG XR, as Image.MIME says), and its text is what the file says
-// the image shows (AutomationProperties.HelpText, or Name). Brushes,
+// the image shows (AutomationProperties.HelpText, or Name). An image
+// that the package does not have, or one outside it, is an image block
+// too, with its place and its text and nothing else. Brushes,
 // geometries and transformations named in a resource dictionary are
 // followed, in the page or in a part of its own; a dictionary or an
 // image outside the package is never fetched, and the document says
@@ -114,7 +142,11 @@
 // What a document declares of its structure is used. Its outline (the
 // DocumentStructure part of each fixed document) is Document.Outline,
 // each entry with the page it points at, by number or by a name the
-// document lists as addressable; the place on the page is not given.
+// document lists as addressable; the place on the page is not given. A
+// title longer than 64 KiB is cut there, with limit.exceeded, and a level
+// that is not a whole number from 1 to 64 is read as 64 when it is above,
+// as the whole number below it when it is a fraction between 1 and 64,
+// and as 1 otherwise, with input.repaired.
 // With Options.Spans, an element that names an address (NavigateUri, on
 // text, on a path or on the Canvas around them) makes the words it
 // covers a link, to the address as written or, for a place of the
@@ -140,9 +172,13 @@
 // What a signature definition says its signature is to mean (its
 // Intent) is a note of the page the definition names, or of the first
 // page of its document: a block of kind note after the content of the
-// page, as what an annotation of a PDF says is. Markup of a later
-// version of the format (AlternateContent) is passed over for the
-// fallback it comes with.
+// page, as what an annotation of a PDF says is, whose box is the point
+// where its SpotLocation says the signature goes (StartX, StartY). Of
+// alternate content (AlternateContent), the first Choice whose Requires
+// names only the namespaces of XPS and OpenXPS is read, else the
+// Fallback (ECMA-376 Part 3); a prefix is looked up in the declarations
+// of the Choice, of the AlternateContent and of the Canvas elements and
+// the FixedPage around them.
 //
 // A character reference that names no character XML allows (&#0;, a
 // surrogate, a number past U+10FFFF) is read as U+FFFD, and so is a byte

@@ -120,19 +120,20 @@ func (f *File) describeFixed() {
 		}
 	}
 	// The outline: the entries of the structure of each fixed document.
-	entries, cut, many, damaged, spent := f.x.Outline(f.textLimit)
-	for _, e := range entries {
+	o := f.x.Outline(f.textLimit)
+	for _, e := range o.Entries {
 		d.outline = append(d.outline, gofastcore.OutlineItem{Title: fixedText(e.Title, &f.controls), Level: e.Level, Part: e.Page})
 	}
-	d.outlineCut = cut
-	f.fixedOutlineMany, f.fixedStructureDamaged, f.fixedStructureSpent = many, damaged, spent
+	d.outlineCut = o.Cut
+	f.fixedOutlineMany, f.fixedStructureDamaged, f.fixedStructureSpent = o.Many, o.Damaged, o.Spent
+	f.fixedTitlesCut, f.fixedLevels = o.TitlesCut, o.Levels
 	// The signature definitions, which a page would read otherwise: what
 	// they decompress to is counted against what is left for the parts
 	// that belong to no page, as the outline's is, and so are read in the
 	// same place whichever page is read first.
 	f.x.Intents(0)
 	p, ok := f.x.Properties()
-	f.fixedPropsDamaged, f.fixedPropsSpent = p.Damaged, p.Spent
+	f.fixedPropsDamaged, f.fixedPropsSpent, f.fixedPropsCut = p.Damaged, p.Spent, p.Cut
 	if !ok {
 		return
 	}
@@ -220,6 +221,11 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 	add := func(severity gofastcore.Severity, code, message string) {
 		ws = append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: cleanString(message)})
 	}
+	// What is damaged in the package, each kind said in the document's one
+	// input.stream_damaged (core's rule: a shared code once per document).
+	damage := func(message string) {
+		ws = merged(ws, gofastcore.WarnInputStreamDamaged, gofastcore.SeverityWarning, cleanString(message))
+	}
 	pkg := f.x.Package()
 	if rec := pkg.Recovered(); rec != nil {
 		add(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, rec.Message(pkg.Label))
@@ -229,13 +235,13 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 			fmt.Sprintf("%d members of the archive can be read in more than one way (a name written twice, or sizes that disagree); each was read as the directory of the archive says", n))
 	}
 	if n := pkg.BrokenPieces(); n > 0 {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			fmt.Sprintf("%d parts of the package are stored in pieces that do not make a whole; they are not read", n))
 	}
 	// What reading the structure found, when it has been read.
 	f.describe()
 	if f.fixedStructureDamaged {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			"the part that holds the outline of the document is damaged; the entries after the damage are not read")
 	}
 	if f.fixedStructureSpent {
@@ -246,11 +252,24 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the outline has more than %d entries; the rest are not read", xps.MaxOutline))
 	}
+	if n := f.fixedTitlesCut; n == 1 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("1 outline title is longer than %d bytes and is cut there", xps.MaxTitle))
+	} else if n > 1 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("%d outline titles are longer than %d bytes and are cut there", n, xps.MaxTitle))
+	}
+	if n := f.fixedLevels; n > 0 {
+		what := "1 outline entry states a level"
+		if n > 1 {
+			what = fmt.Sprintf("%d outline entries state a level", n)
+		}
+		ws = repaired(ws, fmt.Sprintf("%s that is not a whole number from 1 to %d (OutlineLevel): a level above %d is read as %d, a fraction between 1 and %d as the whole number below it, anything else as 1",
+			what, xps.MaxOutlineLevel, xps.MaxOutlineLevel, xps.MaxOutlineLevel, xps.MaxOutlineLevel))
+	}
 	// The relationships of the fixed documents, which name their outline
 	// and their signature definitions: what they name before a cut or
 	// damage is read.
 	if n := f.x.RelsDamaged; n > 0 {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			fmt.Sprintf("the relationships of %s cannot be read to their end; an outline or signature definitions named after the damage are not read", fixedDocuments(n)))
 	}
 	if n := f.x.RelsCut; n > 0 {
@@ -258,16 +277,21 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 			gofastcore.DecodeLimitMessage(fmt.Sprintf("the relationships of %s are read as far as the limit goes; an outline or signature definitions named after that are not read", fixedDocuments(n))))
 	}
 	if f.fixedPropsDamaged {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			"the part that holds the core properties of the document is damaged; the properties after the damage are not read")
 	}
 	if f.fixedPropsSpent {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			gofastcore.DecodeLimitMessage("the core properties of the document are read as far as the limit goes; the properties after that are not read"))
 	}
+	if n := f.fixedPropsCut; n == 1 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("1 core property is longer than %d bytes and is cut there", xps.MaxPropertyBytes))
+	} else if n > 1 {
+		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("%d core properties are longer than %d bytes and are cut there", n, xps.MaxPropertyBytes))
+	}
 	if _, cut, damaged, spent := f.x.Intents(0); cut || damaged || spent {
 		if damaged {
-			add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+			damage(
 				"a part that holds the signature definitions of the document is damaged; what stands after the damage is not read")
 		}
 		if spent {
@@ -331,15 +355,27 @@ func (f *File) fixedWarnings(external []places, doctypes doctypePlaces) []gofast
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document lists %d addressable names more than are kept; links to them lead nowhere", n))
 	}
+	// The lists of documents and of pages, read up to their damage.
+	if f.x.SequenceDamaged {
+		damage(
+			"the part that lists the documents of the sequence cannot be read to its end; the documents it names after the damage are not read")
+	}
+	if n := f.x.DocsDamaged; n == 1 {
+		damage(
+			"the list of pages of 1 fixed document cannot be read to its end; the pages it names after the damage are not read")
+	} else if n > 1 {
+		damage(
+			fmt.Sprintf("the lists of pages of %d fixed documents cannot be read to their end; the pages they name after the damage are not read", n))
+	}
 	if n := f.x.DocsCut; n > 0 {
 		add(gofastcore.SeverityError, gofastcore.WarnLimitExceeded,
 			fmt.Sprintf("the document sequence names %d documents more than the %d that are read; their pages are not read", n, len(f.x.Docs)))
 	}
 	if n := f.x.DocsMissing; n == 1 {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			"the document sequence names a document that the package does not have; its pages are not read")
 	} else if n > 1 {
-		add(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged,
+		damage(
 			fmt.Sprintf("the document sequence names %d documents that the package does not have; their pages are not read", n))
 	}
 	if n := f.x.PagesCut; n > 0 {
@@ -561,9 +597,15 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 	if err == nil {
 		intents, _, _, _ := f.x.Intents(i)
 		for _, intent := range intents {
-			if text := strings.TrimSpace(fixedText(intent, &controls)); text != "" {
-				extras = append(extras, extra{block: gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
-					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}})
+			if text := strings.TrimSpace(fixedText(intent.Text, &controls)); text != "" {
+				b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
+					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
+				if intent.Spot {
+					// Where the signature goes: the point its location
+					// states, the spot having no size of its own.
+					b.Loc.BBox = gofastcore.Rect{X0: intent.X, Y0: intent.Y, X1: intent.X, Y1: intent.Y}
+				}
+				extras = append(extras, extra{block: b})
 			}
 		}
 		out.addNotes(extras, nil)
@@ -603,7 +645,7 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, info.XMLCuts.CutMessage())
 	}
 	if msg := info.XMLCuts.Malformed.Message(); msg != "" {
-		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputRepaired, msg)
+		part.Warnings = repaired(part.Warnings, msg)
 	}
 	if n := info.CmapsCut; n > 0 {
 		what := "1 font of the page says in its cmap that it has"
@@ -612,6 +654,7 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 		}
 		part.Warnings = repaired(part.Warnings, fmt.Sprintf("%s more than %d groups of characters, more than a cmap can have (one for each character); those past them are not read", what, font.MaxCmapGroups))
 	}
+	fixedPageWarnings(part, info)
 	warnCuts(part, &limits)
 	for k := range part.Warnings {
 		part.Warnings[k].Message = cleanString(part.Warnings[k].Message)
@@ -628,7 +671,9 @@ func (e *Extractor) fixedPage(out *pageOut, f *File, i int, w want, ws *workStat
 func (st *state) fixedImage(part *gofastcore.Part, ref imageRef) {
 	x := st.f.x
 	img := part.Blocks[ref.block].Image
-	if img == nil {
+	if img == nil || ref.part == "" {
+		// An image the package does not have, or one outside it: nothing
+		// is known of it but what the page says (fixedPageWarnings).
 		return
 	}
 	defer func() {
@@ -793,12 +838,70 @@ type pdfFontKey struct {
 // one warning of that code (core's rule: a shared code once per document),
 // after the message of one said before.
 func repaired(ws []gofastcore.Warning, msg string) []gofastcore.Warning {
+	return merged(ws, gofastcore.WarnInputRepaired, gofastcore.SeverityWarning, msg)
+}
+
+// merged says msg with code at severity in ws, in the one warning of that
+// code, after the message of one said before, at the higher severity of
+// the two.
+func merged(ws []gofastcore.Warning, code string, severity gofastcore.Severity, msg string) []gofastcore.Warning {
 	for i := range ws {
-		if w := &ws[i]; w.Code == gofastcore.WarnInputRepaired {
+		if w := &ws[i]; w.Code == code {
 			w.Message += "; " + msg
-			w.Severity = max(w.Severity, gofastcore.SeverityWarning)
+			w.Severity = max(w.Severity, severity)
 			return ws
 		}
 	}
-	return append(ws, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning, Message: msg})
+	return append(ws, gofastcore.Warning{Code: code, Severity: severity, Message: msg})
+}
+
+// counted says "1 <one>" or "n <many>".
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// fixedPageWarnings says what reading a page of an XPS document read as
+// written though it is not what the format allows, what it found
+// missing, and what it placed past the bound on coordinates, each with
+// how many: input.repaired and input.stream_damaged in the one warning
+// of each code that the page has.
+func fixedPageWarnings(part *gofastcore.Part, info *xps.PageInfo) {
+	unit := 72.0 / 96
+	switch w, h := info.WidthMade, info.HeightMade; {
+	case w && h:
+		part.Warnings = repaired(part.Warnings, fmt.Sprintf("the page states no width and no height that is a number above 0 (Width, Height): it is read as %d units wide (%g points) and %d units high (%g points)",
+			xps.DefaultWidth, xps.DefaultWidth*unit, xps.DefaultHeight, xps.DefaultHeight*unit))
+	case w:
+		part.Warnings = repaired(part.Warnings, fmt.Sprintf("the page states no width that is a number above 0 (Width): it is read as %d units wide (%g points)", xps.DefaultWidth, xps.DefaultWidth*unit))
+	case h:
+		part.Warnings = repaired(part.Warnings, fmt.Sprintf("the page states no height that is a number above 0 (Height): it is read as %d units high (%g points)", xps.DefaultHeight, xps.DefaultHeight*unit))
+	}
+	if n := info.Unresolved; n > 0 {
+		part.Warnings = repaired(part.Warnings, counted(n,
+			"reference to a resource ({StaticResource name}) names none that is defined where it is used: it is read as if it were not there, but text whose fill it names is read as painted, its brush not known",
+			"references to resources ({StaticResource name}) name none that is defined where they are used: each is read as if it were not there, but text whose fill one names is read as painted, its brush not known"))
+	}
+	if n := info.FontSizes; n > 0 {
+		part.Warnings = repaired(part.Warnings, counted(n,
+			"Glyphs element states no font size, or one that is not a number of 0 or more (FontRenderingEmSize): its text is read at size 0, at its origin",
+			"Glyphs elements state no font size, or one that is not a number of 0 or more (FontRenderingEmSize): their text is read at size 0, at its origin"))
+	}
+	if n := info.DictsMissing; n > 0 {
+		part.Warnings = merged(part.Warnings, gofastcore.WarnInputStreamDamaged, gofastcore.SeverityWarning, counted(n,
+			"resource dictionary that the page draws on is not in the package; the resources it would define are not read",
+			"resource dictionaries that the page draws on are not in the package; the resources they would define are not read"))
+	}
+	if n := info.ImagesMissing; n > 0 {
+		part.Warnings = merged(part.Warnings, gofastcore.WarnInputStreamDamaged, gofastcore.SeverityWarning, counted(n,
+			"image on the page is in a part that the package does not have: its block has what the page says of it",
+			"images on the page are in parts that the package does not have: their blocks have what the page says of them"))
+	}
+	if n := info.Far; n > 0 {
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, counted(n,
+			"Glyphs element is drawn through a transformation with numbers past 1e9 or that are not numbers: its text is read, and a coordinate of its boxes beyond 1e9 or -1e9 points is given as that bound, one that is not a number as 0",
+			"Glyphs elements are drawn through a transformation with numbers past 1e9 or that are not numbers: their text is read, and a coordinate of their boxes beyond 1e9 or -1e9 points is given as that bound, one that is not a number as 0"))
+	}
 }

@@ -317,16 +317,17 @@ func TestXPSDamaged(t *testing.T) {
 	}
 	wantBlocks(t, &doc.Parts[3], "paragraph: A whole page.")
 
-	// The parts of the package itself are not read past damage: a
-	// document whose list of pages is broken is no document.
+	// A list of pages that breaks off gives the pages it lists before
+	// the damage, and the document says so (TestXPSDamagedLists).
 	pkg = xpstest.Document(xpstest.XPS, good)
 	pkg.Add("Documents/1/FixedDoc.fdoc", []byte(`<FixedDocument xmlns="`+xpstest.XPS+`"><PageContent Source="Pages/1.fpage"/><PageContent`))
-	data := pkg.Bytes()
-	if _, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), nil); !errors.Is(err, gofastcore.ErrMalformed) {
-		t.Errorf("a broken list of pages: %v", err)
+	doc = xpsExtract(t, nil, pkg.Bytes())
+	if len(doc.Parts) != 1 || !xpsWarned(doc.Warnings, gofastcore.WarnInputStreamDamaged) {
+		t.Errorf("a broken list of pages: %d parts, %v", len(doc.Parts), doc.Warnings)
 	}
+	wantBlocks(t, &doc.Parts[0], "paragraph: A whole page.")
 	// A package without pages.
-	data = xpstest.Document(xpstest.XPS).Bytes()
+	data := xpstest.Document(xpstest.XPS).Bytes()
 	if _, err := gofastpdf.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), nil); !errors.Is(err, gofastcore.ErrMalformed) {
 		t.Errorf("no pages: %v", err)
 	}

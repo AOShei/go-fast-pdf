@@ -148,6 +148,9 @@ type Result struct {
 	// CellHref is where each cell links to, "" for a cell that links
 	// nowhere, with Options.Links; nil when none does (celllinks.go).
 	CellHref []string
+	// Marks are the raised marks of the page, as the marks of notes are
+	// set (marks.go).
+	Marks []string
 }
 
 // Style is how the text of a block is set: by its line with the most
@@ -392,7 +395,7 @@ func Build(page Page, c *extract.Content, opts Options) Result {
 		lo = hi
 	}
 
-	res := Result{Controls: b.controls, Stats: b.stats, CellText: cellText, CellBox: cellBox, CellSize: cellSize, CellHref: cellHref}
+	res := Result{Controls: b.controls, Stats: b.stats, CellText: cellText, CellBox: cellBox, CellSize: cellSize, CellHref: cellHref, Marks: b.marks()}
 	res.Blocks = make([]gofastcore.Block, 0, len(final)+len(c.Images)*btoi(opts.Images))
 	for _, i := range final {
 		bl := &b.blocks[i]

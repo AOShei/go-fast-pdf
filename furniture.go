@@ -325,7 +325,7 @@ func (w *furnitureWindow) next(emit func(*pageOut) bool) bool {
 	w.words.join(part, out.styles)
 
 	// Footnotes, before the list items: a note is not an item.
-	notes(part, out.styles, &w.sizes)
+	notes(part, out.styles, out.marks, &w.sizes)
 
 	// List items, from the page alone, after its headers and footers.
 	lists(part, out.styles, out.items)

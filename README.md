@@ -238,8 +238,9 @@ Settings that only PDF has are fields of `gofastpdf.Extractor`. The
   are tagged, and the renderers leave them out; those the file declares (Pagination artifacts in the margins)
   are taken as declared, on every page, a single page read by itself too; a paragraph split by a page break is joined again
 - **Footnotes** - a small paragraph under the text of a page that starts with the mark of a note is a
-  footnote block, with its mark as its marker; a paragraph that goes on to the next page is continued
-  past the notes under it
+  footnote block, with its mark as its marker; a number is taken for a mark only where the page also
+  sets it raised, as a superscript, so the house number of an address at the foot of a letter is not;
+  a paragraph that goes on to the next page is continued past the notes under it
 - **Headings** - from the structure tree of a tagged PDF or the outline where they name them, otherwise by
   size and weight, with levels
 - **Tables of tagged PDFs** - table blocks with the grid the structure tree gives: header rows, merged
@@ -487,8 +488,8 @@ file can be read from many goroutines, and the result is the same for any number
   paragraphs, a row a line with its cells apart by tabs. Headings are found by the outline and by type; a
   heading set like the text around it is not found. In a file without tags, list items are found by their
   markers; a list set without markers is paragraphs. A footnote is found by its mark, its smaller type
-  and its place under the text of the page; one without a mark, or set as large as the text, is a
-  paragraph
+  and its place under the text of the page; one without a mark, or set as large as the text, or marked
+  with a number that the page nowhere sets raised, is a paragraph
 - **Scripts written from right to left** - a line's direction is that of the letters at its ends or of
   most of its words, and in a paragraph that of most of the paragraph's text, so a paragraph of Hebrew or
   Arabic that is mostly Latin words can be read from left to right. Columns are read from right to left

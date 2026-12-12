@@ -207,6 +207,9 @@ type pageOut struct {
 	styles []layout.Style
 	// lines are the lines of the page, when they were asked for.
 	lines []layout.Line
+	// marks are the raised marks of the page: where its text refers to
+	// notes (notes.go).
+	marks []string
 	// What the page contributes to the document's warnings: its places
 	// that hold things meant to run, those that point outside the file,
 	// and those that hold content of a kind that is not read.
@@ -492,7 +495,7 @@ func (e *Extractor) page(out *pageOut, f *file.File, p *file.Page, opts *gofastc
 				}
 			}
 		}})
-	out.lines, out.styles = lay.Lines, lay.Styles
+	out.lines, out.styles, out.marks = lay.Lines, lay.Styles, lay.Marks
 	out.decoded, out.pdfFonts, out.textCut = res.Decoded, res.Fonts, res.TextCut
 	streamPlaces(&out.external, p.Number, res.External)
 	// The files associated (/AF) with the page, with what it draws and

@@ -3,7 +3,7 @@ all                        1650  97.8%   0.9238   0.8611   locked 21, error 15
 flag=damaged                219  84.0%   0.8999   0.8546   locked 20, error 15
 flag=encrypted               26 100.0%   0.9562   0.8851   
 flag=linearized             285 100.0%   0.9794   0.9085   
-flag=none                  1065  99.9%   0.8898   0.8303   locked 1
+flag=none                  1065  99.9%   0.8897   0.8303   locked 1
 flag=tagged                 156 100.0%   0.9899   0.9169   
 producer=browser             26 100.0%   0.9430   0.9087   
 producer=dtp                 57 100.0%   0.9390   0.8316   

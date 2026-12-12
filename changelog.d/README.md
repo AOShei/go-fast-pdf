@@ -28,6 +28,11 @@ heading of the release and removes them:
 .github/scripts/release-changelog.sh 'v1.2.3 (2026-12-31)'
 ```
 
+The heading of a release is its version, as it is tagged, and the day
+of the release: `## v1.2.3 (2026-12-31)`. Every library of the series
+writes it so, from 2026-12-12 on; the script and CI refuse any other
+form. The releases before that keep the headings they had.
+
 The entries are joined in the order of the names of their files. Entries
 still under a `## Unreleased` heading of `CHANGELOG.md` come after them,
 under the same heading of the release. This directory then holds only

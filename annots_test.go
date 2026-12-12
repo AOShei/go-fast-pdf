@@ -515,3 +515,31 @@ func TestFieldTooltips(t *testing.T) {
 		t.Errorf("blocks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestNoteDateAsWritten: the date of a note (/M) is written in RFC 3339
+// where it is a PDF date; one that is not, here with a zone of three
+// digits of minutes, is given as written, and the document says so
+// (input.repaired), not read as another time (PDF-R29).
+func TestNoteDateAsWritten(t *testing.T) {
+	doc := mustExtract(t, synthDoc{Pages: []synthPage{{Content: visibleLines, Extra: "/Annots [" +
+		"<< /Type /Annot /Subtype /Text /Rect [500 700 520 720] /Contents (First) /M (D:20260102030405+01'00') >> " +
+		"<< /Type /Annot /Subtype /Text /Rect [500 660 520 680] /Contents (Second) /M (D:20220110160211+00'112') >>]"}}}.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindNote {
+			got = append(got, b.Text+" "+b.Attrs[gofastcore.AttrDate])
+		}
+	}
+	if want := "First 2026-01-02T03:04:05+01:00|Second D:20220110160211+00'112'"; strings.Join(got, "|") != want {
+		t.Errorf("notes %q, want %q", got, want)
+	}
+	said := 0
+	for _, w := range doc.Warnings {
+		if w.Code == gofastcore.WarnInputRepaired && strings.Contains(w.Message, "date (/M) of an annotation") {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("warnings %+v", doc.Warnings)
+	}
+}
